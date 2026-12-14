@@ -48,6 +48,9 @@ pub const APP_IDENTIFIER: &str = "com.cortex.app";
 
 pub struct AppCtx {
     pub vault: VaultState,
+    /// Rotates on every open, including when two vaults have the same name.
+    /// A bound Serve request holds a read guard through command dispatch.
+    pub(crate) vault_session: RwLock<Option<String>>,
     pub db: DbState,
     pub watcher: WatcherState,
     pub self_writes: SelfWrites,
@@ -68,6 +71,7 @@ impl AppCtx {
     pub fn new(dirs: AppDirs) -> Arc<Self> {
         Arc::new(AppCtx {
             vault: VaultState::default(),
+            vault_session: RwLock::new(None),
             db: DbState::default(),
             watcher: WatcherState::default(),
             self_writes: SelfWrites::default(),

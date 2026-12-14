@@ -397,26 +397,34 @@ async fn invoke(State(inner): State<Shared>, UrlPath(cmd): UrlPath<String>, head
     // An edit made from a served device is committed with that person as the
     // author, when their Tailscale login is a member's email in
     // `.cortex/members.yaml`. Otherwise the commit is this machine's, as always.
-    if cmd == "git_commit" {
-        if let Some((name, email)) = identity.login.as_deref().and_then(|login| member_for(&inner.ctx, login)) {
-            let message = args.get("message").and_then(|m| m.as_str()).unwrap_or("Update notes").to_string();
-            let ctx = inner.ctx.clone();
-            let done = tokio::task::spawn_blocking(move || -> Result<()> {
-                let root = ctx.vault_path()?;
-                let repo = git2::Repository::open(&root).map_err(AppError::Git)?;
-                cortex_core::git::stage_all_and_commit_as(&repo, &message, Some((&name, &email)))
-            })
-            .await;
-            return match done {
-                Ok(Ok(())) => Json(Value::Null).into_response(),
-                Ok(Err(err)) => error(StatusCode::BAD_REQUEST, err.to_string()),
-                Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, format!("The command failed to run: {e}")),
-            };
-        }
-    }
     let ctx = inner.ctx.clone();
     let name = cmd.clone();
-    let run = move || dispatch::dispatch(&ctx, &name, args);
+    let expected = headers.get("x-cortex-vault").cloned();
+    let run = move || {
+        // Check inside the worker, after any queueing, and prevent a vault
+        // switch until the command finishes using the root and its index.
+        let _session = if let Some(id) = expected {
+            let session = ctx.vault_session.read().unwrap();
+            if session.as_ref().map(|s| s.as_bytes()) != Some(id.as_bytes()) {
+                return Some(Err(AppError::Other("The desktop switched vaults. Refresh before making changes.".into())));
+            }
+            Some(session)
+        } else {
+            None // Existing browser clients follow the active vault.
+        };
+        if name == "git_commit" {
+            if let Some((author, email)) = identity.login.as_deref().and_then(|login| member_for(&ctx, login)) {
+                let message = args.get("message").and_then(|m| m.as_str()).unwrap_or("Update notes");
+                return Some((|| {
+                    let root = ctx.vault_path()?;
+                    let repo = git2::Repository::open(&root)?;
+                    cortex_core::git::stage_all_and_commit_as(&repo, message, Some((&author, &email)))?;
+                    Ok(Value::Null)
+                })());
+            }
+        }
+        dispatch::dispatch(&ctx, &name, args)
+    };
     let result = match info.mode {
         Mode::Sync => {
             let _one_at_a_time = inner.serial.lock().await;
@@ -426,6 +434,8 @@ async fn invoke(State(inner): State<Shared>, UrlPath(cmd): UrlPath<String>, head
     };
     match result {
         Ok(Some(Ok(value))) => Json(value).into_response(),
+        Ok(Some(Err(AppError::Io(err)))) if cmd == "read_note" && err.kind() == std::io::ErrorKind::NotFound =>
+            error(StatusCode::NOT_FOUND, "Note not found."),
         Ok(Some(Err(err))) => error(StatusCode::BAD_REQUEST, err.to_string()),
         Ok(None) => error(StatusCode::NOT_FOUND, format!("There is no command called {cmd}.")),
         Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, format!("The command failed to run: {e}")),
@@ -501,6 +511,7 @@ async fn capabilities(State(inner): State<Shared>, headers: HeaderMap) -> Respon
     let cfg = inner.config.read().unwrap().clone();
     let identity = authorize(&cfg, inner.host_login.as_deref(), &headers).ok();
     let signed_in = identity.is_some();
+    let session = inner.ctx.vault_session.read().unwrap();
     let vault = if signed_in {
         inner
             .ctx
@@ -517,6 +528,7 @@ async fn capabilities(State(inner): State<Shared>, headers: HeaderMap) -> Respon
         "needsToken": !cfg.token.is_empty(),
         "login": identity.and_then(|i| i.login),
         "vault": vault,
+        "vaultId": if signed_in { session.as_deref() } else { None },
         "terminal": signed_in && cfg.terminal,
         "folders": false,
         "updater": false,

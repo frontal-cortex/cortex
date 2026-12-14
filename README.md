@@ -16,6 +16,10 @@ A local-first, Notion-style knowledge base where your data is a plain git reposi
 
 Usable daily. Notes, wiki links, backlinks, graph, databases with typed properties and views, templates, history and restore, trash, git sync with conflict resolution, team members, live collaboration over an optional relay, a filesystem watcher, desktop-palette theming, a CLI, an MCP server, publishing chosen notes as a static site (see [docs/publishing.md](docs/publishing.md)), and a template marketplace — note templates and databases installed as plain files, from the app, the CLI or an agent (see [docs/marketplace.md](docs/marketplace.md)).
 
+## iPhone Duo
+
+[Run the native SwiftUI client](ios/README.md) with a sample notebook or connect it to the desktop through [Cortex Serve](docs/SERVE.md). Capture a note on the outer display and unfold to read alongside the library.
+
 ## A look around
 
 | | |
