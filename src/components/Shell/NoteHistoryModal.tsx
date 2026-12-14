@@ -64,6 +64,9 @@ export function NoteHistoryModal({ path, current, onClose, onRestored }: Props) 
   const currentFull = serializeNoteApprox(current);
   const diff = versionBody != null ? lineDiff(sortFrontmatter(versionBody), currentFull) : null;
   const unchanged = !!diff && diff.every((l) => l.type === "ctx");
+  // The frontmatter block (opening `---` to its close) is metadata: it reads
+  // quieter than the note's own text unless it changed.
+  const fmEnd = diff && diff[0]?.text === "---" ? diff.findIndex((l, i) => i > 0 && l.text === "---") : -1;
   const selectedIndex = versions?.findIndex((v) => v.hash === selected) ?? -1;
   const savedLabel = selectedIndex >= 0 ? `the version saved ${relTime(versions![selectedIndex].timestamp)}` : "this version";
 
@@ -94,6 +97,9 @@ export function NoteHistoryModal({ path, current, onClose, onRestored }: Props) 
               </span>
             </button>
           ))}
+          {versions?.length === 1 && (
+            <p className={styles.muted}>Only one saved version so far. Each commit adds another.</p>
+          )}
         </aside>
 
         <section className={styles.detail}>
@@ -125,6 +131,7 @@ export function NoteHistoryModal({ path, current, onClose, onRestored }: Props) 
                     className={
                       l.type === "add" ? styles.added :
                       l.type === "del" ? styles.removed :
+                      i <= fmEnd ? styles.meta :
                       styles.context
                     }
                   >

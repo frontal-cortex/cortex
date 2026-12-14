@@ -42,6 +42,8 @@ type Filter = "all" | "installed" | "updates" | `kind:${PackKind}` | `tag:${stri
 
 const KIND_LABEL: Record<PackKind, string> = { note: "Note templates", collection: "Collections", bundle: "Bundles" };
 const KIND_ONE: Record<PackKind, string> = { note: "Note template", collection: "Collection", bundle: "Bundle" };
+/** Tags listed before "more": the ones that sort a catalogue at a glance. */
+const TAGS_SHOWN = 6;
 const TIER_LABEL: Record<PackTier, string> = { official: "Official", verified: "Verified", community: "Community" };
 const TIER_HINT: Record<PackTier, string> = {
   official: "Written or adopted by the Cortex team and bundled with the app.",
@@ -143,6 +145,7 @@ export function MarketplaceView({ onClose, onChanged }: Props) {
     else if (e.key === "/") { e.preventDefault(); searchRef.current?.focus(); }
   };
 
+  const [allTags, setAllTags] = useState(false);
   const navItem = (f: Filter, label: string, icon: ReactNode, count?: number) => (
     <button
       key={f}
@@ -196,7 +199,16 @@ export function MarketplaceView({ onClose, onChanged }: Props) {
           {tags.length > 0 && <div className={styles.navGroup}>Tags</div>}
           {/* A tag needs no picture: the same icon on every row only repeats
               itself, so the row carries a quiet # instead. */}
-          {tags.map(([t, n]) => navItem(`tag:${t}`, t, <span className={styles.hash} aria-hidden>#</span>, n))}
+          {/* The most-used few; the rest one click away (and the picked tag
+              always shown). */}
+          {tags.filter(([t], i) => allTags || i < TAGS_SHOWN || filter === `tag:${t}`)
+            .map(([t, n]) => navItem(`tag:${t}`, t, <span className={styles.hash} aria-hidden>#</span>, n))}
+          {tags.length > TAGS_SHOWN && (
+            <button className={`${styles.navItem} ${styles.navMore}`} onClick={() => setAllTags((v) => !v)} aria-expanded={allTags}>
+              <span className={styles.navIcon} />
+              <span className={styles.navLabel}>{allTags ? "Fewer tags" : `${tags.length - TAGS_SHOWN} more tags`}</span>
+            </button>
+          )}
         </div>
         <div className={styles.navFoot}>
           <Dropdown
@@ -210,7 +222,14 @@ export function MarketplaceView({ onClose, onChanged }: Props) {
             ]}
             onChange={(v) => setTier(v as "all" | PackTier)}
           />
-          <button className={styles.btn} onClick={() => load(true)} disabled={refreshing} title="Re-fetch the index; nothing is installed">
+          {/* Where the catalogue comes from is reference, not navigation: it
+              rides on the button that refreshes it. */}
+          <button className={styles.btn} onClick={() => load(true)} disabled={refreshing}
+            title={[
+              "Re-fetch the index; nothing is installed.",
+              catalog?.fetched_at ? `Index from ${catalog.fetched_at.slice(0, 10)}.` : "",
+              `Installed packs are recorded in ${RECORD_FILE}; the same catalogue from a terminal: cortex packs list.`,
+            ].filter(Boolean).join("\n")}>
             <SyncIcon size={12} /> {refreshing ? "Refreshing…" : "Refresh index"}
           </button>
           {unreachable.length > 0 && (
@@ -218,10 +237,6 @@ export function MarketplaceView({ onClose, onChanged }: Props) {
               The online index could not be reached; showing the packs bundled with the app.
             </span>
           )}
-          {catalog?.fetched_at && <span className={styles.note}>Index from {catalog.fetched_at.slice(0, 10)}.</span>}
-          <span className={styles.note}>
-            Installed packs are recorded in <code>{RECORD_FILE}</code>. Same catalog from a terminal: <code>cortex packs list</code>.
-          </span>
         </div>
       </nav>
 
@@ -332,10 +347,11 @@ function Card({ entry, onOpen, onChanged }: { entry: PackEntry; onOpen: () => vo
     >
       {hero && isOfficialSource(entry.source) ? (
         // A window-sized screenshot shrunk to a card is texture, not a
-        // picture: the frame crops it to the data view (tabs, toolbar,
-        // first rows) at a readable scale — what tells one pack from another.
+        // picture: the card shows a window onto its data view (view tabs and
+        // the first rows) at a readable scale, set on a neutral mat so a
+        // dark capture reads as a picture of the app in either theme.
         <div className={`${styles.cardImage} ${styles.cardFrame}`}>
-          <img className={styles.cardShot} src={hero} alt="" loading="lazy" />
+          <div className={styles.cardWindow}><img className={styles.cardShot} src={hero} alt="" loading="lazy" /></div>
         </div>
       ) : entry.excerpt ? (
         <CardExcerpt entry={entry} />
@@ -736,13 +752,9 @@ function ReportView({ report }: { report: Report }) {
 function Gallery({ images, name }: { images: string[]; name: string }) {
   const [i, setI] = useState(0);
   const [big, setBig] = useState(false);
-  const stripRef = useRef<HTMLDivElement>(null);
   const n = images.length;
   const go = useCallback((d: number) => { if (n > 1) setI((x) => (x + d + n) % n); }, [n]);
   useEffect(() => { setI(0); }, [images.join("\n")]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    stripRef.current?.children[i]?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [i]);
   if (n === 0) return null;
   const cur = Math.min(i, n - 1);
   const onKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -752,6 +764,8 @@ function Gallery({ images, name }: { images: string[]; name: string }) {
   };
   return (
     <div className={styles.gallery} tabIndex={0} onKeyDown={onKey} role="group" aria-label={`${name} screenshots`}>
+      {/* The picture alone: nothing laid over it, so no control ever hides
+          a column of the example it is showing. */}
       <div className={styles.galleryMain}>
         <img
           className={styles.galleryImage}
@@ -760,24 +774,22 @@ function Gallery({ images, name }: { images: string[]; name: string }) {
           onClick={() => setBig(true)}
           title="Click to enlarge"
         />
-        <button className={styles.galleryExpand} onClick={() => setBig(true)} tabIndex={-1}>Enlarge</button>
+      </div>
+      <div className={styles.galleryBar}>
         {n > 1 && (
           <>
-            <button className={`${styles.galleryArrow} ${styles.galleryPrev}`} onClick={() => go(-1)} aria-label="Previous screenshot" tabIndex={-1}><ChevronLeftIcon size={16} /></button>
-            <button className={`${styles.galleryArrow} ${styles.galleryNext}`} onClick={() => go(1)} aria-label="Next screenshot" tabIndex={-1}><ChevronRightIcon size={16} /></button>
+            <button className={styles.galleryStep} onClick={() => go(-1)} aria-label="Previous screenshot" tabIndex={-1}><ChevronLeftIcon size={15} /></button>
             <span className={styles.galleryCount}>{cur + 1} / {n}</span>
+            <button className={styles.galleryStep} onClick={() => go(1)} aria-label="Next screenshot" tabIndex={-1}><ChevronRightIcon size={15} /></button>
+            <span className={styles.dots}>
+              {images.map((src, j) => (
+                <button key={src} className={`${styles.dot} ${j === cur ? styles.dotOn : ""}`} onClick={() => setI(j)} aria-label={`Screenshot ${j + 1}`} aria-current={j === cur} tabIndex={-1} />
+              ))}
+            </span>
           </>
         )}
+        <button className={styles.galleryExpand} onClick={() => setBig(true)} tabIndex={-1}>Enlarge</button>
       </div>
-      {n > 1 && (
-        <div className={styles.thumbs} ref={stripRef}>
-          {images.map((src, j) => (
-            <button key={src} className={`${styles.thumb} ${j === cur ? styles.thumbOn : ""}`} onClick={() => setI(j)} aria-label={`Screenshot ${j + 1}`} tabIndex={-1}>
-              <img src={src} alt="" loading="lazy" />
-            </button>
-          ))}
-        </div>
-      )}
       {big && <Lightbox src={images[cur]} index={cur} count={n} onClose={() => setBig(false)} onStep={go} />}
     </div>
   );

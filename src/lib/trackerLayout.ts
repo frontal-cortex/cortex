@@ -29,29 +29,53 @@ export interface DayGridLayout {
 
 export const STREAK_W = 56;
 export const WEEK_W = 52;
+/** One character of a habit's name in the UI sans at --text-sm, and what the
+ *  name column adds around the text: icon, gap and padding. */
+const CH = 7.2;
+const NAME_PAD = 40;
+/** Twelve characters: "Sleep by 11" whole, with its icon. */
+const NAME_MIN = Math.ceil(12 * CH) + NAME_PAD;
+const NAME_FLOOR = 96;
 const NAME_MAX = 220;
 
-export function dayGridLayout(width: number, days: number, opts: { month: boolean; touch: boolean }): DayGridLayout {
-  const { month, touch } = opts;
+/** The name column a set of titles asks for (`chars`: the longest), between
+ *  twelve characters and a ceiling that leaves the days their room. */
+export function nameWidth(chars: number): number {
+  return Math.max(NAME_MIN, Math.min(NAME_MAX, Math.ceil(chars * CH) + NAME_PAD));
+}
+
+/** What the name may claim of `width`: what it asks for, except that a name
+ *  column pinned beside a scrolled grid never takes most of the view. */
+function nameNeed(width: number, chars: number): number {
+  return Math.min(nameWidth(chars), Math.max(NAME_FLOOR, Math.round(width * 0.4)));
+}
+
+export function dayGridLayout(
+  width: number,
+  days: number,
+  opts: { month: boolean; touch: boolean; nameChars?: number },
+): DayGridLayout {
+  const { month, touch, nameChars = 12 } = opts;
   const streakCol = month ? width >= 640 : width >= 420;
   const weekCol = !month && width >= 560;
   const stats = (streakCol ? STREAK_W : 0) + (weekCol ? WEEK_W : 0);
-  // The name column starts from a floor and takes what the days would not
-  // use at a comfortable size, up to a ceiling: a long name is read whole
-  // where there is room for it, and never squeezes the days.
-  const floor = width >= 720 ? 176 : width >= 560 ? 136 : 108;
-  const comfy = month ? 14 : touch ? 32 : 40;
-  const nameW = Math.max(floor, Math.min(NAME_MAX, width - stats - days * comfy));
-  const fixed = nameW + stats;
-  // A week's days are always something to hit; a month's are on a phone, and
-  // on a desktop may shrink to a pointer-sized square.
-  const minDay = month && !touch ? 12 : 28;
-  const fit = days > 0 ? Math.floor((Math.max(0, width - fixed)) / days) : minDay;
-  const dayW = Math.max(minDay, fit);
-  const scroll = fit < minDay;
+  const room = width - stats;
+  // The smallest day that is still a target: a fingertip on a phone, and on
+  // a desktop a column wide enough for a square that reads at a glance.
+  const minDay = touch ? 30 : month ? 18 : 28;
+  const comfy = month ? (touch ? 32 : 24) : touch ? 36 : 40;
+  // The name is read whole before the days divide the rest. When the days
+  // do not fit even at their smallest, the grid scrolls under a pinned name
+  // rather than squeezing either.
+  const need = nameNeed(width, nameChars);
+  const scroll = days > 0 && room - need < days * minDay;
+  // Room the days do not need at a comfortable size goes to the name, up to
+  // its ceiling, so a long title is read in full where there is space.
+  const nameW = scroll ? need : need + Math.max(0, Math.min(NAME_MAX - need, room - need - days * comfy));
+  const dayW = scroll || days === 0 ? minDay : Math.floor((room - nameW) / days);
   const markSize = month
-    ? Math.max(9, Math.min(18, dayW - 4))
-    : Math.max(20, Math.min(28, dayW - 10));
+    ? Math.max(10, Math.min(touch ? 16 : 12, dayW - 6))
+    : Math.max(20, Math.min(28, dayW - (touch ? 6 : 10)));
   return {
     nameW,
     dayW,
@@ -62,8 +86,31 @@ export function dayGridLayout(width: number, days: number, opts: { month: boolea
     dow: dayW >= 40 ? "long" : "short",
     allNumbers: !month || dayW >= 22,
     scroll,
-    minWidth: fixed + days * minDay,
+    minWidth: nameW + stats + days * minDay,
   };
+}
+
+/** The year view: a pinned column for the names (and the heatmap's weekday
+ *  margin), then a column per week. A cell grows with the room up to a
+ *  ceiling; below a readable floor the weeks scroll under the names. */
+export const HEAT_MIN = 10;
+export const HEAT_MAX = 18;
+export function yearLayout(width: number, weeks: number, nameChars: number): { nameW: number; cell: number; gap: number; scroll: boolean } {
+  const nameW = nameNeed(width, nameChars);
+  const room = Math.max(0, width - nameW);
+  const gap = room / weeks >= 14 ? 3 : 2;
+  const fit = Math.floor((room - (weeks - 1) * gap) / weeks);
+  return { nameW, cell: Math.max(HEAT_MIN, Math.min(HEAT_MAX, fit)), gap, scroll: fit < HEAT_MIN };
+}
+
+/** A habit's week in its year strip: nothing to say yet (every day ahead),
+ *  nothing asked of it (not scheduled, or before it began), or how much of
+ *  what it asked for was done, 0–4. */
+export function weekLevel(cells: string[], target: number): number | "future" | "off" {
+  if (cells.every((c) => c === "future")) return "future";
+  if (cells.every((c) => c === "off" || c === "future")) return "off";
+  const done = cells.filter((c) => c === "done").length;
+  return done === 0 ? 0 : Math.max(1, Math.min(4, Math.ceil((4 * done) / Math.max(1, Math.min(target, 7)))));
 }
 
 /** Day numbers kept when a month is too narrow for all of them: the 1st,

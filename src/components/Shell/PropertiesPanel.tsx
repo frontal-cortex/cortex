@@ -4,8 +4,10 @@
 // panel — one row per property: [type icon] [name] [value], coloured chips
 // for select/status/person/relation, and an "Add a property" footer — and the
 // chips go, since the panel right under them says the same thing.
-// Schema-defined properties show in order (even when empty); any other
-// frontmatter keys appear as inferred-type rows.
+// Schema-defined properties show in order; any other frontmatter keys appear
+// as inferred-type rows. Two or more empty ones fold behind an "N empty"
+// line, so a row's filled fields come first and its body is not pushed below
+// the fold by a column of blanks.
 
 import { useState, useEffect, useRef, ReactNode } from "react";
 import { commands, Authorship, CommitEntry, PropertyDef, PropType, SelectOption, TypeSchema } from "../../lib/commands";
@@ -55,6 +57,25 @@ function hasValue(v: unknown): boolean {
   if (Array.isArray(v)) return v.length > 0;
   return true;
 }
+
+/** What an empty value invites you to do, in its own type's words: an empty
+ *  field reads as a prompt, never as the word "Empty" posing as a value. */
+function emptyPrompt(name: string, type: PropType): string {
+  switch (type) {
+    case "date": return "Pick a date";
+    case "multi_select": return name.toLowerCase() === "tags" ? "Add tags" : "Pick options";
+    case "select":
+    case "status": return "Pick an option";
+    case "person": return "Assign someone";
+    case "relation": return "Link a row";
+    case "number": return "Add a number";
+    case "url": return "Add a link";
+    default: return "Add a value";
+  }
+}
+
+/** Fewer empty rows than this stay in place: a fold that hides one row saves nothing. */
+const FOLD_EMPTY_MIN = 2;
 
 // Types a new note property can be (relation/rollup are configured in a table).
 const ADD_TYPES: { value: PropType; label: string }[] = [
@@ -153,6 +174,13 @@ export function PropertiesPanel({ frontmatter, notePath, lastEdit, expanded, onT
   const [schema, setSchema] = useState<TypeSchema | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [authorship, setAuthorship] = useState<Authorship | null>(null);
+  // The empty rows are unfolded for one note at a time.
+  const [unfoldedFor, setUnfoldedFor] = useState<string | null>(null);
+  const showEmpty = unfoldedFor === notePath;
+  // Rows that have had a value (or were just added) while this note is open
+  // stay where they are when emptied: a field does not vanish as it is cleared.
+  const keep = useRef({ path: notePath, names: new Set<string>() });
+  if (keep.current.path !== notePath) keep.current = { path: notePath, names: new Set() };
 
   const noteType = typeof frontmatter["type"] === "string" ? (frontmatter["type"] as string) : null;
   const schemaKey = schemaKeyFor(notePath, noteType);
@@ -183,6 +211,7 @@ export function PropertiesPanel({ frontmatter, notePath, lastEdit, expanded, onT
   };
 
   const addProperty = (name: string, type: PropType) => {
+    keep.current.names.add(name);
     if (schemaKey) {
       commands.upsertProperty(schemaKey, { name, type, options: [] }).then(loadSchema).catch(() => {});
     } else {
@@ -241,6 +270,11 @@ export function PropertiesPanel({ frontmatter, notePath, lastEdit, expanded, onT
       .filter((k) => !HIDDEN.has(k) && !schemaNames.has(k))
       .map((k) => ({ name: k, type: inferType(frontmatter[k]), options: [] as SelectOption[] })),
   ];
+  for (const item of items) if (hasValue(frontmatter[item.name])) keep.current.names.add(item.name);
+  // Computed and checkbox rows always show: they are never "missing" a value.
+  const foldable = items.filter((i) => !keep.current.names.has(i.name) && !isAuthorshipType(i.type) && i.type !== "checkbox");
+  const folded = !showEmpty && foldable.length >= FOLD_EMPTY_MIN ? new Set(foldable.map((i) => i.name)) : null;
+  const listed = folded ? items.filter((i) => !folded.has(i.name)) : items;
 
   // The quiet line: what a reader wants to know about the note at a glance.
   const chips: ReactNode[] = [];
@@ -311,20 +345,23 @@ export function PropertiesPanel({ frontmatter, notePath, lastEdit, expanded, onT
 
       {expanded && <div className={styles.panel}>
       <div className={styles.list}>
-        {items.map((item) => (
+        {listed.map((item) => {
+          const prompt = emptyPrompt(item.name, item.type);
+          const fixed = isAuthorshipType(item.type) || item.type === "checkbox";
+          return (
           <div className={styles.propRow} key={item.name}>
             <div className={styles.propLabel}>
               <span className={styles.propIcon}><PropIcon type={item.type} /></span>
               <span className={styles.propName} title={item.name}>{displayName(item.name)}</span>
               <PropMenu name={item.name} onRename={(n) => renameProperty(item, n)} onDelete={() => deleteProperty(item)} />
             </div>
-            <div className={styles.propValue}>
+            <div className={`${styles.propValue} ${fixed ? styles.propValueFixed : ""}`}>
               {isSelectType(item.type) ? (
                 <SelectCell
                   value={frontmatter[item.name] as string | string[] | null | undefined}
                   options={item.options}
                   multi={item.type === "multi_select" || item.type === "relation"}
-                  placeholder={item.type === "person" ? "Unassigned" : item.type === "relation" ? "Link…" : "Empty"}
+                  placeholder={prompt}
                   onChange={(next) => set(item.name, next)}
                   onOptionsChange={
                     item.def && schemaKey && item.type !== "person" && item.type !== "relation"
@@ -342,7 +379,7 @@ export function PropertiesPanel({ frontmatter, notePath, lastEdit, expanded, onT
               ) : item.type === "date" ? (
                 <DatePicker
                   value={frontmatter[item.name] == null ? "" : String(frontmatter[item.name])}
-                  placeholder="Empty"
+                  placeholder={prompt}
                   inputClassName={styles.valueInput}
                   onChange={(v) => set(item.name, v || undefined)}
                 />
@@ -370,14 +407,22 @@ export function PropertiesPanel({ frontmatter, notePath, lastEdit, expanded, onT
                   <ValueInput
                     value={frontmatter[item.name]}
                     type={item.type}
+                    placeholder={prompt}
                     onCommit={(v) => set(item.name, v)}
                   />
                 </span>
               )}
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
+      {folded && (
+        <button type="button" className={styles.foldBtn} onClick={() => setUnfoldedFor(notePath)}
+          title={[...folded].map((n) => displayName(n)).join(", ")}>
+          <ChevronRightIcon size={11} /> {folded.size} empty {folded.size === 1 ? "property" : "properties"}
+        </button>
+      )}
 
       {error && <div className={styles.error}>{error}</div>}
       <AddProperty onAdd={addProperty} />
@@ -398,9 +443,10 @@ function ringText(n: number, def: PropertyDef): string {
   return bare ? percentNumber(n) : `${plainNumber(n)}${def.unit ?? ""}`;
 }
 
-function ValueInput({ value, type, onCommit }: {
+function ValueInput({ value, type, placeholder, onCommit }: {
   value: unknown;
   type: PropType;
+  placeholder: string;
   onCommit: (v: unknown) => void;
 }) {
   const [draft, setDraft] = useState(value == null ? "" : String(value));
@@ -421,7 +467,7 @@ function ValueInput({ value, type, onCommit }: {
     <input
       className={styles.valueInput}
       value={draft}
-      placeholder="Empty"
+      placeholder={placeholder}
       inputMode={type === "number" ? "decimal" : undefined}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}

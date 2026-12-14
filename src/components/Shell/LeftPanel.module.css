@@ -32,7 +32,7 @@
 }
 
 .iconBtn:disabled {
-  opacity: 0.35;
+  opacity: var(--disabled-opacity);
   cursor: default;
 }
 
@@ -176,8 +176,10 @@
   bottom: 0;
   z-index: 1;
   display: block;
-  height: var(--space-4);
-  background: linear-gradient(to bottom, transparent, var(--bg-sidebar));
+  /* A full row's height, so a row crossing the edge dissolves whole rather
+     than showing its top half over a hard line. */
+  height: calc(var(--space-6) + var(--space-2));
+  background: linear-gradient(to bottom, transparent, var(--bg-sidebar) 85%);
   pointer-events: none;
 }
 
@@ -361,11 +363,11 @@
   color: var(--text-tertiary);
 }
 
-/* A result is one row — title, then where it lives and the matched line —
-   so the selection fill and the hover cover all of it. */
+/* A result is one row — title with its folder beside it, then the matched
+   lines — so the selection fill and the hover cover all of it. */
 .searchResults .resultRow {
   display: grid;
-  grid-template-columns: 14px minmax(0, 1fr);
+  grid-template-columns: 14px minmax(0, 1fr) auto;
   column-gap: 6px;
   row-gap: 1px;
   padding-top: 4px;
@@ -373,10 +375,10 @@
   margin-bottom: 2px;
 }
 
-/* The matched line of the body, under the title and aligned with it. Two
-   lines at most. */
+/* The matched lines of the body, under the title and aligned with it: two
+   lines of their own, nothing else sharing them. */
 .resultSnippet {
-  grid-column: 2;
+  grid-column: 2 / -1;
   min-width: 0;
   font-size: var(--text-xs);
   line-height: 1.4;
@@ -393,12 +395,14 @@
   color: var(--accent);
   font-weight: 600;
 }
+/* Where the note lives: one quiet line on the title's row, at its end. */
 .resultFolder {
-  color: var(--text-secondary);
-}
-.resultFolder:not(:last-child)::after {
-  content: " · ";
+  max-width: 88px;
+  font-size: var(--text-2xs);
   color: var(--text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .resultSnippet:empty { display: none; }
 
@@ -478,7 +482,7 @@
   font-weight: 500;
 }
 
-.applyBtn { background: var(--git-agent); color: white; }
+.applyBtn { background: var(--git-agent); color: var(--text-inverse); }
 .discardBtn { background: var(--bg-active); color: var(--text-secondary); }
 
 .section[data-drop-over] {

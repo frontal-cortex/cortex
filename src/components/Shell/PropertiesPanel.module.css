@@ -224,10 +224,27 @@
   display: flex;
   align-items: center;
   --select-inset: 7px;
+  border-radius: var(--radius-sm);
+  transition: background var(--motion-fast) ease, box-shadow var(--motion-fast) ease;
 }
 .propValue > :not(input[type="checkbox"]) {
   flex: 1;
   min-width: 0;
+}
+
+/* One surface for every editable value, whatever edits it: a step up from
+   the row's hover under the pointer, the page with a focus ring while it is
+   being edited. The editors inside (an input, a date field, a select's
+   trigger) drop their own hover and border so there is one box, not two. */
+.propValue:not(.propValueFixed):hover {
+  background: var(--bg-active);
+}
+.propValue:not(.propValueFixed):focus-within {
+  background: var(--bg-app);
+  box-shadow: inset 0 0 0 1px var(--border-focus);
+}
+.propValue [class*="trigger"]:hover {
+  background: transparent;
 }
 
 .valueInput {
@@ -242,18 +259,30 @@
   border-radius: var(--radius-sm);
 }
 
-.valueInput::placeholder {
-  color: var(--text-tertiary);
-}
-
-.valueInput:hover {
-  background: var(--bg-hover);
-}
-
 .valueInput:focus {
   outline: none;
-  border-color: var(--border-focus);
-  background: var(--bg-app);
+}
+
+/* An empty value is a prompt in its type's words ("Pick a date", "Add
+   tags"): at rest it sits a step below the property names, so the filled
+   values are what the eye finds; on the row under the pointer, or while it
+   has focus, it comes up to the placeholder tone and reads as something to
+   click. The select's prompt is matched by its class name's stem. */
+.valueInput::placeholder,
+.propValue [class*="placeholder"] {
+  color: var(--text-disabled);
+  transition: color var(--motion-fast) ease;
+}
+.propRow:hover .valueInput::placeholder,
+.propRow:hover .propValue [class*="placeholder"],
+.propValue:focus-within .valueInput::placeholder,
+.propValue:focus-within [class*="placeholder"] {
+  color: var(--text-tertiary);
+}
+/* Without a pointer to hover, the prompt is all there is to find: it stays up. */
+@media (hover: none) {
+  .valueInput::placeholder,
+  .propValue [class*="placeholder"] { color: var(--text-tertiary); }
 }
 
 .checkbox {
@@ -268,6 +297,28 @@
   font-size: var(--text-sm);
   color: var(--text-secondary);
 }
+
+/* "3 empty properties": the fold under the filled rows, in the row grid's
+   own inset so it reads as part of the list. */
+.foldBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 1px 0 0 -6px;
+  padding: 4px 6px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-tertiary);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.foldBtn:hover {
+  background: var(--bg-hover);
+  color: var(--text-secondary);
+}
+.foldBtn:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
 
 /* Add a property */
 .addProp {
@@ -347,4 +398,5 @@
    The properties line is how a row's own fields are reached: a whole row to
    tap, and a chevron big enough to see which way it points. */
 :root[data-viewport="phone"] .meta { min-height: var(--tap-target); }
+:root[data-viewport="phone"] .foldBtn { min-height: var(--tap-target); }
 :root[data-viewport="phone"] .chevron svg { width: 15px; height: 15px; }

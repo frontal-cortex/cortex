@@ -50,11 +50,19 @@ export function databaseSummary(d: { rows: number; children: number }): string {
   return parts.join(" · ");
 }
 
+/** A page that was started and never named — nothing to jump back to. */
+function isUnnamed(n: Entry): boolean {
+  const t = n.title.trim().toLowerCase();
+  return t === "" || t === "untitled";
+}
+
 /** "Jump back in": the notes you opened last; on a first launch, before
  *  there are any, the notes changed most recently. Pages only — not rows,
- *  database pages or templates, which have their own homes. */
+ *  database pages or templates, which have their own homes — and never an
+ *  untitled page. */
 export function jumpBackIn<T extends Entry>(notes: T[], recent: string[], exclude: string[], limit = 6): T[] {
   const skip = new Set(exclude);
+  for (const n of notes) if (isUnnamed(n)) skip.add(n.path);
   const isPage = (n: T) => !n.path.startsWith("templates/") && !n.path.startsWith("collections/");
   const byPath = new Map(notes.map((n) => [n.path, n]));
   const opened = recent.map((p) => byPath.get(p)).filter((n): n is T => !!n && !skip.has(n.path));

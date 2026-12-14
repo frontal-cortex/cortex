@@ -73,12 +73,13 @@
 }
 
 /* Tabs stay on one line and scroll sideways; a fade says there is more
-   (useScrollFade). */
+   (useScrollFade). The strip is as wide as its tabs, so "+" (add view)
+   follows the last one and "+ New" keeps the far end. */
 .tabs {
   display: flex;
   align-items: center;
   gap: 2px;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
@@ -231,6 +232,7 @@
 
 .newBtn {
   flex: none;
+  margin-left: auto;
   border: 1px solid var(--accent);
   background: var(--accent);
   color: var(--text-inverse);
@@ -322,3 +324,99 @@
 :root[data-viewport="phone"] .newBtn { position: relative; padding: 5px 12px; }
 :root[data-viewport="phone"] .newBtn::before { content: ""; position: absolute; inset: -7px -4px; }
 :root[data-viewport="phone"] .inner { padding-top: var(--space-4); }
+
+/* A phone's view picker: the view on show, named in full, and a chevron
+   that opens every view — in place of a strip of tabs cut mid-word. */
+.picker {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.pickerBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: var(--tap-target);
+  padding: 0 var(--space-2) 0 2px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-base);
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+
+.pickerBtn:hover,
+.pickerBtn[aria-expanded="true"] {
+  background: var(--bg-hover);
+}
+
+.pickerName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pickerCaret {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-tertiary);
+}
+
+.pickerMenu {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  z-index: 60;
+  width: max-content;
+  min-width: 220px;
+  max-width: calc(100vw - 2 * var(--page-inset));
+  max-height: 60vh;
+  overflow-y: auto;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-overlay);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.pickerMenu .addItem {
+  min-height: var(--tap-target);
+  font-size: var(--text-base);
+}
+
+.pickerOn {
+  font-weight: 600;
+}
+
+.pickerItemName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pickerLabel {
+  padding: 6px 8px 2px;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+.pickerSep {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--border);
+}
+
+/* The bar holds the picker, then "+ New" and the block's menu: no rule under
+   tabs that are not there. */
+:root[data-viewport="phone"] .tabBar { border-bottom: none; gap: var(--space-1); }

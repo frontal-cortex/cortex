@@ -14,6 +14,16 @@ h2.heading { font-size: 1.18em; }
 h3.heading { font-size: 1.06em; }
 h4.heading, h5.heading, h6.heading { font-size: 1em; }
 
+/* Inside the editor (an embedded note) BlockNote resets every h1–h6
+   (`.bn-default-styles h2`: inherited size, no margin) at the same
+   specificity as the rules above, and won: the embed's headings fell to
+   body size and ran into their paragraphs. */
+:global(.bn-default-styles) .heading { margin: var(--space-4) 0 var(--space-1); }
+:global(.bn-default-styles) .heading:first-child { margin-top: var(--space-1); }
+:global(.bn-default-styles) h1.heading { font-size: 1.3em; }
+:global(.bn-default-styles) h2.heading { font-size: 1.18em; }
+:global(.bn-default-styles) h3.heading { font-size: 1.06em; }
+
 .list {
   margin: var(--space-1) 0;
   padding-left: var(--space-4);

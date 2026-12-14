@@ -27,6 +27,23 @@ function stripLineStart(line: string): string {
     .replace(/^\s+/, "");
 }
 
+/** Block syntax in the middle of a line. A search hit arrives flattened
+ *  onto one line (the backend joins its lines with spaces), so a heading or a
+ *  task that began a line in the note sits mid-text: `…notes/ - [x] Delete
+ *  the old app ## Notes…`. Only the unambiguous marks go — heading hashes
+ *  between spaces, a bullet with a task box, a callout's tag — each setting
+ *  off what follows with a middle dot. A lone ` - ` or ` > ` stays: in the
+ *  middle of a line it is as likely to be prose as a bullet or a quote. */
+function stripMidLine(line: string): string {
+  const mark = (re: string) => new RegExp(`(^|[\\s…])(${M})${re}(?=\\S)`, "g");
+  const dot = (_: string, before: string, marker: string) =>
+    before === "" || before === "…" ? before + marker : ` · ${marker}`;
+  return line
+    .replace(mark(`#{1,6}\\s+`), dot)
+    .replace(mark(`[-*+]\\s+\\[[ xX]\\]\\s+`), dot)
+    .replace(mark(`>\\s?\\[![\\w-]+\\][+-]?\\s*`), dot);
+}
+
 /** Inline syntax, wherever it is in the text. */
 function stripInline(s: string): string {
   return s
@@ -66,12 +83,28 @@ export function plainSnippet(snippet: string): string {
   let out = "";
   let prevBlock = false;
   for (const line of marked.split("\n")) {
-    const text = stripInline(stripLineStart(line)).trim();
+    const text = stripInline(stripMidLine(stripLineStart(line))).trim();
     if (!text.replace(/[\uE010\uE011]/g, "")) { prevBlock = true; continue; }
     const block = startsBlock(line);
     if (out) out += block || prevBlock ? " · " : " ";
     out += text;
     prevBlock = block;
   }
-  return out.replace(/[ \t]{2,}/g, " ").replace(/\uE010/g, "<mark>").replace(/\uE011/g, "</mark>");
+  return out
+    .replace(/\s*·(?:\s*·)+\s*/g, " · ")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\uE010/g, "<mark>").replace(/\uE011/g, "</mark>");
+}
+
+/** A snippet (with `<mark>`s) whose first match may sit late in the text,
+ *  started a little before that match, so the match lands on the line or
+ *  two a result row shows rather than past where it is cut off. The cut
+ *  falls on a word boundary and is marked with an ellipsis. */
+export function leadToMatch(snippet: string, lead = 30): string {
+  const at = snippet.indexOf("<mark>");
+  if (at <= lead) return snippet;
+  const from = at - lead;
+  const space = snippet.indexOf(" ", from);
+  const start = space !== -1 && space < at ? space + 1 : from;
+  return `…${snippet.slice(start).replace(/^[\s·…]+/, "")}`;
 }

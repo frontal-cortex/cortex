@@ -535,6 +535,7 @@
    while `min-width` on the cell or on what it holds is ignored by WebKit. */
 .colDate { width: 104px; }
 .colNum { width: 84px; }
+.colProgress { width: 136px; }
 .colBool { width: 56px; }
 .colSel { width: 120px; }
 .colRel { width: 150px; }
@@ -543,6 +544,17 @@
 .cellEmpty {
   color: var(--text-tertiary);
   opacity: 0.55;
+}
+
+/* Data with a voice: a negative figure or a due day gone by warns, a zero
+   steps back from the real amounts beside it. */
+.numNegative,
+.overdue {
+  color: var(--danger);
+}
+
+.numZero {
+  color: var(--text-tertiary);
 }
 
 /* Column header type picker */
@@ -649,6 +661,7 @@
 
 .rowActionCol {
   width: 52px;
+  white-space: nowrap;
 }
 
 /* Columns a dashboard column had no room for: the count, at the header's
@@ -665,13 +678,34 @@
   cursor: help;
 }
 
-/* A fitted table fills its column, and the title keeps at least 40% of it. */
+/* A fitted table fills its column, and the title takes what the other
+   columns leave (fitColumns keeps that at least 40%): the others keep their
+   own widths, the title stays on one line and ends in an ellipsis, so a
+   name never wraps beside a number column with room to spare. Its content
+   does not widen it (`max-width: 0`), so the "N hidden" count keeps its room. */
 .tableFitted .table {
   width: 100%;
 }
 
 .tableFitted .table th:nth-child(2) {
-  width: 40%;
+  width: 100%;
+}
+
+.tableFitted .table td:nth-child(2) {
+  max-width: 0;
+}
+
+.tableFitted .table td:nth-child(2),
+.tableFitted .table td:nth-child(2) > .cellEditable,
+.tableFitted .table td:nth-child(2) > .cellReadonly {
+  white-space: nowrap;
+}
+
+/* Scrolled sideways: the sticky title column casts an edge over the cells
+   passing under it. */
+.tableScrolled .table th:nth-child(2),
+.tableScrolled .table td:nth-child(2) {
+  box-shadow: inset -1px 0 0 var(--border), 6px 0 8px -6px rgba(0, 0, 0, 0.28);
 }
 
 .rowActions {
@@ -1010,7 +1044,9 @@
   text-align: left;
   color: var(--text-secondary);
   background: none;
-  border: 1px dashed var(--border);
+  /* Dashed in the focus border's tone: the plain hairline all but vanished
+     on a light page, and these are drop targets. */
+  border: 1px dashed var(--border-focus);
   border-radius: var(--radius-md);
   padding: 5px 8px;
   cursor: pointer;
@@ -1021,6 +1057,11 @@
   color: var(--text-primary);
   background: var(--bg-hover);
   border-color: var(--border-focus);
+}
+
+.boardFoldedChip[data-drop-over] {
+  border-style: solid;
+  background: var(--accent-light);
 }
 
 .boardFoldedPlus {
@@ -1191,8 +1232,11 @@
   background: var(--bg-panel);
 }
 
+/* Days of the months either side: a faint wash of the text colour, which
+   tells them apart in every theme (a page and a panel are one colour in
+   several), and dimmer numbers. */
 .calOutside {
-  background: var(--bg-app);
+  background: color-mix(in srgb, var(--text-primary) 3%, var(--bg-panel));
 }
 
 .calDayRow {
@@ -1216,7 +1260,7 @@
 }
 
 .calDayOutside {
-  color: var(--text-tertiary);
+  color: var(--text-disabled);
 }
 
 /* Today is its number in an accent disc (a pill when it carries a month),
@@ -1408,7 +1452,16 @@
 
 .galleryKey {
   color: var(--text-secondary);
+}
+
+/* "Author Donella H. Meadows": the label runs into its value on a cover
+   card; a compact card's line spaces them with its gap instead. */
+.galleryField > .galleryKey {
   margin-right: 6px;
+}
+
+.galleryLine > .galleryKey {
+  margin-right: 0;
 }
 
 .gallery {
@@ -1455,10 +1508,10 @@
 }
 
 .galleryBody {
-  padding: var(--space-2);
+  padding: var(--space-2) var(--space-3) var(--space-3);
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: var(--space-1);
 }
 
 .galleryTitle,
@@ -1481,6 +1534,23 @@
 .galleryField {
   font-size: var(--text-sm);
   color: var(--text-primary);
+}
+
+/* A card's select values: one row of chips at the card's inset, one gap
+   between them, each named in its tooltip (CardChips). */
+.cardChips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  padding-block: 2px;
+}
+
+.cardChip {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* ── List view ──────────────────────────────────────────────────────────────── */
@@ -1787,10 +1857,10 @@
 }
 
 .groupChevron {
-  display: inline-block;
-  font-size: var(--text-xs);
+  display: inline-flex;
+  align-items: center;
   color: var(--text-tertiary);
-  transition: transform 0.1s;
+  transition: transform var(--motion-fast) ease;
 }
 
 .groupChevronFolded {
@@ -2151,14 +2221,51 @@
 /* One card per row: two 160px cards across a phone leave a name like
    "Sleep by 11" as "SLEE…", and a gallery is there to be read. */
 :root[data-viewport="phone"] .gallery { grid-template-columns: 1fr; }
-/* Board: one column per swipe. Snapping pauses while a card is being dragged
-   so the edge auto-scroll can creep instead of jumping. */
-/* Each lane leaves a clear strip of the next one in view, so the board says
-   it goes on; its height follows the lane in view (useLaneHeight). */
-:root[data-viewport="phone"] .board { scroll-snap-type: x mandatory; scroll-padding-inline: 0; gap: var(--space-3); overflow-y: hidden; }
-:root[data-viewport="phone"] .boardCol { flex: 0 0 calc(100% - 56px); min-width: 0; max-width: none; scroll-snap-align: start; }
-:root[data-viewport="phone"] .boardFolded { flex: 0 0 calc(100% - 56px); max-width: none; scroll-snap-align: start; }
+/* Board: one lane per screen, snapped whole; the switcher above names every
+   lane with its count and marks the one in view, so no half-cut lane has to
+   say the board goes on. Its height follows the lane in view
+   (useLaneHeight). Snapping pauses while a card is being dragged so the edge
+   auto-scroll can creep instead of jumping. */
+:root[data-viewport="phone"] .board { scroll-snap-type: x mandatory; scroll-padding-inline: 0; gap: var(--space-3); overflow-y: hidden; scrollbar-width: none; }
+:root[data-viewport="phone"] .board::-webkit-scrollbar { display: none; }
+:root[data-viewport="phone"] .boardCol { flex: 0 0 100%; min-width: 0; max-width: none; scroll-snap-align: start; }
+:root[data-viewport="phone"] .boardFolded { flex: 0 0 100%; max-width: none; scroll-snap-align: start; }
 :root[data-dragging] .board { scroll-snap-type: none; }
+/* The switcher already names the lane and counts it. */
+.boardSwitched .boardColHeader { display: none; }
+
+.laneSwitch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+}
+.laneBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-app);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.laneOn {
+  background: var(--bg-active);
+  border-color: var(--border-focus);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.laneCount {
+  color: var(--text-tertiary);
+  font-weight: 400;
+  font-variant-numeric: lining-nums tabular-nums;
+}
 
 /* Table as a card list: one card per row, title first, up to three fields. */
 .cardList { display: flex; flex-direction: column; gap: var(--space-2); }
@@ -2178,7 +2285,12 @@
 .rowCardMain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; min-height: 28px; justify-content: center; }
 .rowCardOpen { cursor: pointer; }
 .rowCardOpen:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
-.rowCardTitle { font-size: var(--text-base); font-weight: 500; color: var(--text-primary); }
+.rowCardTitle { flex: 1; min-width: 0; font-size: var(--text-base); font-weight: 500; color: var(--text-primary); }
+/* The title, with where the row stands (its status) beside it. */
+.rowCardHead { display: flex; align-items: flex-start; gap: var(--space-2); min-width: 0; }
+.rowCardLead { flex: none; display: inline-flex; padding-top: 2px; max-width: 45%; font-size: var(--text-sm); color: var(--text-secondary); }
+/* What else the row holds, named, for the row's page to show. */
+.rowCardMore { font-size: var(--text-xs); color: var(--text-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rowCardField { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; font-size: var(--text-sm); color: var(--text-primary); }
 .rowCardKey { color: var(--text-secondary); flex: none; min-width: 64px; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); }
 .rowCardValue { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -2364,8 +2476,14 @@
   margin-left: auto;
   margin-right: calc(var(--list-actions, 24px) + 4px);
   font-size: var(--text-sm);
-  font-weight: 600;
+}
+/* "Sum" names the figure quietly; the figure reads as a value, not a heading. */
+.groupSummaryFn {
+  color: var(--text-tertiary);
+}
+.groupSummaryNum {
   color: var(--text-primary);
+  font-weight: 600;
 }
 
 /* ── Gallery: compact KPI cards and sizes ──────────────────────────────────── */
@@ -2556,6 +2674,13 @@
 .table th.numRight,
 .table td.numRight {
   text-align: right;
+}
+
+/* A right-aligned figure ends a clear gap short of the text column after it
+   ("-1  Website relaunch", not "-1|Website relaunch"). */
+.table th.numRight,
+.table td.numRight {
+  padding-right: var(--space-4);
 }
 
 .table th.numRight .colHeader {

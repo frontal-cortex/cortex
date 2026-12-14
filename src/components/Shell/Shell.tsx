@@ -830,8 +830,9 @@ export function Shell({
         onToggleMonk={toggleMonk}
         commentsOpen={commentsOpen}
         unresolvedComments={commentsApi.unresolved}
-        hasNote={!!note}
+        hasNote={!!note && !showSettings && !showMarketplace}
         onToggleComments={toggleComments}
+        appPage={showSettings || showMarketplace}
       />}
 
       <div className={styles.body} style={{ "--left-panel-width": `${sidebarWidth}px` } as CSSProperties}>

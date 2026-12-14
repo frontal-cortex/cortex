@@ -199,12 +199,13 @@
   color: var(--text-tertiary);
 }
 
-/* Edges keep one weight on screen at any zoom, in a tone that reads on the
-   panel in every theme — a link is the point of the picture. */
+/* Edges keep one hairline weight on screen at any zoom: solid, quiet, so
+   the nodes and names carry the picture and a dense cluster reads as a
+   cluster rather than a scribble. */
 .edge {
   stroke: var(--text-tertiary);
-  stroke-opacity: 0.85;
-  stroke-width: 1.4;
+  stroke-opacity: 0.45;
+  stroke-width: 1;
   vector-effect: non-scaling-stroke;
 }
 
@@ -212,15 +213,14 @@
   cursor: pointer;
 }
 
+/* The open note: its own disc, ringed in the accent. */
 .nodeCentre .nodeCircle {
   stroke: var(--accent);
   stroke-width: 3;
 }
 
-.nodeCentre .nodeLabel {
-  fill: var(--text-primary);
-  font-weight: 600;
-}
+/* A note with no links: still there, a step back from the connected ones. */
+.nodeOrphan { opacity: 0.6; }
 
 .empty {
   position: absolute;
@@ -261,10 +261,17 @@
 }
 
 .swatch {
-  width: 10px;
-  height: 10px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
-  border: 1.5px solid;
+  flex-shrink: 0;
+}
+.legendEdge { color: var(--text-tertiary); }
+.edgeSwatch {
+  width: 14px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
   flex-shrink: 0;
 }
 
@@ -272,51 +279,54 @@
 .legendMore { color: var(--text-tertiary); }
 
 .nodeGroup:hover .nodeCircle {
-  fill: var(--accent-light);
   stroke: var(--accent);
+  stroke-width: 2.5;
 }
 
-.nodeGroup:hover .nodeLabel {
-  fill: var(--text-primary);
-}
-
+/* A node is a plain disc in its colour (GraphView sets --node-fill), edged
+   in the canvas colour so neighbours that touch stay two. A node showing
+   its emoji is a tint ringed in the colour instead. */
 .nodeCircle {
-  fill: var(--bg-hover);
-  stroke: var(--text-tertiary);
+  fill: var(--node-fill, var(--text-tertiary));
+  stroke: var(--node-stroke, var(--bg-panel));
   stroke-width: 1.5;
   vector-effect: non-scaling-stroke;
-  transition: fill 0.15s, stroke 0.15s;
+  transition: stroke 0.15s;
 }
 
-.nodeDot {
-  fill: var(--text-tertiary);
-}
+.labels { pointer-events: none; }
 
 /* Font size is set per zoom from the view, so a name stays 12px on screen.
-   The halo in the canvas colour (painted under the glyphs) cuts the edges
-   that cross a label, so a name never reads as struck through. */
+   The halo in the canvas colour (painted under the glyphs, 5px wide) cuts
+   the edges that cross a label, word gaps included, so a name never reads
+   as struck through. */
 .nodeLabel {
   fill: var(--text-secondary);
   font-family: var(--font-sans);
   font-weight: 500;
-  pointer-events: none;
   paint-order: stroke fill;
   stroke: var(--bg-panel);
   stroke-linejoin: round;
 }
+.nodeLabelOpen { fill: var(--text-primary); font-weight: 600; }
+.nodeLabelPlated { fill: var(--text-primary); stroke: none; }
+/* The open note's name and the one under the pointer sit on a plate. */
+.labelPlate {
+  fill: var(--bg-panel);
+  stroke: var(--border);
+}
 
-/* A relation edge: the same line, quieter and dashed, so what someone wrote
-   as a link still reads as the stronger connection. */
+/* A relation edge: the same line, fainter, so what someone wrote as a link
+   still reads as the stronger connection. */
 .edgeRelation {
-  stroke-opacity: 0.55;
-  stroke-dasharray: 5 3;
+  stroke-opacity: 0.25;
 }
 
 /* The open note's own edges: where you can go from here. */
 .edgeFocus {
   stroke: var(--accent);
-  stroke-opacity: 0.9;
-  stroke-width: 1.75;
+  stroke-opacity: 0.85;
+  stroke-width: 1.5;
 }
 
 /* A fit or a zoom button glides the view; a pan follows the pointer. */
@@ -355,13 +365,3 @@
 :root[data-viewport="phone"] .zoomBtn { width: var(--tap-target); height: var(--tap-target); }
 :root[data-viewport="phone"] .legend { max-width: calc(100% - var(--tap-target) - var(--space-3) * 3); }
 
-/* A name the graph has no room for: there, but only while the pointer is on
-   its node. Hiding it outright keeps three hundred labels off the screen and
-   out of the layout. */
-.nodeLabelQuiet {
-  display: none;
-}
-
-.nodeGroup:hover .nodeLabelQuiet {
-  display: block;
-}

@@ -53,3 +53,19 @@ export function labelWidth(titles: string[], min = 120, max = 200): number {
   const longest = titles.reduce((n, t) => Math.max(n, t.length), 0);
   return Math.max(min, Math.min(max, Math.ceil(longest * 7.2) + 28));
 }
+
+/** Where the axis opens: as much of the earlier bars as can be shown while
+ *  today stays in view with the next stretch ahead of it (never past the
+ *  last quarter), and otherwise today a third of the way in. All in pixels
+ *  along the axis; `view` is the width the axis has on screen. */
+export function openingScroll(todayX: number, firstX: number, view: number, pad = 24): number {
+  const latest = todayX - view / 3;
+  const earliest = todayX - view * 0.75;
+  return Math.max(0, Math.max(earliest, Math.min(firstX - pad, latest)));
+}
+
+/** Which side of the visible stretch [from, to] a bar from x0 to x1 lies
+ *  wholly off, if either: the side its edge hint is drawn on. */
+export function offSide(x0: number, x1: number, from: number, to: number): "left" | "right" | null {
+  return x1 <= from ? "left" : x0 >= to ? "right" : null;
+}

@@ -18,11 +18,12 @@ import { useElementWidth } from "./useElementWidth";
 import { useViewport } from "../../hooks/useViewport";
 import { Dropdown } from "./Dropdown";
 import { openRow } from "../../lib/rows";
-import { dayGridLayout, majorDay, heatLevel, markFill, STREAK_W, WEEK_W } from "../../lib/trackerLayout";
+import { dayGridLayout, yearLayout, weekLevel, majorDay, heatLevel, markFill, STREAK_W, WEEK_W } from "../../lib/trackerLayout";
 import { tagText } from "../../lib/colors";
 import { commands, TrackerResult, TrackerItem, TrackerCell } from "../../lib/commands";
 import { specFromView, viewFromSpec } from "../../lib/database";
 import { ChevronLeftIcon, ChevronRightIcon, CheckIcon, TrackerIcon } from "./icons";
+import { Kbd } from "./Kbd";
 import styles from "./TrackerView.module.css";
 
 export type TrackerRange = "today" | "week" | "month" | "year";
@@ -108,9 +109,20 @@ interface Props {
   onChanged?: () => void;
   /** Compact: no header chrome (the palette's Log today list, a daily note). */
   compact?: boolean;
+  /** Several trackers in one window (Log today): this one's rows take the
+   *  number keys from `keyFrom + 1`, heard on the window rather than only on
+   *  a focused grid, so 1–9 run on across the sections. */
+  keyFrom?: number;
+  /** How many rows this tracker shows, for the next one's `keyFrom`. */
+  onCount?: (n: number) => void;
+  /** Take keyboard focus once the rows are in. */
+  autoFocus?: boolean;
 }
 
-export function TrackerView({ spec, source, onRangeChange, onLogChange, onChanged, compact }: Props) {
+/** Number keys reach the n-th row up to nine. */
+const keyOf = (row: number, from = 0) => (row + from < 9 ? row + from + 1 : null);
+
+export function TrackerView({ spec, source, onRangeChange, onLogChange, onChanged, compact, keyFrom, onCount, autoFocus }: Props) {
   const view = useMemo(() => viewFromSpec(spec, "tracker"), [spec]);
   const specRange = (view.range as TrackerRange | undefined) ?? "week";
   const log = view.log as string | undefined;
@@ -166,6 +178,34 @@ export function TrackerView({ spec, source, onRangeChange, onLogChange, onChange
       .finally(() => setBusy(null));
   }, [result, reload, onChanged]);
 
+  const count = result?.items.length;
+  const onCountRef = useRef(onCount);
+  onCountRef.current = onCount;
+  useEffect(() => { if (count !== undefined) onCountRef.current?.(count); }, [count]);
+  const focused = useRef(false);
+  useEffect(() => {
+    if (!autoFocus || focused.current || !count) return;
+    focused.current = true;
+    gridRef.current?.focus({ preventScroll: true });
+  }, [autoFocus, count]);
+
+  // Shared number keys (Log today): every section hears them, each ticks
+  // only the rows it numbered.
+  useEffect(() => {
+    if (keyFrom === undefined || !result || range === "year") return;
+    const onWindowKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || !/^[1-9]$/.test(e.key)) return;
+      if ((e.target as HTMLElement | null)?.closest?.("input, textarea, [contenteditable='true']")) return;
+      const n = Number(e.key) - 1 - keyFrom;
+      const todayIdx = result.days.findIndex((d) => d.date === result.today);
+      if (n < 0 || n >= result.items.length || todayIdx < 0) return;
+      e.preventDefault();
+      toggle(result.items[n], todayIdx);
+    };
+    window.addEventListener("keydown", onWindowKey);
+    return () => window.removeEventListener("keydown", onWindowKey);
+  }, [keyFrom, result, range, toggle]);
+
   // ── keyboard ──
   const onKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (!result || result.items.length === 0) return;
@@ -191,7 +231,7 @@ export function TrackerView({ spec, source, onRangeChange, onLogChange, onChange
       case "]": e.preventDefault(); step(1); return;
       case "Escape": setFocus(null); (e.currentTarget as HTMLDivElement).blur(); return;
       default:
-        if (/^[1-9]$/.test(e.key) && range !== "year") {
+        if (keyFrom === undefined && /^[1-9]$/.test(e.key) && range !== "year") {
           const n = Number(e.key) - 1;
           if (n < rows && todayIdx >= 0) { e.preventDefault(); toggle(result.items[n], todayIdx); }
         }
@@ -262,9 +302,9 @@ export function TrackerView({ spec, source, onRangeChange, onLogChange, onChange
           onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setFocus(null); }}
           aria-label="Tracker grid — j k h l to move, Space to toggle"
         >
-          {range === "today" && <TodayList r={result} todayIdx={todayIdx} focus={focus} busy={busy} onToggle={toggle} onFocus={setFocus} onOpen={openItem} />}
+          {range === "today" && <TodayList r={result} todayIdx={todayIdx} focus={focus} busy={busy} keyFrom={keyFrom ?? 0} onToggle={toggle} onFocus={setFocus} onOpen={openItem} />}
           {(range === "week" || range === "month") && <DayGrid r={result} range={range} focus={focus} busy={busy} onToggle={toggle} onFocus={setFocus} onOpen={openItem} />}
-          {range === "year" && <YearView r={result} focus={focus} onFocus={setFocus} onOpen={openItem} />}
+          {range === "year" && <YearView r={result} title={`All ${source.replace(/^collections\//, "").replace(/[-_]/g, " ")}`} focus={focus} onFocus={setFocus} onOpen={openItem} />}
         </div>
       )}
     </div>
@@ -273,8 +313,8 @@ export function TrackerView({ spec, source, onRangeChange, onLogChange, onChange
 
 // ── Today: a checklist ────────────────────────────────────────────────────────
 
-function TodayList({ r, todayIdx, focus, busy, onToggle, onFocus, onOpen }: {
-  r: TrackerResult; todayIdx: number; focus: { row: number; col: number } | null; busy: string | null;
+function TodayList({ r, todayIdx, focus, busy, keyFrom, onToggle, onFocus, onOpen }: {
+  r: TrackerResult; todayIdx: number; focus: { row: number; col: number } | null; busy: string | null; keyFrom: number;
   onToggle: (it: TrackerItem, dayIdx: number) => void; onFocus: (f: { row: number; col: number }) => void;
   onOpen: (id: string) => void;
 }) {
@@ -286,6 +326,8 @@ function TodayList({ r, todayIdx, focus, busy, onToggle, onFocus, onOpen }: {
         const cell = it.cells[dayIdx];
         const done = cell === "done";
         const off = cell === "off" || cell === "future";
+        const key = keyOf(row, keyFrom);
+        const streak = streakLabel(it);
         return (
           <li key={it.id}
             className={`${styles.todayRow} ${done ? styles.todayDone : ""} ${off ? styles.todayOff : ""} ${focus?.row === row ? styles.rowFocus : ""}`}
@@ -296,17 +338,20 @@ function TodayList({ r, todayIdx, focus, busy, onToggle, onFocus, onOpen }: {
               className={`${styles.check} ${done ? styles.checkOn : ""}`}
               disabled={!toggleable(cell) || busy === `${it.id}:${day?.date}`}
               onClick={() => onToggle(it, dayIdx)}
-              title={done ? "Done — click to undo" : off ? "Not scheduled today — click to log it anyway" : `Mark ${it.title} done (${row + 1})`}
+              title={done ? "Done — click to undo" : off ? "Not scheduled today — click to log it anyway" : `Mark ${it.title} done${key ? ` (${key})` : ""}`}
               aria-pressed={done}
             >
               {done && <CheckIcon size={13} />}
             </button>
             <span className={styles.todayIcon}>{it.icon ?? ""}</span>
             <button className={`${styles.titleLink} ${styles.todayTitle}`} onClick={() => onOpen(it.id)} title={`Open ${it.title}`}>{it.title}</button>
+            {/* Every row ends in the same columns — the week's count for a
+                weekly habit, the streak (or a dash), the number key — so
+                they line up down the list. */}
             <span className={styles.todayMeta}>
               {it.streakUnit === "weeks" && <span className={styles.weekly}>{it.weekDone}/{it.target} this week</span>}
-              {streakLabel(it) && <span className={it.currentStreak > 0 ? styles.streak : styles.streakBest}>{streakLabel(it)}</span>}
-              {row < 9 && <kbd className={styles.kbd}>{row + 1}</kbd>}
+              <span className={`${styles.todayStreak} ${it.currentStreak > 0 ? styles.todayStreakOn : ""}`}>{streak || "—"}</span>
+              <span className={styles.rowKey}>{key && <Kbd>{key}</Kbd>}</span>
             </span>
           </li>
         );
@@ -332,7 +377,8 @@ function DayGrid({ r, range, focus, busy, onToggle, onFocus, onOpen }: {
   // The names get a column of their own before the days share what is left;
   // the layout follows the width the grid is given (lib/trackerLayout.ts).
   const [wrapRef, width, wrapEl] = useElementWidth<HTMLDivElement>();
-  const L = dayGridLayout(width || 720, r.days.length, { month, touch: isPhone });
+  const nameChars = Math.max(0, ...r.items.map((it) => it.title.length));
+  const L = dayGridLayout(width || 720, r.days.length, { month, touch: isPhone, nameChars });
   const todayIdx = r.days.findIndex((d) => d.date === r.today);
   const todayDom = todayIdx >= 0 ? parseYmd(r.today).getDate() : -9;
   // Too narrow for every day (a month on a phone): scroll, opened on today.
@@ -348,137 +394,157 @@ function DayGrid({ r, range, focus, busy, onToggle, onFocus, onOpen }: {
     "--row-h": `${isPhone ? Math.max(44, L.markSize + 12) : month ? Math.max(26, L.markSize + 10) : Math.max(38, L.markSize + 12)}px`,
   } as React.CSSProperties;
   const checkSize = Math.round(L.markSize * 0.55);
+  // A month reads in weeks: a rule before each Monday but the first column.
+  const colClass = (d: { date: string }, i: number) => {
+    const dow = (parseYmd(d.date).getDay() + 6) % 7;
+    return `${d.date === r.today ? styles.today : ""} ${dow >= 5 ? styles.weekend : ""} ${month && dow === 0 && i > 0 ? styles.weekStart : ""}`;
+  };
+  // The key names only the looks this grid is showing.
+  const shown = new Set(r.items.flatMap((it) => it.cells));
   return (
-    <div ref={wrapRef} className={`${styles.tableWrap} ${L.scroll ? styles.tableScroll : ""}`} style={vars}>
-      <table className={styles.table} style={{ width: L.scroll ? `${L.minWidth}px` : "100%" }}>
-        <colgroup>
-          <col style={{ width: L.nameW }} />
-          {r.days.map((d) => <col key={d.date} />)}
-          {L.streakCol && <col style={{ width: STREAK_W }} />}
-          {L.weekCol && <col style={{ width: WEEK_W }} />}
-        </colgroup>
-        <thead>
-          <tr>
-            <th className={styles.thItem} />
-            {r.days.map((d) => {
-              const dt = parseYmd(d.date);
-              const dow = (dt.getDay() + 6) % 7;
-              const isToday = d.date === r.today;
-              const shown = L.allNumbers || majorDay(dt.getDate(), isToday, todayDom);
-              return (
-                <th key={d.date}
-                  className={`${styles.thDay} ${isToday ? styles.today : ""} ${d.date > r.today ? styles.future : ""} ${dow >= 5 ? styles.weekend : ""}`}
-                  aria-label={`${DOW[dow]} ${dt.getDate()} ${MON[dt.getMonth()]}${isToday ? ", today" : ""}`}>
-                  {!month && <span className={styles.dow}>{L.dow === "long" ? DOW[dow] : DOW[dow][0]}</span>}
-                  <span className={styles.dom} data-hidden={shown ? undefined : ""}>{dt.getDate()}</span>
-                </th>
-              );
-            })}
-            {L.streakCol && <th className={styles.thStat}>Streak</th>}
-            {L.weekCol && <th className={styles.thStat}>Week</th>}
-          </tr>
-        </thead>
-        <tbody>
-          {r.items.map((it, row) => (
-            <tr key={it.id} className={focus?.row === row ? styles.rowFocus : ""} style={itemColor(it)}>
-              <td className={styles.tdItem}>
-                <span className={styles.itemName}>
-                  {it.icon && <span className={styles.itemIcon}>{it.icon}</span>}
-                  <button className={`${styles.titleLink} ${styles.itemTitle}`} onClick={() => onOpen(it.id)} title={`Open ${it.title}`}>{it.title}</button>
-                </span>
-              </td>
-              {it.cells.map((cell, col) => {
-                const d = r.days[col];
-                const isFocus = focus?.row === row && focus?.col === col;
-                const dow = (parseYmd(d.date).getDay() + 6) % 7;
+    <>
+      <div ref={wrapRef} className={`${styles.tableWrap} ${L.scroll ? styles.tableScroll : ""}`} style={vars}>
+        <table className={styles.table} style={{ width: L.scroll ? `${L.minWidth}px` : "100%" }}>
+          <colgroup>
+            <col style={{ width: L.nameW }} />
+            {r.days.map((d) => <col key={d.date} />)}
+            {L.streakCol && <col style={{ width: STREAK_W }} />}
+            {L.weekCol && <col style={{ width: WEEK_W }} />}
+          </colgroup>
+          <thead>
+            <tr>
+              <th className={styles.thItem} />
+              {r.days.map((d, i) => {
+                const dt = parseYmd(d.date);
+                const dow = (dt.getDay() + 6) % 7;
+                const isToday = d.date === r.today;
+                const numbered = L.allNumbers || majorDay(dt.getDate(), isToday, todayDom);
                 return (
-                  <td key={d.date} className={`${styles.tdDay} ${d.date === r.today ? styles.today : ""} ${dow >= 5 ? styles.weekend : ""}`}>
-                    <button
-                      className={`${styles.mark} ${styles[`mark_${cell}`]} ${isFocus ? styles.markFocus : ""}`}
-                      disabled={!toggleable(cell) || busy === `${it.id}:${d.date}`}
-                      onClick={() => { onFocus({ row, col }); onToggle(it, col); }}
-                      onMouseEnter={() => onFocus({ row, col })}
-                      title={`${it.title} · ${d.date}${CELL_NOTE[cell]}`}
-                      aria-pressed={cell === "done"}
-                    >
-                      <span className={styles.markDot}>{cell === "done" && L.markSize >= 16 && <CheckIcon size={checkSize} />}</span>
-                    </button>
+                  <th key={d.date}
+                    className={`${styles.thDay} ${colClass(d, i)} ${d.date > r.today ? styles.future : ""}`}
+                    aria-label={`${DOW[dow]} ${dt.getDate()} ${MON[dt.getMonth()]}${isToday ? ", today" : ""}`}>
+                    {!month && <span className={styles.dow}>{L.dow === "long" ? DOW[dow] : DOW[dow][0]}</span>}
+                    <span className={styles.dom} data-hidden={numbered ? undefined : ""}>{dt.getDate()}</span>
+                  </th>
+                );
+              })}
+              {L.streakCol && <th className={styles.thStat}>Streak</th>}
+              {L.weekCol && <th className={styles.thStat}>Week</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {r.items.map((it, row) => (
+              <tr key={it.id} className={focus?.row === row ? styles.rowFocus : ""} style={itemColor(it)}>
+                <td className={styles.tdItem}>
+                  <span className={styles.itemName}>
+                    {it.icon && <span className={styles.itemIcon}>{it.icon}</span>}
+                    <button className={`${styles.titleLink} ${styles.itemTitle}`} onClick={() => onOpen(it.id)} title={`Open ${it.title}`}>{it.title}</button>
+                  </span>
+                </td>
+                {it.cells.map((cell, col) => {
+                  const d = r.days[col];
+                  const isFocus = focus?.row === row && focus?.col === col;
+                  return (
+                    <td key={d.date} className={`${styles.tdDay} ${colClass(d, col)}`}>
+                      <button
+                        className={`${styles.mark} ${styles[`mark_${cell}`]} ${isFocus ? styles.markFocus : ""}`}
+                        disabled={!toggleable(cell) || busy === `${it.id}:${d.date}`}
+                        onClick={() => { onFocus({ row, col }); onToggle(it, col); }}
+                        onMouseEnter={() => onFocus({ row, col })}
+                        title={`${it.title} · ${d.date}${CELL_NOTE[cell]}`}
+                        aria-pressed={cell === "done"}
+                      >
+                        <span className={styles.markDot}>{cell === "done" && L.markSize >= 16 && <CheckIcon size={checkSize} />}</span>
+                      </button>
+                    </td>
+                  );
+                })}
+                {L.streakCol && (
+                  <td className={styles.tdStat}>
+                    {it.currentStreak > 0
+                      ? <span className={styles.streak}>{it.currentStreak}{it.streakUnit === "weeks" ? "w" : "d"}</span>
+                      : <span className={styles.streakBest}>{it.longestStreak > 0 ? `best ${it.longestStreak}` : "—"}</span>}
+                  </td>
+                )}
+                {L.weekCol && (
+                  <td className={styles.tdStat}>
+                    <span className={it.weekDone >= it.target ? styles.weekMet : styles.weekly}>{it.weekDone}/{it.target}</span>
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td className={styles.tdFootLabel}>Done</td>
+              {r.days.map((d, i) => {
+                const scored = d.date <= r.today && d.expected > 0;
+                return (
+                  <td key={d.date} className={`${styles.tdFoot} ${colClass(d, i)}`}>
+                    {scored && (month
+                      ? <span className={styles.scoreDot} data-level={d.perfect ? 2 : d.done > 0 ? 1 : 0} title={`${d.date}: ${d.done} of ${d.expected}`} />
+                      : <span className={`${styles.dayScore} ${d.perfect ? styles.dayPerfect : ""}`} title={`${d.done} of ${d.expected}`}>{d.done}/{d.expected}</span>)}
                   </td>
                 );
               })}
-              {L.streakCol && (
-                <td className={styles.tdStat}>
-                  {it.currentStreak > 0
-                    ? <span className={styles.streak}>{it.currentStreak}{it.streakUnit === "weeks" ? "w" : "d"}</span>
-                    : <span className={styles.streakBest}>{it.longestStreak > 0 ? `best ${it.longestStreak}` : "—"}</span>}
-                </td>
-              )}
-              {L.weekCol && (
-                <td className={styles.tdStat}>
-                  <span className={it.weekDone >= it.target ? styles.weekMet : styles.weekly}>{it.weekDone}/{it.target}</span>
-                </td>
-              )}
+              {L.streakCol && <td className={styles.tdStat} />}
+              {L.weekCol && <td className={styles.tdStat} />}
             </tr>
-          ))}
-        </tbody>
-        <tfoot>
-          <tr>
-            <td className={styles.tdFootLabel}>Done</td>
-            {r.days.map((d) => {
-              const dow = (parseYmd(d.date).getDay() + 6) % 7;
-              const scored = d.date <= r.today && d.expected > 0;
-              return (
-                <td key={d.date} className={`${styles.tdFoot} ${d.date === r.today ? styles.today : ""} ${dow >= 5 ? styles.weekend : ""}`}>
-                  {scored && (month
-                    ? <span className={styles.scoreDot} data-level={d.perfect ? 2 : d.done > 0 ? 1 : 0} title={`${d.date}: ${d.done} of ${d.expected}`} />
-                    : <span className={`${styles.dayScore} ${d.perfect ? styles.dayPerfect : ""}`} title={`${d.done} of ${d.expected}`}>{d.done}/{d.expected}</span>)}
-                </td>
-              );
-            })}
-            {L.streakCol && <td className={styles.tdStat} />}
-            {L.weekCol && <td className={styles.tdStat} />}
-          </tr>
-        </tfoot>
-      </table>
+          </tfoot>
+        </table>
+      </div>
+      <MarkKey cells={shown} />
+    </>
+  );
+}
+
+/** A one-line key to the marks, for the looks the grid is showing. */
+const KEY: { cells: TrackerCell[]; cls: string; label: string }[] = [
+  { cells: ["done"], cls: "mark_done", label: "Done" },
+  { cells: ["pending"], cls: "mark_pending", label: "Today" },
+  { cells: ["missed"], cls: "mark_missed", label: "Missed" },
+  { cells: ["free"], cls: "mark_free", label: "Any day" },
+  { cells: ["future"], cls: "mark_future", label: "Upcoming" },
+  { cells: ["off"], cls: "mark_off", label: "Not scheduled" },
+];
+function MarkKey({ cells }: { cells: Set<TrackerCell> }) {
+  const entries = KEY.filter((k) => k.cells.some((c) => cells.has(c)));
+  if (entries.length < 2) return null;
+  return (
+    <div className={styles.markKey} aria-hidden>
+      {entries.map((k) => (
+        <span key={k.label} className={`${styles.keyItem} ${styles[k.cls]}`}>
+          <span className={styles.markDot} />{k.label}
+        </span>
+      ))}
     </div>
   );
 }
 
 // ── Year: a heatmap of day scores, then a strip per habit ────────────────────
 
-/** The heatmap's cell from the room it has: a year of weeks fills a dashboard
- *  column instead of running out of it at July. Below the smallest readable
- *  cell it scrolls instead, opened on today. */
-const HEAT_MIN = 8, HEAT_MAX = 14;
-function heatCell(width: number, weeks: number): { cell: number; gap: number } {
-  const gap = width / weeks >= 12 ? 3 : 2;
-  const cell = Math.floor((width - (weeks - 1) * gap) / weeks);
-  return { cell: Math.max(HEAT_MIN, Math.min(HEAT_MAX, cell)), gap };
-}
-
-/** A habit's week in its year strip: nothing yet to say (future), or how much
- *  of what it asked for was done, 0–4. */
-function weekLevel(cells: TrackerCell[], target: number): number | "future" {
-  if (cells.every((c) => c === "future")) return "future";
-  const done = cells.filter((c) => c === "done").length;
-  return done === 0 ? 0 : Math.max(1, Math.min(4, Math.ceil((4 * done) / Math.max(1, Math.min(target, 7)))));
-}
-
-function YearView({ r, focus, onFocus, onOpen }: { r: TrackerResult; focus: { row: number; col: number } | null; onFocus: (f: { row: number; col: number }) => void; onOpen: (id: string) => void }) {
-  // Columns are weeks (Mon–Sun), rows weekdays — the range starts on a Monday.
+/** Columns are weeks (Mon–Sun), rows weekdays — the range starts on a Monday.
+ *  One pinned column on the left carries the heatmap's title and weekday
+ *  margin, then each habit's name, so every habit's strip lines up under the
+ *  same weeks as the heatmap above it (lib/trackerLayout.ts yearLayout). */
+function YearView({ r, title, focus, onFocus, onOpen }: { r: TrackerResult; title: string; focus: { row: number; col: number } | null; onFocus: (f: { row: number; col: number }) => void; onOpen: (id: string) => void }) {
   const weeks = Math.ceil(r.days.length / 7);
   const [wrapRef, width, wrapEl] = useElementWidth<HTMLDivElement>();
-  const { cell, gap } = heatCell(width || weeks * (HEAT_MAX + 3), weeks);
-  const overflows = width > 0 && weeks * cell + (weeks - 1) * gap > width;
+  const nameChars = Math.max(title.length, ...r.items.map((it) => it.title.length));
+  const Y = yearLayout(width || 960, weeks, nameChars);
+  const todayIdx = r.days.findIndex((d) => d.date === r.today);
   // Too narrow even at the smallest cell: scroll, opened on today's week.
   useLayoutEffect(() => {
     const el = wrapEl.current;
-    if (!el || !overflows) return;
-    const todayIdx = r.days.findIndex((d) => d.date === r.today);
+    if (!el || !Y.scroll) return;
     const col = todayIdx >= 0 ? Math.floor(todayIdx / 7) : weeks - 1;
-    el.scrollLeft = Math.max(0, (col + 1) * (cell + gap) - el.clientWidth + cell * 2);
-  }, [overflows, cell, gap, weeks, r.days, r.today]);
-  const heatVars = { "--cell": `${cell}px`, "--heat-gap": `${gap}px` } as React.CSSProperties;
+    el.scrollLeft = Math.max(0, Y.nameW + (col + 3) * (Y.cell + Y.gap) - el.clientWidth);
+  }, [Y.scroll, Y.cell, Y.gap, Y.nameW, weeks, todayIdx]);
+  const vars = {
+    "--name-w": `${Y.nameW}px`, "--cell": `${Y.cell}px`, "--heat-gap": `${Y.gap}px`,
+    "--weeks": weeks,
+  } as React.CSSProperties;
+  // A month is named over its first full week, as a wall calendar would.
   const monthLabels: { col: number; label: string }[] = [];
   for (let w = 0; w < weeks; w++) {
     const d = r.days[w * 7];
@@ -486,69 +552,85 @@ function YearView({ r, focus, onFocus, onOpen }: { r: TrackerResult; focus: { ro
     const dt = parseYmd(d.date);
     if (dt.getDate() <= 7) monthLabels.push({ col: w, label: MON[dt.getMonth()] });
   }
+  const past = r.days.filter((d) => d.date <= r.today);
+  const done = past.reduce((n, d) => n + d.done, 0);
+  const expected = past.reduce((n, d) => n + d.expected, 0);
+  const empty = done === 0;
   return (
-    <div className={styles.year}>
-      <div className={styles.heatFrame} style={heatVars}>
-        {/* Weekday names on alternate rows, as a calendar's margin. */}
-        <div className={styles.heatDays} aria-hidden>
-          {DOW.map((d, i) => <span key={d}>{i % 2 === 0 && i < 6 ? d : ""}</span>)}
-        </div>
-        <div ref={wrapRef} className={`${styles.heatWrap} ${overflows ? styles.heatScroll : ""}`}>
-          <div className={styles.heatMonths} style={{ gridTemplateColumns: `repeat(${weeks}, var(--cell))` }}>
-            {monthLabels.map((m) => <span key={m.col} style={{ gridColumnStart: m.col + 1 }}>{m.label}</span>)}
+    <div className={styles.year} style={vars}>
+      <div ref={wrapRef} className={`${styles.yearScroll} ${Y.scroll ? styles.yearScrolled : ""}`}>
+        <div className={styles.yearBody}>
+          <div className={styles.yearLine}>
+            <span className={styles.yearSide} />
+            <div className={styles.heatMonths}>
+              {monthLabels.map((m) => <span key={m.col} style={{ gridColumnStart: m.col + 1 }}>{m.label}</span>)}
+            </div>
           </div>
-          <div className={styles.heat} style={{ gridTemplateColumns: `repeat(${weeks}, var(--cell))` }}>
-            {r.days.map((d, i) => {
-              const past = d.date <= r.today;
-              const lv = past ? heatLevel(d.done, d.expected) : -1;
+          <div className={styles.yearLine}>
+            <div className={`${styles.yearSide} ${styles.heatSide}`}>
+              <span className={styles.heatTitle}>
+                {title}
+                <span className={styles.yearMeta}>{expected > 0 && !empty ? `${Math.round((100 * done) / expected)}% done` : "Nothing yet"}</span>
+              </span>
+              {/* Weekday names on alternate rows, as a calendar's margin. */}
+              <span className={styles.heatDays} aria-hidden>
+                {DOW.map((d, i) => <span key={d}>{i % 2 === 0 && i < 6 ? d : ""}</span>)}
+              </span>
+            </div>
+            <div className={styles.heat}>
+              {r.days.map((d, i) => {
+                const lv = d.date <= r.today ? heatLevel(d.done, d.expected) : -1;
+                return (
+                  <span
+                    key={d.date}
+                    className={`${styles.heatCell} ${lv >= 0 ? styles[`heat${lv}`] : styles.heatFuture} ${d.date === r.today ? styles.heatToday : ""}`}
+                    style={{ gridColumn: Math.floor(i / 7) + 1, gridRow: (i % 7) + 1 }}
+                    title={lv >= 0 ? `${d.date}: ${d.done} of ${d.expected}${d.perfect ? " — perfect" : ""}` : d.date}
+                  />
+                );
+              })}
+            </div>
+          </div>
+          <ul className={styles.yearList}>
+            {r.items.map((it, row) => {
+              const levels = Array.from({ length: weeks }, (_, w) => weekLevel(it.cells.slice(w * 7, w * 7 + 7), it.target));
+              const rate = it.rangeExpected > 0 && it.rangeDone > 0 ? `${Math.round((100 * it.rangeDone) / it.rangeExpected)}%` : null;
+              const streak = it.currentStreak > 0 ? `${it.currentStreak}-${it.streakUnit === "weeks" ? "week" : "day"} streak` : it.longestStreak > 0 ? `best ${it.longestStreak}` : null;
               return (
-                <span
-                  key={d.date}
-                  className={`${styles.heatCell} ${lv >= 0 ? styles[`heat${lv}`] : styles.heatFuture} ${d.date === r.today ? styles.heatToday : ""}`}
-                  style={{ gridColumn: Math.floor(i / 7) + 1, gridRow: (i % 7) + 1 }}
-                  title={past ? `${d.date}: ${d.done} of ${d.expected}${d.perfect ? " — perfect" : ""}` : d.date}
-                />
+                <li key={it.id} className={`${styles.yearLine} ${styles.yearRow} ${focus?.row === row ? styles.rowFocus : ""}`} style={itemColor(it)} onMouseEnter={() => onFocus({ row, col: 0 })}>
+                  <span className={styles.yearSide}>
+                    <span className={styles.itemName}>
+                      {it.icon && <span className={styles.itemIcon}>{it.icon}</span>}
+                      <button className={`${styles.titleLink} ${styles.itemTitle}`} onClick={() => onOpen(it.id)} title={`Open ${it.title}`}>{it.title}</button>
+                    </span>
+                    <span className={styles.yearMeta}>
+                      {rate ?? "Not logged yet"}
+                      {rate && streak && <> · <span className={it.currentStreak > 0 ? styles.yearStreak : undefined}>{streak}</span></>}
+                    </span>
+                  </span>
+                  <span className={styles.strip}>
+                    {levels.map((lv, w) => (
+                      <span key={w} className={`${styles.stripCell} ${lv === "future" ? styles.stripFuture : lv === "off" ? styles.stripOff : styles[`strip${lv}`]}`} title={`Week of ${r.days[w * 7]?.date}`} />
+                    ))}
+                  </span>
+                </li>
               );
             })}
-          </div>
+          </ul>
         </div>
       </div>
-      <div className={styles.heatLegend} aria-hidden>
-        <span>Less</span>
-        {[0, 1, 2, 3, 4].map((lv) => <span key={lv} className={`${styles.legendCell} ${styles[`heat${lv}`]}`} />)}
-        <span>More</span>
-        <span className={`${styles.legendCell} ${styles.heatFuture} ${styles.legendGap}`} />
-        <span>Upcoming</span>
+      <div className={styles.yearFoot}>
+        {empty && <span className={styles.yearEmpty}>Nothing logged this year yet. Each day you tick in Today or Week fills a square here.</span>}
+        <span className={styles.heatLegend} aria-hidden>
+          <span>Less</span>
+          {[0, 1, 2, 3, 4].map((lv) => <span key={lv} className={`${styles.legendCell} ${styles[`heat${lv}`]}`} />)}
+          <span>More</span>
+          <span className={`${styles.legendCell} ${styles.heatFuture} ${styles.legendGap}`} />
+          <span>Upcoming</span>
+          <span className={`${styles.legendCell} ${styles.heat0} ${styles.legendToday} ${styles.legendGap}`} />
+          <span>Today</span>
+        </span>
       </div>
-      <ul className={styles.yearList}>
-        {r.items.map((it, row) => {
-          const levels = Array.from({ length: weeks }, (_, w) => weekLevel(it.cells.slice(w * 7, w * 7 + 7), it.target));
-          return (
-            <li key={it.id} className={`${styles.yearRow} ${focus?.row === row ? styles.rowFocus : ""}`} style={itemColor(it)} onMouseEnter={() => onFocus({ row, col: 0 })}>
-              <span className={styles.itemName}>
-                {it.icon && <span className={styles.itemIcon}>{it.icon}</span>}
-                <button className={`${styles.titleLink} ${styles.itemTitle}`} onClick={() => onOpen(it.id)} title={`Open ${it.title}`}>{it.title}</button>
-              </span>
-              {/* A strip of identical empty weeks says nothing: say so in words. */}
-              {it.rangeDone > 0 ? (
-                <span className={styles.strip} style={{ gridTemplateColumns: `repeat(${weeks}, 1fr)` }}>
-                  {levels.map((lv, w) => (
-                    <span key={w} className={`${styles.stripCell} ${lv === "future" ? styles.stripFuture : styles[`strip${lv}`]}`} title={`Week of ${r.days[w * 7]?.date}`} />
-                  ))}
-                </span>
-              ) : (
-                <span className={styles.stripEmpty}>Nothing logged yet</span>
-              )}
-              <span className={styles.yearStats}>
-                <span className={styles.rate}>{it.rangeExpected > 0 && it.rangeDone > 0 ? `${Math.round((100 * it.rangeDone) / it.rangeExpected)}%` : "—"}</span>
-                <span className={it.currentStreak > 0 ? styles.streak : styles.streakBest}>
-                  {it.currentStreak > 0 ? `${it.currentStreak}${it.streakUnit === "weeks" ? "w" : "d"}` : ""}{it.longestStreak > 0 ? `${it.currentStreak > 0 ? " · " : ""}best ${it.longestStreak}` : ""}
-                </span>
-              </span>
-            </li>
-          );
-        })}
-      </ul>
     </div>
   );
 }

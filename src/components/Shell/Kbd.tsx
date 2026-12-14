@@ -18,10 +18,12 @@ export function Keys({ combo, hint = true, className, title }: { combo: string; 
   const alternatives = keyCaps(combo);
   return (
     <span className={`${styles.keys} ${hint ? "kbd-hint" : ""} ${className ?? ""}`} title={title} aria-label={combo}>
+      {/* The slash ends the alternative before it, so a run that wraps
+          breaks after "/" and never starts a line with one. */}
       {alternatives.map((caps, i) => (
         <span key={i} className={styles.chord}>
-          {i > 0 && <span className={styles.or} aria-hidden>/</span>}
           {caps.map((k, j) => <kbd key={j} className={styles.kbd} aria-hidden>{k}</kbd>)}
+          {i < alternatives.length - 1 && <span className={styles.or} aria-hidden>/</span>}
         </span>
       ))}
     </span>

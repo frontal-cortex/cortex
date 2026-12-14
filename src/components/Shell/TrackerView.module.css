@@ -5,15 +5,17 @@
    A day cell has one of four looks, the same in every range:
      done     a solid square in --mark
      today    an accent ring (and today's number on an accent disc above it)
-     missed   a faint filled square — a slot that stayed empty
-     upcoming a faint hollow square — nothing to say yet
-   Not-scheduled days are a small dot; a flexible habit's open day a ring. */
+     missed   a grey filled square — a slot that stayed empty
+     upcoming a hollow square with a firm grey edge — nothing to say yet
+   Not-scheduled days are a small dot; a flexible habit's open day a ring in
+   the habit's colour. A key under the grid names the looks it shows. */
 
 .root {
   --mark: var(--accent);
-  /* Decorative marks only (empty slots, rings): no contrast promise. */
-  --slot: color-mix(in srgb, var(--mark-faint) 42%, transparent);
-  --slot-line: color-mix(in srgb, var(--mark-faint) 70%, transparent);
+  /* The empty looks are told apart by shape (filled or hollow), and each is
+     strong enough to see on the page in a light theme as in a dark one. */
+  --slot: color-mix(in srgb, var(--mark-faint) 55%, transparent);
+  --slot-line: var(--mark-faint);
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -133,13 +135,11 @@
 .streakBest { color: var(--text-tertiary); font-size: var(--text-xs); white-space: nowrap; }
 .weekly { color: var(--text-tertiary); font-size: var(--text-xs); white-space: nowrap; }
 .weekMet { color: var(--git-clean); font-size: var(--text-xs); font-weight: 600; }
-.rate { color: var(--text-secondary); }
-.kbd {
-  font-family: var(--font-mono); font-size: var(--text-xs); color: var(--text-tertiary);
-  border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; line-height: 16px;
-  opacity: 0; transition: opacity var(--motion-fast);
-}
-.grid:focus-within .kbd, .todayRow:hover .kbd { opacity: 1; }
+/* A row's number key: a fixed slot at the row's end, so rows line up with
+   or without one. Shown while the list is in use on a page, always in the
+   Log today window, whose whole point is the keys. */
+.rowKey { display: inline-flex; justify-content: flex-end; width: 22px; opacity: 0; transition: opacity var(--motion-fast); }
+.grid:focus-within .rowKey, .todayRow:hover .rowKey, .compact .rowKey { opacity: 1; }
 
 /* ── Today ────────────────────────────────────────────────────────────────── */
 
@@ -159,7 +159,13 @@
   flex: 1; min-width: 0; font-size: var(--text-base); font-weight: 500;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.todayMeta { display: inline-flex; align-items: center; gap: var(--space-3); font-size: var(--text-xs); }
+.todayMeta { display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--space-3); font-size: var(--text-xs); }
+/* The streak is a note on the row, not a second title: quiet ink, right
+   aligned, a dash where there is none yet. */
+.todayStreak { min-width: 9ch; text-align: right; color: var(--text-tertiary); white-space: nowrap; }
+.todayStreakOn { color: var(--text-secondary); font-weight: 500; }
+/* Keyboard focus is shown on the row (j/k), not as a ring round the list. */
+.compact .grid:focus-visible { box-shadow: none; }
 
 .check {
   width: 22px; height: 22px; flex-shrink: 0;
@@ -236,8 +242,10 @@
    itself stays clear, so its cells keep their own states. */
 .today .dow { color: var(--accent); font-weight: 600; }
 .today .dom { background: var(--accent); color: var(--text-inverse); font-weight: 600; }
-/* Weekends: a faint band, so a month reads in weeks. */
-.weekend { background: color-mix(in srgb, var(--text-primary) 3%, transparent); }
+/* Weekends: a band, so a week reads as working days and the rest; a month
+   adds a rule before each Monday, so it reads in weeks. */
+.weekend { background: color-mix(in srgb, var(--text-primary) 5%, transparent); }
+.tableWrap .table .weekStart { box-shadow: inset 1px 0 0 var(--border); }
 
 .tableWrap .table .thStat,
 .tableWrap .table .tdStat { text-align: right; padding: 0 var(--space-1) 0 var(--space-2); white-space: nowrap; font-size: var(--text-xs); }
@@ -248,8 +256,8 @@
 .dayPerfect { color: var(--git-clean); font-weight: 600; }
 /* A month's day score: empty, some, all. */
 .scoreDot {
-  display: inline-block; width: 7px; height: 7px; border-radius: 50%;
-  box-shadow: inset 0 0 0 1px var(--slot-line);
+  display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--slot-line);
 }
 .scoreDot[data-level="1"] { background: color-mix(in srgb, var(--accent) 55%, transparent); box-shadow: none; }
 .scoreDot[data-level="2"] { background: var(--git-clean); box-shadow: none; }
@@ -283,9 +291,9 @@
 .mark_pending .markDot { box-shadow: inset 0 0 0 2px var(--accent); }
 .mark_pending:hover .markDot { background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .mark_missed .markDot { background: var(--slot); }
-.mark_free .markDot { box-shadow: inset 0 0 0 1.5px var(--slot-line); }
-.mark_off .markDot { width: 5px; height: 5px; border-radius: 50%; background: var(--slot-line); }
-.mark_future .markDot { box-shadow: inset 0 0 0 1px var(--slot); }
+.mark_free .markDot { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--mark) 60%, transparent); }
+.mark_off .markDot { width: 4px; height: 4px; border-radius: 50%; background: var(--slot-line); }
+.mark_future .markDot { box-shadow: inset 0 0 0 1.5px var(--slot-line); }
 /* Anything that can still be ticked answers the pointer with its colour. */
 .mark_missed:hover .markDot,
 .mark_free:hover .markDot { box-shadow: inset 0 0 0 1.5px var(--mark); }
@@ -297,64 +305,106 @@
 /* The keyboard's cell (j/k/h/l), shown only while the grid has keyboard focus. */
 .grid:focus-visible .markFocus .markDot { outline: var(--focus-ring); outline-offset: 2px; }
 
+/* The key: each look at a fixed small size, then its name. */
+.markKey {
+  display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px var(--space-3);
+  padding: var(--space-1) var(--space-1) 0;
+  font-size: var(--text-xs); color: var(--text-tertiary);
+  pointer-events: none;
+}
+.keyItem { --mark-size: 10px; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.keyItem .markDot { flex: none; }
+.keyItem.mark_off .markDot { margin: 0 3px; }
+
 /* ── Year ─────────────────────────────────────────────────────────────────── */
 
+/* One scroller holds the heatmap and the strips, so they move together; the
+   side column (--name-w) is pinned and opaque, the weeks pass under it. */
 .year { display: flex; flex-direction: column; gap: var(--space-2); }
-.heatFrame { display: flex; align-items: flex-start; gap: 6px; }
-/* Month names take the first 20px; the weekday names line up with the rows. */
-.heatDays {
-  flex: none;
-  display: grid; grid-template-rows: repeat(7, var(--cell)); row-gap: var(--heat-gap, 3px);
-  padding-top: 22px;
-  font-size: var(--text-xs); color: var(--text-tertiary);
+.yearScroll { overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--bg-active) transparent; padding-bottom: 2px; }
+.yearBody {
+  width: max-content;
+  --weeks-w: calc(var(--weeks) * var(--cell) + (var(--weeks) - 1) * var(--heat-gap));
 }
-.heatDays span { line-height: var(--cell); overflow: visible; white-space: nowrap; }
-.heatWrap { flex: 1; min-width: 0; overflow-x: auto; padding: 0 2px 2px; scrollbar-width: thin; }
-/* Scrolled to today with earlier weeks off to the left: the edge fades so the
-   cut reads as "more this way", not as the start of the year. */
-.heatScroll { -webkit-mask-image: linear-gradient(to right, transparent, #000 32px); mask-image: linear-gradient(to right, transparent, #000 32px); }
+.yearLine { display: flex; align-items: center; }
+.yearSide {
+  position: sticky; left: 0; z-index: 1;
+  flex: none; width: var(--name-w); box-sizing: border-box;
+  align-self: stretch;
+  padding: 0 var(--space-3) 0 var(--space-1);
+  background: var(--bg-panel);
+}
+.yearScrolled .yearSide { box-shadow: 1px 0 0 var(--border); }
+
 .heatMonths {
-  display: grid; gap: var(--heat-gap, 3px); height: 18px; margin-bottom: 4px;
-  font-size: var(--text-xs); color: var(--text-tertiary);
+  display: grid; grid-template-columns: repeat(var(--weeks), var(--cell)); column-gap: var(--heat-gap);
+  width: var(--weeks-w); height: 20px; align-items: end; margin-bottom: 6px;
+  font-size: var(--text-xs); font-weight: 500; color: var(--text-secondary);
 }
 /* A month's name is wider than one week's column: let it run on, on one line. */
 .heatMonths span { white-space: nowrap; overflow: visible; }
-.heat { display: grid; grid-template-rows: repeat(7, var(--cell)); gap: var(--heat-gap, 3px); grid-auto-flow: column; }
-.heatCell { width: var(--cell); height: var(--cell); border-radius: 2px; box-sizing: border-box; }
+
+.heatSide { display: flex; justify-content: space-between; align-items: stretch; gap: var(--space-2); }
+.heatTitle { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.heatTitle .yearMeta { display: block; margin-top: 2px; }
+/* Weekday names line up with the heatmap's rows. */
+.heatDays {
+  flex: none;
+  display: grid; grid-template-rows: repeat(7, var(--cell)); row-gap: var(--heat-gap);
+  padding-top: 3px;
+  font-size: var(--text-2xs); color: var(--text-tertiary); text-align: right;
+}
+.heatDays span { line-height: var(--cell); white-space: nowrap; }
+.heat {
+  display: grid; grid-auto-flow: column;
+  grid-template-columns: repeat(var(--weeks), var(--cell));
+  grid-template-rows: repeat(7, var(--cell));
+  gap: var(--heat-gap);
+  /* Room for today's ring at the scroller's edge. */
+  padding: 3px 4px 3px 0;
+}
+.heatCell { width: var(--cell); height: var(--cell); border-radius: 3px; box-sizing: border-box; }
 .heat0 { background: var(--slot); }
 .heat1 { background: color-mix(in srgb, var(--accent) 30%, var(--bg-panel)); }
 .heat2 { background: color-mix(in srgb, var(--accent) 52%, var(--bg-panel)); }
 .heat3 { background: color-mix(in srgb, var(--accent) 76%, var(--bg-panel)); }
 .heat4 { background: var(--accent); }
-.heatFuture { background: transparent; box-shadow: inset 0 0 0 1px var(--slot); }
+.heatFuture { background: transparent; box-shadow: inset 0 0 0 1.5px var(--slot-line); }
 .heatToday { box-shadow: 0 0 0 1.5px var(--bg-panel), 0 0 0 3px var(--accent); }
 
-.heatLegend {
-  display: flex; align-items: center; justify-content: flex-end; gap: 4px;
-  font-size: var(--text-xs); color: var(--text-tertiary);
-}
-.heatLegend > span:not(.legendCell) { margin: 0 2px; }
-.legendCell { width: 10px; height: 10px; border-radius: 2px; box-sizing: border-box; }
-.legendGap { margin-left: var(--space-3); }
+.yearMeta { font-size: var(--text-xs); font-weight: 400; color: var(--text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.yearStreak { color: var(--text-secondary); font-weight: 500; }
 
-.yearList { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: flex; flex-direction: column; }
-.yearRow {
-  display: grid; grid-template-columns: minmax(96px, 30%) 1fr max-content;
-  align-items: center; gap: var(--space-3);
-  min-height: 34px;
-  padding: 0 var(--space-1); border-top: 1px solid var(--border);
+.yearList { list-style: none; margin: var(--space-3) 0 0; padding: 0; }
+.yearRow { min-height: 44px; border-top: 1px solid var(--border); }
+.yearRow .yearSide { display: flex; flex-direction: column; justify-content: center; gap: 1px; padding-top: 4px; padding-bottom: 4px; }
+.yearRow.rowFocus .yearSide { background: var(--bg-hover); }
+/* A habit's year: a week per cell, under the heatmap's weeks. */
+.strip {
+  display: grid; grid-template-columns: repeat(var(--weeks), var(--cell)); column-gap: var(--heat-gap);
+  height: 12px;
 }
-.yearRow:first-child { border-top: none; }
-.strip { display: grid; gap: 2px; height: 10px; }
 .stripCell { border-radius: 2px; }
 .strip0 { background: var(--slot); }
 .strip1 { background: color-mix(in srgb, var(--mark) 32%, transparent); }
 .strip2 { background: color-mix(in srgb, var(--mark) 55%, transparent); }
 .strip3 { background: color-mix(in srgb, var(--mark) 78%, transparent); }
 .strip4 { background: var(--mark); }
-.stripFuture { box-shadow: inset 0 0 0 1px var(--slot); }
-.stripEmpty { font-size: var(--text-xs); color: var(--text-tertiary); }
-.yearStats { display: inline-flex; gap: var(--space-3); font-size: var(--text-xs); white-space: nowrap; }
+.stripFuture { box-shadow: inset 0 0 0 1.5px var(--slot-line); }
+/* Nothing asked of the habit that week (before it began, or a rest week):
+   a hairline, so the strip still reads as a year. */
+.stripOff { height: 2px; align-self: center; background: var(--slot); }
+
+.yearFoot {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4);
+  font-size: var(--text-xs); color: var(--text-tertiary);
+}
+.yearEmpty { flex: 1 1 24ch; color: var(--text-secondary); }
+.heatLegend { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; white-space: nowrap; }
+.heatLegend > span:not(.legendCell) { margin: 0 2px; }
+.legendCell { width: 11px; height: 11px; border-radius: 3px; box-sizing: border-box; }
+.legendGap { margin-left: var(--space-3); }
+.legendToday { box-shadow: 0 0 0 1.5px var(--bg-panel), 0 0 0 3px var(--accent); }
 
 /* ── Setup ────────────────────────────────────────────────────────────────── */
 
@@ -373,7 +423,7 @@
 .setupChip:hover { border-color: var(--accent); color: var(--accent); }
 
 /* Narrow windows (compact and below, see lib/breakpoints.ts). */
-:root:not([data-viewport="wide"]) .todayMeta .streakBest { display: none; }
+:root:not([data-viewport="wide"]) .todayStreak { min-width: 0; }
 
 /* Phones: the day's box is something to hit with a finger, not a pointer.
    The grid sizes its own cells (lib/trackerLayout.ts); these are the rest. */
@@ -383,3 +433,4 @@
 :root[data-viewport="phone"] .todayBtn,
 :root[data-viewport="phone"] .overrideBtn { min-height: 36px; }
 :root[data-viewport="phone"] .setupChip { min-height: var(--tap-target); padding: 4px 14px; }
+:root[data-viewport="phone"] .rowKey { display: none; }

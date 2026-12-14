@@ -300,6 +300,25 @@ export function colorOf(node: GraphNode, by: ColorBy, legend: LegendEntry[]): No
   return legend.find((e) => e.key === k)?.color ?? "gray";
 }
 
+/** The chart series each node colour fills with: full-chroma hues that stay
+ *  apart in every theme, where the pastel tag chips blur into one another at
+ *  node size. Gray (no key) is the quiet text tone. */
+const NODE_FILL: Record<NodeColor, string> = {
+  blue: "var(--chart-1)", orange: "var(--chart-2)", green: "var(--chart-3)", red: "var(--chart-4)",
+  purple: "var(--chart-5)", yellow: "var(--chart-6)", pink: "var(--chart-8)", brown: "var(--chart-9)",
+  gray: "var(--text-tertiary)",
+};
+export function nodeFill(color: NodeColor): string {
+  return NODE_FILL[color];
+}
+
+/** A legend key as a reader names it: a folder by its last segment
+ *  (`food-log`, not `collections/food-log`), a tag with its `#`. */
+export function legendLabel(key: string, by: ColorBy): string {
+  if (by === "tag") return `#${key}`;
+  return key.split("/").pop() || key;
+}
+
 /** Which nodes may carry a name at this zoom. Three hundred labels at once
  *  are a grey smear over specks; the hubs say what a cluster is. So: about as
  *  many names as there is room for (forty at rest, more as the view zooms in
@@ -323,6 +342,13 @@ export function labelEligible(nodes: Array<{ id: string; degree: number }>, scal
  *  swallowing them. */
 export function nodeRadius(degree: number): number {
   return Math.min(26, 5 + Math.sqrt(degree) * 4);
+}
+
+/** The smallest on-screen radius at which a node's emoji is drawn: below it
+ *  the glyph is an illegible smudge and a plain dot says more. */
+export const ICON_MIN_PX = 9;
+export function showsIcon(radius: number, scale: number): boolean {
+  return radius * scale >= ICON_MIN_PX;
 }
 
 // ── Fit and labels ────────────────────────────────────────────────────────────
@@ -379,10 +405,16 @@ export interface LabelCandidate {
   /** Node radius, graph units. */
   r: number;
   text: string;
+  /** The label's width on screen in pixels, when the view has measured it;
+   *  otherwise estimated from the text's length. */
+  w?: number;
   /** Higher keeps its label first (the centre, then hubs). */
   priority: number;
   /** False: the node's circle keeps labels off it, but it gets none. */
   named?: boolean;
+  /** Always named (the open note): placed first, whatever it lands on, so
+   *  every other label keeps clear of it. */
+  force?: boolean;
 }
 
 /** Screen metrics of a label: an average glyph advance and a line height,
@@ -390,10 +422,11 @@ export interface LabelCandidate {
  *  boxes apart, and it runs without a DOM. */
 export const LABEL_PX = { char: 6.4, height: 14, gap: 3 };
 
-/** Which labels to draw: greedily, highest priority first, a label is kept
- *  when its box clears every label already kept and every other node's
- *  circle. Hubs say what a cluster is; the names that would collide wait for
- *  a zoom (or the pointer). */
+/** Which labels to draw: greedily, highest priority first (forced ones
+ *  before all), a label is kept when its box — padded by its halo — clears
+ *  every label already kept and every other node's circle. Hubs say what a
+ *  cluster is; the names that would collide wait for a zoom (or the
+ *  pointer). */
 export function placeLabels(cands: LabelCandidate[], scale: number, px = LABEL_PX): Set<string> {
   const k = 1 / Math.max(0.05, scale);
   type Box = { x0: number; y0: number; x1: number; y1: number };
@@ -401,13 +434,19 @@ export function placeLabels(cands: LabelCandidate[], scale: number, px = LABEL_P
   const circles = cands.map((c) => ({ id: c.id, box: { x0: c.x - c.r, y0: c.y - c.r, x1: c.x + c.r, y1: c.y + c.r } }));
   const kept: Box[] = [];
   const out = new Set<string>();
-  const order = cands.filter((c) => c.named !== false).sort((a, b) => b.priority - a.priority || a.text.localeCompare(b.text));
+  const order = cands
+    .filter((c) => c.named !== false || c.force)
+    .sort((a, b) => Number(!!b.force) - Number(!!a.force) || b.priority - a.priority || a.text.localeCompare(b.text));
+  // Two labels never touch: each keeps its halo's width clear on every side.
+  const pad = px.gap * k;
   for (const c of order) {
-    const w = c.text.length * px.char * k;
+    const w = (c.w ?? c.text.length * px.char) * k;
     const top = c.y + c.r + px.gap * k;
-    const box = { x0: c.x - w / 2, y0: top, x1: c.x + w / 2, y1: top + px.height * k };
-    if (kept.some((b) => hit(b, box))) continue;
-    if (circles.some((o) => o.id !== c.id && hit(o.box, box))) continue;
+    const box = { x0: c.x - w / 2 - pad, y0: top - pad, x1: c.x + w / 2 + pad, y1: top + px.height * k + pad };
+    if (!c.force) {
+      if (kept.some((b) => hit(b, box))) continue;
+      if (circles.some((o) => o.id !== c.id && hit(o.box, box))) continue;
+    }
     kept.push(box);
     out.add(c.id);
   }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useCallback } from "react";
+import { CSSProperties, useEffect, useMemo, useRef, useState, useCallback } from "react";
 import {
   forceSimulation, forceLink, forceManyBody, forceCenter, forceCollide, forceX, forceY,
   Simulation, SimulationNodeDatum, SimulationLinkDatum, ForceLink, ForceX, ForceY,
@@ -8,6 +8,7 @@ import { Point, clamp, distance, midpoint, pinchFactor, wheelZoomFactor } from "
 import {
   buildGraph, buildLegend, colorOf, nodeRadius, clampDepth, MIN_DEPTH, MAX_DEPTH,
   GraphNode, GraphMode, ColorBy, labelEligible, graphBounds, fitTransform, placeLabels, labelText, LABEL_PX,
+  nodeFill, legendLabel, showsIcon, ViewTransform,
 } from "../../lib/graph";
 import { shortcutFor } from "../../lib/keymap";
 import { CloseIcon, SearchIcon } from "./icons";
@@ -58,6 +59,8 @@ const MIN_NODE_PX = 3.5;
 /** A gentle pull toward the middle for a big graph, so notes with no links
  *  don't drift out to a ring that shrinks everything else to fit it. */
 const GRAVITY = 0.05;
+/** How often a moving layout re-places its labels. */
+const PLACE_EVERY_MS = 400;
 
 const COLOR_OPTIONS: Array<{ value: ColorBy; label: string }> = [
   { value: "none", label: "None" },
@@ -75,6 +78,26 @@ function collideRadius(n: GraphNode, roomy: boolean): number {
  *  on screen than MIN_NODE_PX. */
 function drawnRadius(degree: number, scale: number): number {
   return Math.max(nodeRadius(degree), MIN_NODE_PX / scale);
+}
+
+/** A label's width on screen, measured in the UI face at the label's 12px
+ *  so collision boxes fit the real glyphs (an estimate runs long on narrow
+ *  names and short on wide ones). Cached: titles repeat every placement. */
+const LABEL_FONT_PX = 12;
+const widths = new Map<string, number>();
+let measureCtx: CanvasRenderingContext2D | null | undefined;
+function labelWidth(text: string): number | undefined {
+  const known = widths.get(text);
+  if (known !== undefined) return known;
+  if (measureCtx === undefined) {
+    measureCtx = document.createElement("canvas").getContext("2d");
+    const face = getComputedStyle(document.documentElement).getPropertyValue("--font-sans").trim() || "sans-serif";
+    if (measureCtx) measureCtx.font = `500 ${LABEL_FONT_PX}px ${face}`;
+  }
+  if (!measureCtx) return undefined;
+  const w = measureCtx.measureText(text).width;
+  widths.set(text, w);
+  return w;
 }
 
 function ZoomInIcon() {
@@ -119,9 +142,9 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
   );
   const legend = useMemo(() => buildLegend(model.nodes, colorBy), [model.nodes, colorBy]);
   const centre = localMode ? currentPath : null;
-  // The open note is the one you are looking from, in either mode: it and
-  // its neighbours are always named, and the edges between them drawn
-  // stronger.
+  // The open note is the one you are looking from, in either mode: it is
+  // always named, its neighbours are named first when there is room, and the
+  // edges between them are drawn stronger.
   const focus = currentPath && model.nodes.some((n) => n.id === currentPath) ? currentPath : null;
   const near = useMemo(() => {
     const out = new Set<string>();
@@ -156,8 +179,11 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
   // frames a second in between are two attribute writes each, not a re-render
   // of every node, circle, label and line.
   const nodeEls = useRef(new Map<string, SVGGElement | null>());
+  const labelEls = useRef(new Map<string, SVGGElement | null>());
   const edgeEls = useRef<Array<SVGLineElement | null>>([]);
   const lastPaint = useRef(0);
+  const lastPlace = useRef(0);
+  const placeRef = useRef<() => void>(() => {});
   /** Called when the layout settles: refit (until the view is touched) and
    *  re-place labels. A ref, so the simulation built once calls the latest. */
   const onSettledRef = useRef<() => void>(() => {});
@@ -168,7 +194,9 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
   /** Move every drawn element to where the simulation has it. */
   const paint = useCallback(() => {
     for (const n of nodesRef.current) {
-      nodeEls.current.get(n.id)?.setAttribute("transform", `translate(${n.x ?? 0},${n.y ?? 0})`);
+      const at = `translate(${n.x ?? 0},${n.y ?? 0})`;
+      nodeEls.current.get(n.id)?.setAttribute("transform", at);
+      labelEls.current.get(n.id)?.setAttribute("transform", at);
     }
     linksRef.current.forEach((l, i) => {
       const el = edgeEls.current[i];
@@ -203,6 +231,9 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
           if (now - lastPaint.current < 32) return;
           lastPaint.current = now;
           paint();
+          // Labels follow a moving layout a few times a second, so names
+          // never pile up while it settles.
+          if (now - lastPlace.current > PLACE_EVERY_MS) { lastPlace.current = now; placeRef.current(); }
         })
         .on("end", () => { paint(); setRunning(false); onSettledRef.current(); })
         .stop();
@@ -264,12 +295,13 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
       s.alpha(1);
       const until = performance.now() + WARMUP_MS;
       while (performance.now() < until && s.alpha() > 0.1) s.tick();
-      fitNow(false);
+      const fitted = fitNow(false);
+      placeNow(fitted?.scale);
       heat(s.alpha());
     } else {
       heat(prev.size ? 0.6 : 1);
     }
-    // fitNow (declared with the view state below) is stable: no dependency.
+    // fitNow and placeNow (declared below) are stable: no dependency.
   }, [model, centre, depth, rawLinks, sim, heat]);
 
   // After React has drawn a changed model, put every element where the
@@ -296,16 +328,18 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
   const legendRef = useRef<HTMLDivElement>(null);
   /** Show the whole graph, with a margin, in the canvas as it is now — above
    *  the legend, so no node sits under it. */
-  const fitNow = useCallback((glide: boolean) => {
+  const fitNow = useCallback((glide: boolean): ViewTransform | null => {
     const svg = svgRef.current;
     const bounds = graphBounds(nodesRef.current.map((n) => ({ x: n.x, y: n.y, r: nodeRadius(n.degree) })));
-    if (!svg || !bounds) return;
+    if (!svg || !bounds) return null;
     const width = svg.clientWidth || sizeRef.current.width;
     const height = svg.clientHeight || sizeRef.current.height;
     const pad = Math.min(56, Math.max(20, Math.min(width, height) * 0.06));
     const legendH = legendRef.current ? legendRef.current.offsetHeight + 12 : 0;
+    const t = fitTransform(bounds, width, height, { top: pad, right: pad, left: pad, bottom: Math.max(pad, legendH + 8) }, MIN_SCALE, 1.6);
     setGliding(glide);
-    setTransform(fitTransform(bounds, width, height, { top: pad, right: pad, left: pad, bottom: Math.max(pad, legendH + 8) }, MIN_SCALE, 1.6));
+    setTransform(t);
+    return t;
   }, []);
   useEffect(() => {
     if (!gliding) return;
@@ -317,23 +351,33 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
   const takeView = useCallback(() => { autoFitRef.current = false; setGliding(false); }, []);
 
   // ── Labels ──────────────────────────────────────────────────────────────────
-  // Which nodes are named is decided once the layout settles and whenever the
-  // zoom changes — not every frame. Only the hubs (and the open note's
-  // neighbourhood) may be named at this zoom; of those, labels are placed
-  // best-connected first, dropping any that would land on a name or a node
-  // already there. Until the first placement, the eligible set stands in.
+  // Which nodes are named is decided as the layout moves (a few times a
+  // second), when it settles, and whenever the zoom or the open note changes
+  // — not every frame. The open note is always named; then its neighbours,
+  // best-connected first, then the hubs this zoom has room for (leaves are
+  // named only zoomed in). Every one of those passes the collision check:
+  // a label whose box would land on a name or a node already there waits for
+  // a zoom or the pointer. Until the first placement, nothing but the open
+  // note is named.
   const [placed, setPlaced] = useState<Set<string> | null>(null);
-  const placeNow = useCallback(() => {
-    const scale = transformRef.current.scale;
+  const placeNow = useCallback((scaleNow?: number) => {
+    const scale = scaleNow ?? transformRef.current.scale;
     const nodes = nodesRef.current;
-    const eligible = labelEligible(nodes, scale, nearRef.current);
-    setPlaced(placeLabels(nodes.map((n) => ({
-      id: n.id, x: n.x ?? 0, y: n.y ?? 0, r: drawnRadius(n.degree, scale), text: labelText(n.title, labelMax(nodes.length)),
-      priority: n.id === centreRef.current || n.id === focusRef.current ? Infinity
-        : (nearRef.current.has(n.id) ? 1000 : 0) + n.degree - (n.distance ?? 0) * 0.5,
-      named: eligible.has(n.id),
-    })), scale));
+    const near = nearRef.current;
+    const eligible = labelEligible(nodes, scale, near);
+    const max = labelMax(nodes.length);
+    setPlaced(placeLabels(nodes.map((n) => {
+      const text = labelText(n.title, max);
+      const open = n.id === centreRef.current || n.id === focusRef.current;
+      return {
+        id: n.id, x: n.x ?? 0, y: n.y ?? 0, r: drawnRadius(n.degree, scale), text, w: labelWidth(text),
+        priority: (near.has(n.id) ? 1000 : 0) + n.degree - (n.distance ?? 0) * 0.5,
+        named: eligible.has(n.id),
+        force: open,
+      };
+    }), scale));
   }, []);
+  placeRef.current = placeNow;
   const focusRef = useRef(focus);
   focusRef.current = focus;
   const centreRef = useRef(centre);
@@ -343,10 +387,12 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
     placeNow();
   };
   useEffect(() => {
-    const raf = requestAnimationFrame(placeNow);
+    const raf = requestAnimationFrame(() => placeNow());
     return () => cancelAnimationFrame(raf);
-  }, [transform.scale, placeNow]);
-  const eligible = useMemo(() => placed ? null : labelEligible(model.nodes, transform.scale, near), [placed, model.nodes, transform.scale, near]);
+  }, [transform.scale, near, placeNow]);
+  // The node under the pointer: its name is drawn on top of everything,
+  // on a plate, whether or not there was room for it.
+  const [hovered, setHovered] = useState<string | null>(null);
 
   /** Pointer position in graph coordinates (before pan and zoom). */
   const toGraph = useCallback((clientX: number, clientY: number) => {
@@ -476,8 +522,6 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
   const nodes = nodesRef.current;
   const links = linksRef.current;
   const { width, height } = size;
-  // Labels keep one size on screen at any zoom.
-  const labelSize = 12 / transform.scale;
   const hint = rawLinks
     ? `${model.nodes.length} of ${model.total} notes · ${model.links.length} link${model.links.length === 1 ? "" : "s"}`
       + (model.hiddenOrphans ? ` · ${model.hiddenOrphans} orphan${model.hiddenOrphans === 1 ? "" : "s"} hidden` : "")
@@ -547,8 +591,8 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
             <input type="checkbox" checked={showTemplates} onChange={(e) => setShowTemplates(e.target.checked)} />
             Templates
           </label>
-          <button className={styles.playBtn} onClick={togglePlay} title={running ? "Pause the layout" : "Resume the layout"} aria-pressed={running}>
-            {running ? "Pause" : "Resume"}
+          <button className={styles.playBtn} onClick={togglePlay} title={running ? "Stop the nodes moving" : "Let the nodes move and settle again"} aria-pressed={running}>
+            {running ? "Pause layout" : "Resume layout"}
           </button>
         </div>
 
@@ -579,36 +623,58 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
                 })}
                 {nodes.map((n) => {
                   const r = drawnRadius(n.degree, transform.scale);
-                  const named = n.id === centre || near.has(n.id) || (placed ? placed.has(n.id) : eligible!.has(n.id));
-                  const color = colorBy === "none" ? null : colorOf(n, colorBy, legend);
+                  const color = colorBy === "none" ? "gray" : colorOf(n, colorBy, legend);
                   const isCentre = n.id === centre || (!centre && n.id === focus);
                   const dim = n.distance !== undefined && n.distance > 1 ? 1 - (n.distance - 1) * 0.2 : 1;
+                  // A plain disc in its colour; an emoji only once the node is
+                  // big enough on screen to read it, on a tint of that colour.
+                  const icon = n.icon && showsIcon(r, transform.scale) ? n.icon : null;
+                  const fill = nodeFill(color);
+                  const paintVars = icon
+                    ? { "--node-fill": `color-mix(in srgb, ${fill} 28%, var(--bg-panel))`, "--node-stroke": fill } as CSSProperties
+                    : { "--node-fill": fill } as CSSProperties;
                   return (
                     <g key={n.id} data-node ref={(el) => { nodeEls.current.set(n.id, el); }}
-                      className={`${styles.nodeGroup} ${isCentre ? styles.nodeCentre : ""}`}
-                      transform={`translate(${n.x ?? 0},${n.y ?? 0})`} opacity={dim}
-                      onPointerDown={(e) => onNodePointerDown(e, n.id)} role="button" tabIndex={-1}
-                      aria-label={n.title}>
+                      className={`${styles.nodeGroup} ${isCentre ? styles.nodeCentre : ""} ${n.degree === 0 ? styles.nodeOrphan : ""}`}
+                      transform={`translate(${n.x ?? 0},${n.y ?? 0})`} opacity={dim} style={paintVars}
+                      onPointerDown={(e) => onNodePointerDown(e, n.id)}
+                      onPointerEnter={() => setHovered(n.id)} onPointerLeave={() => setHovered((h) => (h === n.id ? null : h))}
+                      role="button" tabIndex={-1} aria-label={n.title}>
                       <title>{n.title}{n.degree ? ` · ${n.degree} link${n.degree === 1 ? "" : "s"}` : ""}</title>
-                      <circle r={r} className={styles.nodeCircle}
-                        style={color ? { fill: `var(--tag-${color}-bg)`, stroke: `var(--tag-${color}-fg)` } : undefined} />
-                      {n.icon ? (
-                        <text textAnchor="middle" dominantBaseline="central" fontSize={Math.max(10, r)}>{n.icon}</text>
-                      ) : (
-                        <circle r={Math.max(2, r / 4)} className={styles.nodeDot}
-                          style={color ? { fill: `var(--tag-${color}-fg)` } : undefined} />
-                      )}
-                      {/* A name the graph has no room for is still there for
-                          the pointer: CSS shows it on hover, so pointing at a
-                          node costs nothing to draw. */}
-                      <text y={r + (LABEL_PX.gap + LABEL_PX.height - 3) / transform.scale} textAnchor="middle" fontSize={labelSize}
-                        strokeWidth={4 / transform.scale}
-                        className={`${styles.nodeLabel} ${named ? "" : styles.nodeLabelQuiet}`}>
-                        {labelText(n.title, labelMax(nodes.length))}
-                      </text>
+                      <circle r={r} className={`${styles.nodeCircle} ${icon ? styles.nodeCircleIcon : ""}`} />
+                      {icon && <text textAnchor="middle" dominantBaseline="central" fontSize={r * 1.05}>{icon}</text>}
                     </g>
                   );
                 })}
+                {/* Names on their own layer above every node and edge, each
+                    on a halo of the canvas colour, hung a gap below its node.
+                    The hovered name comes last, on a plate, over everything. */}
+                <g className={styles.labels} aria-hidden>
+                  {[...nodes.filter((n) => n.id !== hovered && (placed ? placed.has(n.id) : n.id === focus || n.id === centre)),
+                    ...nodes.filter((n) => n.id === hovered)].map((n) => {
+                    const r = drawnRadius(n.degree, transform.scale);
+                    const text = labelText(n.title, labelMax(nodes.length));
+                    const isOpen = n.id === centre || n.id === focus;
+                    const plated = n.id === hovered || isOpen;
+                    const k = 1 / transform.scale;
+                    const top = r + LABEL_PX.gap * k;
+                    const w = (labelWidth(text) ?? text.length * LABEL_PX.char) * (isOpen ? 1.06 : 1);
+                    return (
+                      <g key={n.id} ref={(el) => { labelEls.current.set(n.id, el); }} transform={`translate(${n.x ?? 0},${n.y ?? 0})`}
+                        opacity={n.distance !== undefined && n.distance > 1 && !plated ? 1 - (n.distance - 1) * 0.2 : 1}>
+                        {plated && (
+                          <rect className={styles.labelPlate} x={-(w / 2 + 6) * k} y={top - 1 * k} width={(w + 12) * k} height={(LABEL_PX.height + 4) * k}
+                            rx={4 * k} strokeWidth={k} />
+                        )}
+                        <text y={top + (LABEL_PX.height - 2) * k} textAnchor="middle" fontSize={LABEL_FONT_PX * k}
+                          strokeWidth={5 * k}
+                          className={`${styles.nodeLabel} ${isOpen ? styles.nodeLabelOpen : ""} ${plated ? styles.nodeLabelPlated : ""}`}>
+                          {text}
+                        </text>
+                      </g>
+                    );
+                  })}
+                </g>
               </g>
             </svg>
             <div className={styles.zoom} role="group" aria-label="Zoom">
@@ -621,16 +687,23 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
                 {filter.trim() ? "No notes match this filter." : localMode ? "This note has no links yet." : "No notes to show."}
               </div>
             )}
-            {legend.length > 0 && (
-              <div ref={legendRef} className={styles.legend} aria-label={`Colour by ${colorBy}`}>
+            {(legend.length > 0 || focus) && (
+              <div ref={legendRef} className={styles.legend} aria-label={colorBy === "none" ? "Legend" : `Colour by ${colorBy}`}>
                 {legend.slice(0, LEGEND_MAX).map((e) => (
-                  <span key={e.key} className={styles.legendItem} title={`${e.count} note${e.count === 1 ? "" : "s"}`}>
-                    <span className={styles.swatch} style={{ background: `var(--tag-${e.color}-bg)`, borderColor: `var(--tag-${e.color}-fg)` }} />
-                    {colorBy === "tag" ? `#${e.key}` : e.key}
+                  <span key={e.key} className={styles.legendItem} title={`${colorBy === "tag" ? `#${e.key}` : e.key} · ${e.count} note${e.count === 1 ? "" : "s"}`}>
+                    <span className={styles.swatch} style={{ background: nodeFill(e.color) }} />
+                    {legendLabel(e.key, colorBy)}
                     <span className={styles.legendCount}>{e.count}</span>
                   </span>
                 ))}
                 {legend.length > LEGEND_MAX && <span className={styles.legendMore}>+{legend.length - LEGEND_MAX} more</span>}
+                {/* What the accent edges are. */}
+                {focus && (
+                  <span className={`${styles.legendItem} ${styles.legendEdge}`}>
+                    <span className={styles.edgeSwatch} />
+                    Links of the open note
+                  </span>
+                )}
               </div>
             )}
           </div>

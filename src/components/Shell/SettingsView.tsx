@@ -23,7 +23,7 @@ import { capabilities } from "../../lib/host";
 import { GitSummary } from "./GitSummary";
 import {
   CloseIcon, SearchIcon, FolderIcon, ThemeIcon, FileIcon, SyncIcon, TerminalIcon, KeyboardIcon,
-  PersonIcon, LinkIcon, OpenIcon, GlobeIcon, TemplateIcon, PackageIcon, DownloadIcon, CheckIcon,
+  PersonIcon, LinkIcon, OpenIcon, GlobeIcon, TemplateIcon, PackageIcon, DownloadIcon, CheckIcon, ChevronRightIcon, ChevronDownIcon,
 } from "./icons";
 import { Kbd, Keys } from "./Kbd";
 import styles from "./SettingsView.module.css";
@@ -132,7 +132,7 @@ const SECTIONS: SectionDef[] = [
             <ConfigFile path=".cortex/favorites.yaml" what="favourited notes" />
             <ConfigFile path=".cortex/schemas/" what="typed properties per note type" />
             <details className={styles.more}>
-              <summary>From a terminal</summary>
+              <summary><span className={styles.moreChevron}><ChevronRightIcon size={12} /></span>From a terminal</summary>
               <span className={styles.note}>
                 <code>cortex settings</code> prints the file, <code>cortex settings describe</code> explains
                 every key, <code>cortex settings set key=value</code> edits it.
@@ -737,6 +737,15 @@ export function SettingsView({ vault, onCommit, onClose, onLeaveVault }: Props) 
             );
           })}
         </div>
+        {/* Phone: twelve sections don't fit a strip, so the nav is one picker
+            that always names where you are. */}
+        <label className={styles.sectionPicker}>
+          <span className={styles.navIcon}>{SECTIONS.find((s) => s.id === active)?.icon}</span>
+          <select value={active} onChange={(e) => selectSection(e.target.value)} aria-label="Settings section">
+            {SECTIONS.filter((s) => !(s.desktopOnly && capabilities().served)).map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
+          </select>
+          <span className={styles.pickerChevron} aria-hidden><ChevronDownIcon size={14} /></span>
+        </label>
       </nav>
 
       <div className={styles.content} ref={contentRef}>
@@ -812,14 +821,15 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
+/** A config file as a link row: the path (the part you click) in the link
+ *  colour, what it holds beside it in quiet text, the whole row the target. */
 function ConfigFile({ path, what }: { path: string; what: string }) {
   return (
-    <span className={styles.note}>
-      <button className={styles.fileLink} onClick={() => { if (capabilities().reveal) commands.revealPath(path).catch(() => {}); }} title="Reveal in the file manager">
-        <OpenIcon size={11} /> {path}
-      </button>
-      {" — "}{what}
-    </span>
+    <button className={styles.fileLink} onClick={() => { if (capabilities().reveal) commands.revealPath(path).catch(() => {}); }} title="Reveal in the file manager">
+      <OpenIcon size={12} />
+      <span className={styles.filePath}>{path}</span>
+      <span className={styles.fileWhat}>{what}</span>
+    </button>
   );
 }
 

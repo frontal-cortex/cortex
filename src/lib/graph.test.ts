@@ -1,7 +1,7 @@
 // Run with `npm run test:lib` (node's built-in runner; no bundler needed).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildGraph, buildLegend, colorOf, parseFilter, resolveLinks, nodeRadius, labelEligible, fitTransform, graphBounds, placeLabels, labelText } from "./graph.ts";
+import { buildGraph, buildLegend, colorOf, parseFilter, resolveLinks, nodeRadius, labelEligible, fitTransform, graphBounds, placeLabels, labelText, nodeFill, legendLabel, showsIcon } from "./graph.ts";
 import type { GraphOptions } from "./graph.ts";
 import type { NoteEntry } from "./commands";
 
@@ -198,6 +198,40 @@ test("placeLabels keeps the higher-priority label when two collide", () => {
     { id: "leaf", x: 0, y: 16, r: 7, text: "Leaf", priority: 0, named: false },
   ], 1);
   assert.deepEqual([...blocked], [], "the hub's label would land on the leaf");
+});
+
+test("placeLabels always names a forced label and keeps the rest off it", () => {
+  const cands = [
+    { id: "open", x: 0, y: 0, r: 7, text: "Welcome", priority: 0, force: true, named: false },
+    { id: "hub", x: 10, y: 2, r: 20, text: "Tour: Agents and the CLI", priority: 99 },
+    { id: "nb", x: 0, y: 6, r: 7, text: "Tour: Linking", priority: 50 },
+  ];
+  const shown = placeLabels(cands, 1);
+  assert.ok(shown.has("open"), "the open note is named even where its label lands on a circle");
+  assert.ok(!shown.has("nb"), "a neighbour whose label would cover it waits");
+});
+
+test("placeLabels uses a measured width when given", () => {
+  const near = [
+    { id: "a", x: 0, y: 0, r: 5, text: "ab", priority: 2, w: 200 },
+    { id: "b", x: 90, y: 0, r: 5, text: "cd", priority: 1 },
+  ];
+  assert.ok(!placeLabels(near, 1).has("b"), "a wide measured label claims its whole width");
+  assert.ok(placeLabels(near.map((c) => ({ ...c, w: undefined })), 1).has("b"), "estimated, two short names fit");
+});
+
+test("node colours fill from the chart series; legend keys read short", () => {
+  assert.equal(nodeFill("blue"), "var(--chart-1)");
+  assert.equal(nodeFill("gray"), "var(--text-tertiary)");
+  assert.equal(legendLabel("collections/food-log", "folder"), "food-log");
+  assert.equal(legendLabel("", "folder"), "");
+  assert.equal(legendLabel("tour", "tag"), "#tour");
+});
+
+test("an emoji is drawn only once its node is big enough on screen", () => {
+  assert.ok(!showsIcon(5, 1));
+  assert.ok(showsIcon(5, 2));
+  assert.ok(showsIcon(13, 0.8));
 });
 
 test("labelText clips long titles", () => {

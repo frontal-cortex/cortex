@@ -18,13 +18,15 @@ import { ChartSettings, ChartOptions } from "./ChartSettings";
 import { TrackerView, TrackerRange } from "./TrackerView";
 import { TimelineView } from "./TimelineView";
 import { ErrorBoundary } from "../ErrorBoundary";
-import { PlusIcon, TableIcon, BoardIcon, CalendarIcon, GalleryIcon, ListIcon, ChartIcon, StatsIcon, TrackerIcon, TimelineIcon } from "./icons";
+import { PlusIcon, TableIcon, BoardIcon, CalendarIcon, GalleryIcon, ListIcon, ChartIcon, StatsIcon, TrackerIcon, TimelineIcon, ChevronDownIcon, CheckIcon } from "./icons";
 import styles from "./DatabaseView.module.css";
 import { StatsEditor } from "./StatsEditor";
 import { useSourceFields } from "./useSourceFields";
 import { useScrollFade, scrollIntoStrip } from "./useScrollFade";
 import { GearIcon } from "./icons";
 import chartStyles from "./ChartSettings.module.css";
+import { useViewport } from "../../hooks/useViewport";
+import { revealDelta, revealRoom } from "../../lib/reveal";
 
 
 export function viewIcon(type: ViewType, size = 14) {
@@ -39,6 +41,27 @@ export function viewIcon(type: ViewType, size = 14) {
     case "timeline": return <TimelineIcon size={size} />;
     default: return <TableIcon size={size} />;
   }
+}
+
+/** The nearest ancestor that scrolls up and down: the pane the page is in. */
+function scrollParent(el: HTMLElement): HTMLElement | null {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const oy = getComputedStyle(p).overflowY;
+    if ((oy === "auto" || oy === "scroll") && p.scrollHeight > p.clientHeight) return p;
+  }
+  return null;
+}
+
+/** Bring a view's tab bar to the top of its pane when the view would
+ *  otherwise change out of sight (see lib/reveal.ts). */
+function revealView(bar: HTMLElement) {
+  const pane = scrollParent(bar);
+  if (!pane) return;
+  const p = pane.getBoundingClientRect();
+  const delta = revealDelta(bar.getBoundingClientRect(), p, revealRoom(p.height));
+  if (!delta) return;
+  const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  pane.scrollBy({ top: delta, behavior: still ? "auto" : "smooth" });
 }
 
 function useOutside(onClose: () => void) {
@@ -70,8 +93,19 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: P
   const tabBarRef = useRef<HTMLDivElement>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  // A phone has no room for a strip of tabs: one picker names the view.
+  const { isPhone } = useViewport();
   // Which ends of the strip have tabs scrolled out of sight: each gets a fade.
-  const tabsFade = useScrollFade(tabsRef, [views]);
+  const tabsFade = useScrollFade(tabsRef, [views, isPhone]);
+  // A view the user picked (a tab, Alt+n, a button asking for it) comes into
+  // sight; the view a page opens on does not move the page.
+  const [revealTick, setRevealTick] = useState(0);
+  useEffect(() => {
+    if (!revealTick) return;
+    const f = requestAnimationFrame(() => { if (tabBarRef.current) revealView(tabBarRef.current); });
+    return () => cancelAnimationFrame(f);
+  }, [revealTick]);
+  const pickView = (i: number) => { setMenuFor(null); setActiveIdx(i); setRevealTick((t) => t + 1); };
   useEffect(() => {
     if (menuFor === null) return;
     const onDoc = (e: MouseEvent) => {
@@ -92,18 +126,18 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: P
     const onKey = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey || !/^[1-9]$/.test(e.key)) return;
       const i = Number(e.key) - 1;
-      if (i < views.length) { e.preventDefault(); setActiveIdx(i); }
+      if (i < views.length) { e.preventDefault(); pickView(i); }
     };
     // A button (`action: open` with `view:`) asks the page's views for a tab by name.
     const onSelect = (e: Event) => {
       const name = String((e as CustomEvent).detail?.name ?? "").trim().toLowerCase();
       const i = views.findIndex((v) => v.name.trim().toLowerCase() === name);
-      if (i >= 0) setActiveIdx(i);
+      if (i >= 0) pickView(i);
     };
     window.addEventListener("keydown", onKey);
     window.addEventListener("cortex:select-view", onSelect);
     return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("cortex:select-view", onSelect); };
-  }, [hotkeys, views]);
+  }, [hotkeys, views]); // eslint-disable-line react-hooks/exhaustive-deps
   const active = views[Math.min(activeIdx, views.length - 1)] ?? views[0];
   const activeSpec = useMemo(() => specFromView(active, source), [active, source]);
   const isChart = active.type === "chart";
@@ -169,7 +203,7 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: P
     while (taken.has(name)) name = `${label} ${n++}`;
     const next = [...views, defaultViewOfType(type, name)];
     onViewsChange(next);
-    setActiveIdx(next.length - 1);
+    pickView(next.length - 1);
     setShowAddView(false);
   };
 
@@ -187,19 +221,31 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: P
   return (
     <div className={styles.views}>
       <div className={styles.tabBar} ref={tabBarRef}>
-        <div className={styles.tabs} ref={tabsRef} onScroll={tabsFade.onScroll} style={tabsFade.style}>
-          {views.map((v, i) => (
-            <ViewTab
-              key={`${v.name}-${i}`}
-              view={v}
-              active={i === activeIdx}
-              onClick={() => { setMenuFor(null); setActiveIdx(i); }}
-              onToggleMenu={(el) => toggleMenu(i, el)}
-            />
-          ))}
-        </div>
+        {isPhone ? (
+          <ViewPicker
+            views={views}
+            activeIdx={Math.min(activeIdx, views.length - 1)}
+            onPick={pickView}
+            onAdd={addView}
+            onRename={() => renameView(activeIdx)}
+            onDelete={() => deleteView(activeIdx)}
+          />
+        ) : (<>
+          <div className={styles.tabs} ref={tabsRef} onScroll={tabsFade.onScroll} style={tabsFade.style}>
+            {views.map((v, i) => (
+              <ViewTab
+                key={`${v.name}-${i}`}
+                view={v}
+                active={i === activeIdx}
+                onClick={() => pickView(i)}
+                onToggleMenu={(el) => toggleMenu(i, el)}
+              />
+            ))}
+          </div>
+          {/* Right after the last tab, so it reads as "another tab", not as a
+              second way to add a row beside "+ New". */}
           <div className={styles.addView} ref={addViewRef}>
-            <button className={styles.addBtn} title="Add view" onClick={() => setShowAddView((s) => !s)}>
+            <button className={styles.addBtn} title="Add view" aria-label="Add view" onClick={() => setShowAddView((s) => !s)}>
               <PlusIcon size={14} />
             </button>
             {showAddView && (
@@ -212,7 +258,8 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: P
               </div>
             )}
           </div>
-        <button className={styles.newBtn} onClick={newRow}>+ New</button>
+        </>)}
+        <button className={styles.newBtn} onClick={newRow} title="New row">+ New</button>
         {trailing}
         {menuFor !== null && views[menuFor] && (
           <div className={styles.tabMenu} style={{ left: menuLeft }} ref={menuRef}>
@@ -300,6 +347,74 @@ function ViewTab({ view, active, onClick, onToggleMenu }: {
       <button className={styles.tabBtn} onClick={active ? (e) => onToggleMenu(e.currentTarget) : onClick}>
         <span className={styles.tabIcon}>{viewIcon(view.type)}</span>{view.name}
       </button>
+    </div>
+  );
+}
+
+/** A phone's view switcher: the view on show, named in full, opening a menu
+ *  of every view — and adding, renaming and deleting them, which the tab
+ *  strip does on a wider screen. */
+function ViewPicker({ views, activeIdx, onPick, onAdd, onRename, onDelete }: {
+  views: ViewDef[]; activeIdx: number; onPick: (i: number) => void; onAdd: (type: ViewType) => void;
+  onRename: () => void; onDelete: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const close = useCallback(() => { setOpen(false); setAdding(false); }, []);
+  const ref = useOutside(close);
+  const active = views[activeIdx] ?? views[0];
+  const run = (f: () => void) => () => { close(); f(); };
+  return (
+    <div className={styles.picker} ref={ref}>
+      <button
+        className={styles.pickerBtn}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`View: ${active.name} (${activeIdx + 1} of ${views.length})`}
+        onClick={() => { setAdding(false); setOpen((o) => !o); }}
+      >
+        <span className={styles.tabIcon}>{viewIcon(active.type)}</span>
+        <span className={styles.pickerName}>{active.name}</span>
+        <span className={styles.pickerCaret}><ChevronDownIcon size={14} /></span>
+      </button>
+      {open && (
+        <div className={styles.pickerMenu} role="menu">
+          {adding ? (<>
+            <div className={styles.pickerLabel}>Add a view</div>
+            {VIEW_TYPES.map((t) => (
+              <button key={t.type} role="menuitem" className={styles.addItem} onClick={run(() => onAdd(t.type))}>
+                <span className={styles.addIcon}>{viewIcon(t.type, 15)}</span> {t.label}
+              </button>
+            ))}
+          </>) : (<>
+            {views.map((v, i) => (
+              <button
+                key={`${v.name}-${i}`}
+                role="menuitemradio"
+                aria-checked={i === activeIdx}
+                className={`${styles.addItem} ${i === activeIdx ? styles.pickerOn : ""}`}
+                onClick={run(() => onPick(i))}
+              >
+                <span className={styles.addIcon}>{viewIcon(v.type, 15)}</span>
+                <span className={styles.pickerItemName}>{v.name}</span>
+                {i === activeIdx && <CheckIcon size={14} />}
+              </button>
+            ))}
+            <div className={styles.pickerSep} />
+            <button role="menuitem" className={styles.addItem} onClick={() => setAdding(true)}>
+              <span className={styles.addIcon}><PlusIcon size={14} /></span> Add view
+            </button>
+            <button role="menuitem" className={styles.addItem} onClick={run(onRename)}>
+              <span className={styles.addIcon} /> Rename view
+            </button>
+            {views.length > 1 && (
+              <button role="menuitem" className={styles.addItem} onClick={run(onDelete)}>
+                <span className={styles.addIcon} /> Delete view
+              </button>
+            )}
+          </>)}
+        </div>
+      )}
     </div>
   );
 }

@@ -32,3 +32,12 @@
   color: var(--text-body);
   line-height: 1.5;
 }
+
+/* A callout whose first line ends in a hard break ("Callouts⏎A callout
+   is…") has a head: that line is set a step stronger than the text under
+   it. (ProseMirror's own placeholder break carries a class; a typed one
+   does not.) */
+.body:has(br:not([class]))::first-line {
+  font-weight: 600;
+  color: var(--text-primary);
+}

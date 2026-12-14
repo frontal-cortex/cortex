@@ -100,9 +100,12 @@
 }
 
 /* ── Buttons ────────────────────────────────────────────────────────────── */
-/* One primary per dialog: the accent at full strength while it can act. */
+/* Three weights, one per role: `primary` is the dialog's confirm (the accent
+   fill, one per dialog), `secondary` an alternative action (an outline), and
+   `ghost` the way out (Cancel, Close) — text only, so it never competes. */
 .primary,
-.secondary {
+.secondary,
+.ghost {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -129,22 +132,21 @@
   background: transparent;
   color: var(--text-secondary);
 }
-.secondary:hover:not(:disabled) {
+.ghost {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+}
+.secondary:hover:not(:disabled),
+.ghost:hover:not(:disabled) {
   background: var(--bg-hover);
   color: var(--text-primary);
 }
-/* The one exception to "disabled is the control, faded" (--disabled-opacity):
-   a filled accent faded over a dark panel turns a muddy brown that reads as
-   a third button colour. A primary that can't act yet steps down to a
-   neutral surface with legible text instead. */
-.primary:disabled {
-  opacity: 1;
-  border-color: var(--border);
-  background: var(--bg-hover);
-  color: var(--text-tertiary);
-  cursor: default;
-}
-.secondary:disabled {
+/* A confirm that can't act yet stays the accent, faded: still plainly the
+   dialog's main action, plainly not ready. */
+.primary:disabled,
+.secondary:disabled,
+.ghost:disabled {
   opacity: var(--disabled-opacity);
   cursor: default;
 }
@@ -164,6 +166,7 @@
   height: var(--tap-target);
 }
 :root[data-viewport="phone"] .primary,
-:root[data-viewport="phone"] .secondary {
-  min-height: 40px;
+:root[data-viewport="phone"] .secondary,
+:root[data-viewport="phone"] .ghost {
+  min-height: var(--tap-target);
 }

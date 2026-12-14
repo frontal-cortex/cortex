@@ -1,6 +1,5 @@
 .embed {
   border: 1px solid var(--border);
-  border-left: 2px solid var(--border-focus);
   border-radius: var(--radius-md);
   background: var(--bg-panel);
   padding: var(--space-2) var(--space-3);
@@ -67,6 +66,11 @@
   background: var(--bg-active);
   color: var(--text-primary);
 }
+
+/* "Change" is for when you mean to: it shows while the pointer is on the
+   embed (always on a phone), not beside its title at rest. */
+.embed:not(:hover) .editBtn:not(:focus-visible) { opacity: 0; }
+:root[data-viewport="phone"] .embed .editBtn { opacity: 1; }
 
 .saveBtn {
   background: var(--accent);

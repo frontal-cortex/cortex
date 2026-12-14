@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { rankNotes, rankByLabel, matchRange, textTier, Tier, folderLabel, withoutTemplates, isTemplatePath, noteName } from "./results.ts";
+import { rankNotes, rankByLabel, matchRange, textTier, Tier, folderLabel, withoutTemplates, isTemplatePath, noteName, mergeResults, groupHeading } from "./results.ts";
 
 const note = (title: string, path: string, tags: string[] = []) => ({ title, path, tags });
 
@@ -74,4 +74,30 @@ test("a note's name: its title, or words from the file when the title is not a n
   // An acronym someone typed as the title stays theirs.
   assert.equal(noteName({ title: "NASA", path: "notes/space.md" }), "NASA");
   assert.equal(noteName({ title: "", path: "notes/untitled-2026-01-02.md" }), "Untitled");
+});
+
+test("mergeResults orders title, tag, path, then body hits, without repeats", () => {
+  const notes = [
+    note("Tour: Linking", "notes/tour/linking.md", ["tour/linking"]),
+    note("Welcome", "notes/welcome.md", ["tour"]),
+    note("Other", "notes/tour/other.md"),
+  ];
+  const ranked = rankNotes(notes, "tour");
+  const body = [{ title: "Welcome", path: "notes/welcome.md", tags: [] }, { title: "Ideas", path: "notes/ideas.md", tags: [] }];
+  const rows = mergeResults(ranked, body);
+  assert.deepEqual(rows.map((r) => [r.item.path, r.group]), [
+    ["notes/tour/linking.md", "title"],
+    ["notes/welcome.md", "tag"],
+    ["notes/tour/other.md", "path"],
+    ["notes/ideas.md", "body"],
+  ]);
+  assert.equal(rows[1].tag, "tour");
+  assert.deepEqual(rows.map((_, i) => groupHeading(rows, i)), ["Titles", "Tags", "Folders", "In the text"]);
+  assert.equal(mergeResults(ranked, body, 0).length, 3, "body hits can be capped");
+});
+
+test("a list from one group has no section labels", () => {
+  const rows = mergeResults(rankNotes([note("Alpha", "a.md"), note("Alps", "b.md")], "al"), []);
+  assert.equal(groupHeading(rows, 0), null);
+  assert.equal(groupHeading(rows, 1), null);
 });

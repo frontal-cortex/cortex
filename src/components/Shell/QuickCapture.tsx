@@ -62,7 +62,13 @@ export function QuickCapture({ onCapture, onClose }: Props) {
               onKeyDown={onKeyDown}
             />
           </div>
-          <ModalFooter hint={<span className={`${styles.keys} kbd-hint`}><Kbd>↵</Kbd> capture · <Kbd>Shift</Kbd><Kbd>↵</Kbd> new line · <Kbd>Esc</Kbd> cancel</span>}>
+          <ModalFooter hint={
+            <span className={`${styles.keys} kbd-hint`}>
+              <span className={styles.keyGroup}><Kbd>↵</Kbd> capture</span>
+              <span className={styles.keyGroup}><Kbd>Shift</Kbd><Kbd>↵</Kbd> new line</span>
+              <span className={styles.keyGroup}><Kbd>Esc</Kbd> cancel</span>
+            </span>
+          }>
             <button className={modal.primary} disabled={!text.trim() || busy} onClick={submit}>
               Capture
             </button>

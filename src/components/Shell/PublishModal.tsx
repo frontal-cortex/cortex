@@ -168,7 +168,7 @@ export function PublishModal({ vault, onClose, onOpenNote }: Props) {
       <ModalFooter hint={<>
           {target === "folder" ? "You'll pick the folder next." : "This replaces the gh-pages branch."}
       </>}>
-        <button className={modal.secondary} onClick={onClose}>Cancel</button>
+        <button className={modal.ghost} onClick={onClose}>Cancel</button>
         <button className={modal.primary} disabled={busy || !entries || count === 0} onClick={publish}>
           {busy ? "Publishing…" : count > 0 ? `Publish ${count} note${count === 1 ? "" : "s"}` : "Publish"}
         </button>

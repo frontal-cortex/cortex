@@ -1,14 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { dayGridLayout, majorDay, heatLevel, markFill } from "./trackerLayout.ts";
+import { dayGridLayout, yearLayout, weekLevel, nameWidth, majorDay, heatLevel, markFill, HEAT_MIN } from "./trackerLayout.ts";
 
-test("a dashboard column keeps a real name column and fits a month without scrolling", () => {
-  const l = dayGridLayout(500, 31, { month: true, touch: false });
-  assert.equal(l.nameW, 108);
+test("a dashboard column month scrolls under a whole name rather than shrinking its days", () => {
+  const l = dayGridLayout(500, 31, { month: true, touch: false, nameChars: 11 });
+  assert.equal(l.nameW, nameWidth(11));
+  assert.ok(l.nameW >= nameWidth(12), "twelve characters: Sleep by 11 is read whole");
   assert.equal(l.streakCol, false);
-  assert.equal(l.scroll, false);
-  assert.ok(l.dayW >= 12);
-  assert.ok(l.nameW + 31 * l.dayW <= 500, "the days never slide under the name");
+  assert.equal(l.scroll, true);
+  assert.equal(l.dayW, 18);
+  assert.ok(l.markSize >= 10 && l.markSize <= 12);
+  assert.equal(l.minWidth, l.nameW + 31 * 18);
   assert.equal(l.allNumbers, false);
 });
 
@@ -17,24 +19,28 @@ test("a full page month shows every day number and the streak", () => {
   assert.equal(l.streakCol, true);
   assert.equal(l.allNumbers, true);
   assert.equal(l.scroll, false);
+  assert.ok(l.dayW >= 18);
+  assert.equal(l.markSize, 12);
+  assert.ok(l.nameW + 31 * l.dayW + 56 <= 1100, "the days never slide under the name");
 });
 
 test("a phone month scrolls with thumb-sized days rather than shrinking", () => {
   const l = dayGridLayout(340, 31, { month: true, touch: true });
   assert.equal(l.scroll, true);
-  assert.equal(l.dayW, 28);
-  assert.equal(l.minWidth, l.nameW + 31 * 28);
+  assert.equal(l.dayW, 30);
+  assert.equal(l.minWidth, l.nameW + 31 * 30);
+  assert.ok(l.nameW <= 340 * 0.4, "a pinned name leaves most of the view to the days");
   assert.equal(l.allNumbers, true);
 });
 
 test("a phone week fits seven square cells with one-letter heads", () => {
   const l = dayGridLayout(340, 7, { month: false, touch: true });
   assert.equal(l.scroll, false);
-  assert.ok(l.dayW >= 28);
+  assert.ok(l.dayW >= 30, "a fingertip per day");
   assert.equal(l.dow, "short");
   assert.equal(l.weekCol, false);
   assert.ok(l.markSize >= 20 && l.markSize <= l.dayW);
-  assert.ok(l.nameW > 108, "room the days do not need goes to the names");
+  assert.ok(l.nameW >= nameWidth(12), "the names keep twelve characters");
 });
 
 test("a wide week spells the weekdays and shows both stat columns", () => {
@@ -67,4 +73,28 @@ test("a habit's colour fills its marks from the chart series", () => {
   assert.equal(markFill("gray"), "var(--chart-10)");
   assert.equal(markFill("chartreuse"), null);
   assert.equal(markFill(null), null);
+});
+
+test("a name column asks for its longest title, within bounds", () => {
+  assert.equal(nameWidth(3), nameWidth(12));
+  assert.ok(nameWidth(20) > nameWidth(12));
+  assert.equal(nameWidth(200), 220);
+});
+
+test("a year fills a page with square weeks, and scrolls on a phone", () => {
+  const wide = yearLayout(1070, 53, 11);
+  assert.equal(wide.scroll, false);
+  assert.ok(wide.nameW + 53 * wide.cell + 52 * wide.gap <= 1070);
+  assert.ok(wide.cell >= 12);
+  const phone = yearLayout(350, 53, 11);
+  assert.equal(phone.scroll, true);
+  assert.equal(phone.cell, HEAT_MIN);
+});
+
+test("a habit's week in the year strip", () => {
+  assert.equal(weekLevel(["future", "future"], 7), "future");
+  assert.equal(weekLevel(["off", "off", "future"], 7), "off");
+  assert.equal(weekLevel(["missed", "missed", "off"], 7), 0);
+  assert.equal(weekLevel(["done", "missed", "missed", "missed", "missed", "missed", "missed"], 7), 1);
+  assert.equal(weekLevel(["done", "done", "off"], 2), 4);
 });

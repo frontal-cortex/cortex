@@ -61,7 +61,19 @@
   color: var(--text-tertiary);
 }
 
-/* The empty state's way in: the same action as the header's +, spelled out. */
+/* No comments: a short line that says so, the how-to under it, quieter. */
+.emptyTitle {
+  margin: 0 0 var(--space-1);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.emptyHint {
+  margin: 0;
+  font-size: var(--text-xs);
+}
+
+/* The empty state's way in, spelled out; the header's + joins it once a
+   comment exists. */
 .emptyAction {
   align-self: flex-start;
   display: inline-flex;

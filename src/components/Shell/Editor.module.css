@@ -141,11 +141,14 @@
    centred column for title, properties, views and description alike. */
 .wide { --page-max: var(--page-width-wide); }
 
-/* `width: full` in frontmatter: the page column stretches to the pane. */
-.full { --page-max: none; }
+/* `width: full` in frontmatter: the page column stretches to the pane. (A
+   length, not `none`, so the find bar can measure from it.) */
+.full { --page-max: 100%; }
 
-/* On a wide page the prose still keeps its reading measure, on the column's
-   left edge: only data blocks (views, columns, tables, images) use the room. */
+/* On a wide page prose keeps a reading measure on the column's left edge,
+   but a roomier one than a note's: at the note measure a database's
+   description was a narrow strip under a 1070px view, half the page blank
+   beside it. 72 characters still reads as one line at a glance. */
 .wide .editorWrap :global(.bn-block-content:is(
   [data-content-type="paragraph"], [data-content-type="heading"],
   [data-content-type="bulletListItem"], [data-content-type="numberedListItem"],
@@ -154,7 +157,7 @@
   [data-content-type="codeBlock"], [data-content-type="mathBlock"],
   [data-content-type="noteEmbed"], [data-content-type="bookmark"]
 )) {
-  max-width: var(--prose-measure);
+  max-width: max(var(--prose-measure), 72ch);
 }
 
 .docInner {
@@ -474,6 +477,20 @@
   box-decoration-break: clone;
 }
 
+/* A ticked item is struck through, its code chips included (the chip's own
+   box kept the line from reaching its text). */
+.editorWrap :global([data-content-type="checkListItem"][data-checked="true"] .bn-inline-content code) {
+  text-decoration: line-through;
+}
+
+/* The checkbox sits on the first line's middle: BlockNote boxes it in a 24px
+   row, which at the page's 1.6 line height left it riding ~2px high and
+   wrapped lines hanging under the link rather than the text. */
+.editorWrap :global(.bn-block-content[data-content-type="checkListItem"] > div:has(> input)),
+.editorWrap :global(.bn-block-content[data-content-type="checkListItem"] > div > input) {
+  height: 1.6em;
+}
+
 /* Code blocks: the app's surface and mono face instead of BlockNote's fixed
    black box. Token colours are inline `var(--code-token-*)` styles written by
    shiki's CSS-variables theme (Shell/codeBlock.ts, tokens.css). */
@@ -562,6 +579,12 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* No count to show (a page of data): just the fade, no strip of its own. */
+.statusLine:empty { padding-block: 0; }
+/* One count on screen: a row opened in the side peek (an editor in an aside
+   beside this one) keeps its fade but not its own count. */
+.root ~ :global(aside) .statusLine { padding-block: 0; }
+.root ~ :global(aside) .statusText { display: none; }
 /* The fade: drawn over the page's foot rather than masking the scroller, so
    menus and popovers open inside the page are never faded or cut with it. */
 .statusLine::before {
@@ -576,15 +599,15 @@
 }
 
 /* Find-in-note highlights (ProseMirror decorations, see lib/findInNote.ts) */
-/* Every match is tinted; the current one is tinted more and ringed, with the
-   top text tone on it so it stays legible inside a code chip too. */
+/* Every match is tinted; the current one is filled solid, with the top text
+   tone on it so it stays legible inside a code chip too. Fill only — a ring
+   boxed inside a code chip's own box read as a third frame. */
 :global(.cortex-find-match) {
-  background: color-mix(in srgb, var(--git-dirty) 32%, transparent);
+  background: color-mix(in srgb, var(--git-dirty) 30%, transparent);
   border-radius: 2px;
 }
 :global(.cortex-find-match-active) {
-  background: color-mix(in srgb, var(--git-dirty) 42%, transparent);
-  box-shadow: 0 0 0 1.5px var(--git-dirty);
+  background: color-mix(in srgb, var(--git-dirty) 62%, transparent);
   color: var(--text-primary);
 }
 /* The passage a selected comment thread quotes. */
@@ -592,6 +615,42 @@
   background: color-mix(in srgb, var(--accent) 18%, transparent);
   box-shadow: inset 0 -2px 0 var(--accent);
   border-radius: 2px;
+}
+
+/* The block handle (`+ ⋮⋮`): a block's own, shown after a short pause on it,
+   so passing over the page does not strobe handles down the gutter. Keyed
+   per block in Editor.tsx, so the pause restarts on each block. */
+.sideMenu {
+  animation: sideMenuIn var(--motion-fast) ease-out 150ms both;
+}
+@keyframes sideMenuIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Monk mode hides every control: the way out is said once on entry, then
+   comes back while the pointer is at the top of the page. */
+.monkHint {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4) var(--space-2);
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  animation: monkHint 3s ease-in-out both;
+  transition: opacity var(--motion-slow);
+}
+.monkHint:hover { animation: none; opacity: 1; }
+@keyframes monkHint {
+  0%, 75% { opacity: 1; }
+  100% { opacity: 0; }
 }
 
 /* ── Phone ──────────────────────────────────────────────────────────────────

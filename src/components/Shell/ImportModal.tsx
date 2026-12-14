@@ -12,7 +12,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
   commands, CsvImportPlan, CsvImportReport, ImportColumn, MarkdownImportReport, NotionImportReport,
 } from "../../lib/commands";
-import { DatabaseIcon, FolderIcon, FileIcon, ImportIcon } from "./icons";
+import { ChevronDownIcon, DatabaseIcon, FolderIcon, FileIcon, ImportIcon } from "./icons";
 import { Modal, ModalHeader, ModalFooter, modal } from "./Modal";
 import styles from "./ImportModal.module.css";
 import { isDesktop } from "../../lib/transport";
@@ -270,6 +270,9 @@ export function ImportModal({ onClose, onChanged, onOpenNote }: Props) {
               <label className={styles.field}>
                 <span className={styles.fieldLabel}>Collection</span>
                 <span className={styles.fieldRow}>
+                  {/* A combo box: type a new name or open the list of the
+                      existing ones — the chevron says the list is there. */}
+                  <span className={styles.combo}>
                   <input
                     className={styles.input}
                     list="import-collections"
@@ -278,12 +281,19 @@ export function ImportModal({ onClose, onChanged, onOpenNote }: Props) {
                     onChange={(e) => { setCollection(e.target.value); setCsvReport(null); }}
                     spellCheck={false}
                   />
+                  {collections.length > 0 && <span className={styles.comboChevron} aria-hidden><ChevronDownIcon size={14} /></span>}
+                  </span>
                   <datalist id="import-collections">
                     {collections.map((c) => <option key={c} value={c} />)}
                   </datalist>
                   {plan && <span className={styles.tag}>{plan.exists ? "existing" : "new"}</span>}
                 </span>
               </label>
+              {collections.length > 0 && !collection.trim() && (
+                <p className={`${styles.hint} ${styles.fieldHint}`}>
+                  Existing: {collections.slice(0, 4).join(", ")}{collections.length > 4 ? ` and ${collections.length - 4} more` : ""}
+                </p>
+              )}
               {plan && (
                 <label className={styles.field}>
                   <span className={styles.fieldLabel}>Title from</span>
@@ -487,7 +497,7 @@ export function ImportModal({ onClose, onChanged, onOpenNote }: Props) {
               ? (mdReport ? "Done." : "A dry run above; nothing is written until you press Import.")
               : (notionReport ? "Done." : "A dry run above; nothing is written until you press Import.")}
       </>}>
-        <button className={modal.secondary} onClick={onClose}>{csvReport || mdReport || notionReport ? "Close" : "Cancel"}</button>
+        <button className={modal.ghost} onClick={onClose}>{csvReport || mdReport || notionReport ? "Close" : "Cancel"}</button>
         {kind === "csv" ? (
           <button className={modal.primary} disabled={!csvReady} onClick={runCsv}>
             {busy ? "Importing…" : plan ? `Import ${plan.rows - plan.skipped.length} row${plan.rows - plan.skipped.length === 1 ? "" : "s"}` : "Import"}

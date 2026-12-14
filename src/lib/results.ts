@@ -103,6 +103,50 @@ function stableByTier<T>(ranked: Ranked<T>[]): Ranked<T>[] {
     .map(([r]) => r);
 }
 
+/** Why a note is in a result list: its title, a tag, its path, or a word in
+ *  its body (the full-text index). The groups always come in this order. */
+export type MatchGroup = "title" | "tag" | "path" | "body";
+
+export const GROUP_LABEL: Record<MatchGroup, string> = {
+  title: "Titles",
+  tag: "Tags",
+  path: "Folders",
+  body: "In the text",
+};
+
+export interface GroupedResult<T> {
+  item: T;
+  group: MatchGroup;
+  tag?: string;
+}
+
+function groupOf(tier: Tier): MatchGroup {
+  return tier === Tier.Tag ? "tag" : tier === Tier.Path ? "path" : "title";
+}
+
+/** One ordered list from the instant ranking (title, tag, path) and the
+ *  full-text hits after it: a note already found by name is not repeated as
+ *  a body hit, and at most `bodyMax` body hits follow. */
+export function mergeResults<T extends { path: string }>(ranked: Ranked<T>[], body: T[], bodyMax = 20): GroupedResult<T>[] {
+  const out: GroupedResult<T>[] = ranked.map((r) => ({ item: r.item, group: groupOf(r.tier), tag: r.tag }));
+  const seen = new Set(out.map((r) => r.item.path));
+  for (const hit of body) {
+    if (out.length - ranked.length >= bodyMax) break;
+    if (seen.has(hit.path)) continue;
+    seen.add(hit.path);
+    out.push({ item: hit, group: "body" });
+  }
+  return out;
+}
+
+/** The section label to draw before row `i`, when the list mixes groups:
+ *  the first row of each group gets its group's name. A list from one group
+ *  needs no labels. */
+export function groupHeading<T>(rows: GroupedResult<T>[], i: number): string | null {
+  if (!rows.length || rows.every((r) => r.group === rows[0].group)) return null;
+  return i === 0 || rows[i - 1].group !== rows[i].group ? GROUP_LABEL[rows[i].group] : null;
+}
+
 /** A note's folder for a result's second line: `notes/tour/x.md` → `tour`,
  *  `collections/books/y.md` → `books`. The top-level `notes/` says nothing. */
 export function folderLabel(path: string): string {

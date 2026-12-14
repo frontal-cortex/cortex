@@ -22,7 +22,7 @@ export function Highlight({ text, query }: { text: string; query?: string }) {
 }
 
 export function ResultRow({
-  id, index, icon, title, query, detail, meta, trail, active, onActivate, onPick, tooltip,
+  id, index, icon, title, query, detail, titleAfter, meta, trail, active, onActivate, onPick, tooltip,
 }: {
   id?: string;
   /** Position in the list (`data-idx`), for scrolling the active row into view. */
@@ -33,6 +33,8 @@ export function ResultRow({
   query?: string;
   /** The second line. */
   detail?: ReactNode;
+  /** Small things on the title's own line, after it (a note's other tags). */
+  titleAfter?: ReactNode;
   /** Right-aligned quiet text that gives way to the title (a folder). */
   meta?: string;
   /** Right-aligned: keycaps, a count. */
@@ -57,7 +59,14 @@ export function ResultRow({
     >
       <span className={styles.icon}>{icon}</span>
       <span className={styles.text}>
-        <span className={styles.title}><Highlight text={title} query={query} /></span>
+        {titleAfter ? (
+          <span className={styles.titleLine}>
+            <span className={styles.title}><Highlight text={title} query={query} /></span>
+            {titleAfter}
+          </span>
+        ) : (
+          <span className={styles.title}><Highlight text={title} query={query} /></span>
+        )}
         {detail && <span className={styles.detail}>{detail}</span>}
       </span>
       {meta && <span className={styles.meta}>{meta}</span>}

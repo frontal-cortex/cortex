@@ -27,7 +27,86 @@ export function niceTicks(min: number, max: number, target = 4, baseline: Baseli
   const start = Math.floor(lo / step) * step;
   const ticks: number[] = [];
   for (let v = start; v < hi + step * 0.999; v += step) ticks.push(Math.round(v / step) * step);
+  // Two ticks are an axis of 0 and 1, which says nothing a bar's own label
+  // does not: three at least, the extra one as headroom above the data.
+  while (ticks.length < 3) ticks.push(Math.round((ticks[ticks.length - 1] + step) / step) * step);
   return ticks;
+}
+
+/** How wide a bar may get, and the slot one x value takes at most: a few bars
+ *  sit at this spacing near their axis instead of spreading across a wide
+ *  column (two bars 500px apart) or bunching in its middle. */
+export const BAND_MAX = 52;
+export const SLOT_MAX = 80;
+/** The narrowest a shortened plot gets: a chart of two bars is still a chart. */
+export const PLOT_MIN = 400;
+
+export interface PlotLayout {
+  /** The plot's width: all of `avail` when the data needs it, less when few values would rattle in it. */
+  plotW: number;
+  /** The width each x value takes. */
+  slot: number;
+  /** One bar's width (side-by-side series share the band). */
+  bw: number;
+}
+
+/** Where x values go across `avail` pixels: `n` values, `perSlot` bars side
+ *  by side in each. Category spacing and bar width are separate: the slot
+ *  comes from the plot's width, the bar is capped at BAND_MAX, and with few
+ *  values the plot itself is cut to n × SLOT_MAX (never under PLOT_MIN). */
+export function plotLayout(avail: number, n: number, perSlot = 1): PlotLayout {
+  const per = Math.max(1, perSlot);
+  const slotMax = SLOT_MAX + (per - 1) * 24;
+  const plotW = Math.max(0, Math.min(avail, Math.max(PLOT_MIN, n * slotMax)));
+  const slot = plotW / Math.max(1, n);
+  const bw = Math.max(2, Math.min(BAND_MAX, (slot * 0.62) / per));
+  return { plotW, slot, bw };
+}
+
+const DAY_MS = 86_400_000;
+const isoDay = (t: number) => new Date(t).toISOString().slice(0, 10);
+const dayOf = (s: string) => Date.UTC(Number(s.slice(0, 4)), Number(s.slice(5, 7)) - 1, Number(s.slice(8, 10)));
+
+/** Date-bucketed x values with the empty buckets between them put back, so
+ *  time reads continuously: weeks `2026-11-23`, `2026-12-07` gain the
+ *  `2026-11-30` between them (an empty slot, not a skipped week). Months
+ *  (`2026-07`), quarters (`2026-Q3`), years and days are filled the same way;
+ *  a run of Mondays a multiple of seven days apart is read as weeks. Anything
+ *  that is not a date, or a span that would come out longer than `max`, is
+ *  returned as it came. `xs` must be sorted. */
+export function fillTimeGaps(xs: string[], max = 120): string[] {
+  if (xs.length < 2) return xs;
+  const all = (re: RegExp) => xs.every((x) => re.test(x));
+  const out: string[] = [];
+  const push = (x: string) => { out.push(x); return out.length <= max; };
+  if (all(/^\d{4}-\d{2}-\d{2}$/)) {
+    const days = xs.map(dayOf);
+    if (days.some(isNaN)) return xs;
+    const weekly = days.every((d) => new Date(d).getUTCDay() === 1)
+      && days.every((d, i) => i === 0 || (d - days[i - 1]) % (7 * DAY_MS) === 0);
+    const step = (weekly ? 7 : 1) * DAY_MS;
+    for (let t = days[0]; t <= days[days.length - 1]; t += step) if (!push(isoDay(t))) return xs;
+    return out;
+  }
+  if (all(/^\d{4}-(0[1-9]|1[0-2])$/)) {
+    const idx = (x: string) => Number(x.slice(0, 4)) * 12 + Number(x.slice(5, 7)) - 1;
+    for (let i = idx(xs[0]); i <= idx(xs[xs.length - 1]); i++) {
+      if (!push(`${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`)) return xs;
+    }
+    return out;
+  }
+  if (all(/^\d{4}-Q[1-4]$/)) {
+    const idx = (x: string) => Number(x.slice(0, 4)) * 4 + Number(x.slice(6)) - 1;
+    for (let i = idx(xs[0]); i <= idx(xs[xs.length - 1]); i++) {
+      if (!push(`${Math.floor(i / 4)}-Q${(i % 4) + 1}`)) return xs;
+    }
+    return out;
+  }
+  if (all(/^(19|20|21)\d{2}$/)) {
+    for (let y = Number(xs[0]); y <= Number(xs[xs.length - 1]); y++) if (!push(String(y))) return xs;
+    return out;
+  }
+  return xs;
 }
 
 /** A value short enough to sit on top of a bar: 950, 1.2k, 12k, 3.4M. */

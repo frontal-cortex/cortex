@@ -40,6 +40,13 @@ function Section({ label, count, children }: { label: string; count?: number; ch
   );
 }
 
+/** Where a note lives, said the same way on every card: its folder, `notes`
+ *  for the notes folder itself, `vault` for a file at the top. */
+function placeOf(path: string): string {
+  if (!path.includes("/")) return "vault";
+  return folderLabel(path) || path.split("/")[0];
+}
+
 export function HomeScreen({ vaultName, notes, favorites, recent, onOpen, onToday, onNew, onCapture }: Props) {
   const byPath = useMemo(() => new Map(notes.map((n) => [n.path, n])), [notes]);
   const databases = useMemo(() => homeDatabases(notes), [notes]);
@@ -55,7 +62,7 @@ export function HomeScreen({ vaultName, notes, favorites, recent, onOpen, onToda
       <span className={styles.noteText}>
         <span className={styles.noteTitle}>{noteName(note)}</span>
         <span className={styles.noteMeta}>
-          {[folderLabel(note.path), note.modified ? relativeTime(note.modified) : ""].filter(Boolean).join(" · ")}
+          {[placeOf(note.path), note.modified ? relativeTime(note.modified) : ""].filter(Boolean).join(" · ")}
         </span>
       </span>
     </button>

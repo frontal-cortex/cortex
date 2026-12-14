@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { monthSpans, monthLabel, barLabelInside, labelWidth } from "./timelineAxis.ts";
+import { monthSpans, monthLabel, barLabelInside, labelWidth, openingScroll, offSide } from "./timelineAxis.ts";
 
 test("months are cut to the axis at both ends and cover every day once", () => {
   const spans = monthSpans(new Date(2026, 10, 23), 56); // Mon 23 Nov, eight weeks
@@ -27,4 +27,21 @@ test("the label column follows the longest title within its bounds", () => {
   assert.equal(labelWidth(["A rather long project title for the timeline"]), 200);
   const mid = labelWidth(["Website relaunch"]);
   assert.ok(mid > 120 && mid < 200);
+});
+
+test("the axis opens on the earlier bars when today stays in view", () => {
+  // Everything since the first bar fits: start just before it.
+  assert.equal(openingScroll(600, 200, 900), 176);
+  // The first bar is long past: today no further right than the last quarter.
+  assert.equal(openingScroll(2000, 100, 800), 1400);
+  // Nothing earlier than today: today a third of the way in.
+  assert.equal(openingScroll(1200, 1500, 900), 900);
+  assert.equal(openingScroll(100, 0, 900), 0);
+});
+
+test("a bar wholly outside the visible stretch says which side it is on", () => {
+  assert.equal(offSide(0, 100, 200, 800), "left");
+  assert.equal(offSide(900, 1000, 200, 800), "right");
+  assert.equal(offSide(150, 250, 200, 800), null);
+  assert.equal(offSide(100, 900, 200, 800), null);
 });

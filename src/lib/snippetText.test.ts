@@ -1,7 +1,7 @@
 // Run with `npm run test:lib` (node's built-in runner; no bundler needed).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { plainSnippet } from "./snippetText.ts";
+import { plainSnippet, leadToMatch } from "./snippetText.ts";
 
 test("line-start syntax goes: headings, bullets, tasks, quotes, callouts", () => {
   assert.equal(plainSnippet("## <mark>Notes</mark>"), "<mark>Notes</mark>");
@@ -54,4 +54,29 @@ test("ordinary text is left alone", () => {
 test("HTML tags go, their text stays", () => {
   assert.equal(plainSnippet("Some <u>underlined</u> text"), "Some underlined text");
   assert.equal(plainSnippet("<details><summary>Toggle</summary>"), "Toggle");
+});
+
+test("a hit flattened onto one line loses the block syntax in its middle", () => {
+  assert.equal(
+    plainSnippet("…files into <mark>notes</mark>/ - [x] Delete the old app ## <mark>Notes</mark>…"),
+    "…files into <mark>notes</mark>/ · Delete the old app · <mark>Notes</mark>…",
+  );
+  assert.equal(plainSnippet("…to. ## Steps - [ ] Pull the notes"), "…to. · Steps · Pull the notes");
+  assert.equal(plainSnippet("…## Notes start"), "…Notes start");
+  assert.equal(plainSnippet("intro > [!tip] Keyboard first"), "intro · Keyboard first");
+  // A dot already there is not doubled.
+  assert.equal(plainSnippet("one · ## two"), "one · two");
+  // Prose that only looks like it keeps its marks.
+  assert.equal(plainSnippet("C# and F# — fine, a - b, a > b, #tag"), "C# and F# — fine, a - b, a > b, #tag");
+});
+
+test("a late match is brought forward, cut at a word", () => {
+  assert.equal(leadToMatch("short <mark>hit</mark> here"), "short <mark>hit</mark> here");
+  const long = "one two three four five six seven eight nine ten eleven twelve <mark>hit</mark> after";
+  const out = leadToMatch(long, 20);
+  assert.ok(out.startsWith("…"), out);
+  assert.ok(out.indexOf("<mark>") <= 22, out);
+  assert.equal(out, "…ten eleven twelve <mark>hit</mark> after");
+  // No separator left dangling at the cut.
+  assert.equal(leadToMatch("aaaa bbbb cccc · dddd <mark>x</mark>", 8), "…dddd <mark>x</mark>");
 });

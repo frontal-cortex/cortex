@@ -30,28 +30,32 @@
   margin-left: 4px;
 }
 
+/* Top-aligned: a label and a run of keys that wraps (two alternatives
+   stacked) start on the same line. The label's line is a keycap high. */
 .row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-3);
   min-height: 28px;
-  padding: 2px 0;
+  padding: 4px 0;
   font-size: var(--text-sm);
   color: var(--text-primary);
 }
 
-.label { flex: 1; min-width: 0; }
+.label { flex: 1; min-width: 0; line-height: 20px; }
 
 .overridden {
   color: var(--accent);
   flex-shrink: 0;
+  line-height: 20px;
 }
 
 /* A long run of keys ("↑ ↓ ← → / j k h l") breaks between its alternatives
-   rather than squeezing the label into a column of single words. */
+   — each kept whole, stacked right-aligned — rather than squeezing the
+   label into a column of single words. */
 .row .keys {
   flex-shrink: 1;
   min-width: 0;
-  max-width: 62%;
+  max-width: 52%;
   row-gap: 4px;
 }

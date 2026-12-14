@@ -108,7 +108,7 @@
 .navItem:hover { background: var(--bg-hover); color: var(--text-primary); }
 .navItem:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
 .navItemActive { background: var(--bg-active); color: var(--text-primary); font-weight: 500; }
-.navItemMuted { opacity: 0.45; }
+.navItemMuted { opacity: var(--disabled-opacity); }
 .navIcon { display: inline-flex; color: var(--text-tertiary); flex-shrink: 0; }
 .navItemActive .navIcon { color: var(--text-primary); }
 .navLabel { flex: 1; }
@@ -118,41 +118,57 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* A file you can open: quiet, so the paths never outweigh the settings
-   they document; underlined on hover. The path stays in mono because it is
-   one. */
+/* A file you can open, as a link row: the path in the link colour (it is
+   the thing you click, and in mono because it is a path), what it holds in
+   quiet sans beside it, and the whole row the target. The negative inline
+   margin keeps the text on the column edge while the hover fill has room. */
 .fileLink {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  width: calc(100% + var(--space-4));
+  min-height: 30px;
+  margin: 0 calc(var(--space-2) * -1);
+  padding: 5px var(--space-2);
   border: none;
+  border-radius: var(--radius-sm);
   background: none;
   font: inherit;
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  color: var(--text-secondary);
   cursor: pointer;
   text-align: left;
+}
+.fileLink svg { flex-shrink: 0; align-self: center; color: var(--accent); }
+.fileLink:hover { background: var(--bg-hover); }
+.filePath {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--accent);
+  white-space: nowrap;
   text-underline-offset: 2px;
 }
-.fileLink svg { color: var(--text-tertiary); }
-.fileLink:hover { color: var(--text-primary); text-decoration: underline; }
+.fileLink:hover .filePath { text-decoration: underline; }
+.fileWhat {
+  min-width: 0;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
 
 /* ── Content ─────────────────────────────────────────────────────────────── */
 
+/* The page reads from its nav: the column starts a fixed step from the rail
+   rather than floating in the middle of a wide window. */
 .content {
   flex: 1;
   min-width: 0;
   overflow-y: auto;
-  padding: var(--space-5) var(--space-6) var(--space-6);
+  padding: var(--space-5) var(--space-6) var(--space-6) calc(var(--space-6) * 2);
 }
 
 /* Rows no wider than a label and its control can share: a value never
    floats far from what it is the value of. */
 .inner {
-  max-width: 640px;
-  margin: 0 auto;
+  max-width: 680px;
+  margin: 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
@@ -182,22 +198,23 @@
   color: var(--text-secondary);
 }
 
-/* A row: label + hint + key on the left, the control on the right. */
+/* A row is a two-column form line: label, hint and key in a fixed label
+   column, the value or control left-aligned right after it, sharing the
+   label's first baseline — so a value sits next to its name, never out at
+   the far edge. A wide row (a path, a list) takes the whole line. */
 .row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 248px);
-  gap: var(--space-4);
-  align-items: center;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: baseline;
   padding: var(--space-3) 0;
   border-bottom: 1px solid var(--border);
 }
 .row:last-child { border-bottom: none; }
 .rowWide {
   grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
 }
-.rowWide .control { justify-content: flex-start; }
-/* A short value or a switch sits beside its label at every width. */
-.rowInline { grid-template-columns: minmax(0, 1fr) auto; }
 
 .labelCol {
   display: flex;
@@ -235,7 +252,7 @@
 .control {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: var(--space-2);
   min-width: 0;
 }
@@ -258,6 +275,7 @@
   border-radius: var(--radius-sm);
   padding: 5px 8px;
   min-width: 0;
+  max-width: 360px;
 }
 .input:focus { border-color: var(--border-focus); outline: none; }
 .inputMono { font-family: var(--font-mono); font-size: 12px; }
@@ -268,7 +286,7 @@
 .value {
   font-size: var(--text-sm);
   color: var(--text-secondary);
-  text-align: right;
+  text-align: left;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -381,13 +399,21 @@
 
 /* Reference that only some people want (terminal commands): folded. */
 .more { font-size: var(--text-xs); color: var(--text-secondary); }
+/* The app's own chevron, not the engine's disclosure triangle. */
 .more > summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   width: max-content;
+  min-height: 28px;
   cursor: pointer;
   color: var(--text-tertiary);
-  margin-bottom: var(--space-1);
+  list-style: none;
 }
+.more > summary::-webkit-details-marker { display: none; }
 .more > summary:hover { color: var(--text-primary); }
+.moreChevron { display: inline-flex; transition: transform var(--motion-fast); }
+.more[open] .moreChevron { transform: rotate(90deg); }
 .warn { color: var(--git-dirty); }
 
 /* ── Keyboard shortcuts ──────────────────────────────────────────────────── */
@@ -495,8 +521,13 @@
 
 /* Narrow windows (compact and below, see lib/breakpoints.ts): controls drop
    under their labels instead of squeezing. */
-:root:not([data-viewport="wide"]) .row:not(.rowInline) { grid-template-columns: minmax(0, 1fr); }
-:root:not([data-viewport="wide"]) .row:not(.rowInline) .control { justify-content: flex-start; }
+:root:not([data-viewport="wide"]) .row:not(.rowInline) { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+/* A short value or a switch still sits beside its label when narrow. */
+:root:not([data-viewport="wide"]) .rowInline { grid-template-columns: minmax(0, 1fr) auto; }
+:root:not([data-viewport="wide"]) .rowInline .control { justify-content: flex-end; }
+
+/* The section picker is the phone's nav (see below). */
+.sectionPicker { display: none; }
 
 /* Phone: the nav becomes a strip of section chips above the content. The
    top bar already says "Settings", so the rail's own title goes and its ×
@@ -515,20 +546,42 @@
 :root[data-viewport="phone"] .navTitle { display: none; }
 :root[data-viewport="phone"] .search { grid-row: 1; grid-column: 1; margin-right: 0; }
 :root[data-viewport="phone"] .closeBtn { grid-row: 1; grid-column: 2; margin: 0 var(--space-1) var(--space-2); }
-:root[data-viewport="phone"] .navList { grid-row: 2; grid-column: 1 / -1; }
-/* The strip scrolls sideways; its ends fade so a cut-off chip reads as
-   "more this way" rather than a clipped label. The end padding lets the last
-   chip scroll clear of the fade. */
-:root[data-viewport="phone"] .navList {
-  flex-direction: row;
-  gap: 4px;
-  padding: 0 40px var(--space-2) var(--space-3);
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--space-3), #000 calc(100% - 40px), transparent 100%);
-  mask-image: linear-gradient(to right, transparent 0, #000 var(--space-3), #000 calc(100% - 40px), transparent 100%);
+/* Twelve sections never fit a strip at 390px: the nav is one full-width
+   picker naming the section you are in, opening the system's own list. */
+:root[data-viewport="phone"] .navList { display: none; }
+:root[data-viewport="phone"] .sectionPicker {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin: 0 var(--space-3) var(--space-2);
+  min-height: var(--tap-target);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-app);
 }
-:root[data-viewport="phone"] .navItem { width: auto; flex-shrink: 0; white-space: nowrap; min-height: 36px; }
-:root[data-viewport="phone"] .closeBtn { padding: 10px; }
+.sectionPicker .navIcon { position: absolute; left: 12px; pointer-events: none; color: var(--text-secondary); }
+.sectionPicker select {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: 1;
+  min-height: var(--tap-target);
+  padding: 0 36px 0 36px;
+  border: none;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-base);
+  font-weight: 500;
+  cursor: pointer;
+}
+.sectionPicker select:focus-visible { outline: var(--focus-ring); outline-offset: -1px; border-radius: var(--radius-md); }
+.pickerChevron { position: absolute; right: 12px; display: inline-flex; color: var(--text-tertiary); pointer-events: none; }
+/* The search and its close share one 44px row. */
+:root[data-viewport="phone"] .search { height: var(--tap-target); margin-bottom: var(--space-2); }
+:root[data-viewport="phone"] .closeBtn { width: var(--tap-target); height: var(--tap-target); padding: 0; margin: 0 var(--space-1) var(--space-2); }
+:root[data-viewport="phone"] .fileLink,
+:root[data-viewport="phone"] .more > summary { min-height: var(--tap-target); }
+:root[data-viewport="phone"] .fileLink { align-items: center; flex-wrap: wrap; column-gap: var(--space-2); row-gap: 0; }
 :root[data-viewport="phone"] .content { padding: var(--space-4) var(--space-3) var(--space-6); }

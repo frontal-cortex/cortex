@@ -1,8 +1,10 @@
-/* Floats over the top-right of the page column, like a browser's find bar. */
+/* Floats at the top of the page column, its right edge on the text's (the
+   page's width comes from Editor.module.css `--page-max`), rather than off
+   in the pane's corner, detached from the note it searches. */
 .root {
   position: absolute;
   top: var(--space-2);
-  right: var(--space-4);
+  right: max(var(--space-4), calc((100% - var(--page-max, 100%)) / 2 + var(--page-inset) - var(--space-2)));
   z-index: 5;
   display: flex;
   align-items: center;
@@ -49,15 +51,36 @@
 
 .countNone { color: var(--danger); }
 
+/* 28px targets, so the two steps and the close are each easy to hit. */
 .btn {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
   background: none;
   border: none;
-  padding: 4px;
+  padding: 0;
   cursor: pointer;
   color: var(--text-secondary);
   border-radius: var(--radius-sm);
   display: flex;
   align-items: center;
+  justify-content: center;
+}
+
+/* Close is set apart from the match steps by a rule, so a quick click for
+   "next" never lands on it. */
+.close {
+  margin-left: var(--space-1);
+  position: relative;
+}
+.close::before {
+  content: "";
+  position: absolute;
+  left: calc(-1 * var(--space-1) / 2 - 1px);
+  top: 6px;
+  bottom: 6px;
+  width: 1px;
+  background: var(--border);
 }
 
 .btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); }

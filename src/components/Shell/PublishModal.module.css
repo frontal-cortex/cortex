@@ -79,7 +79,7 @@
 }
 .target:hover { background: var(--bg-hover); }
 .targetOn { border-color: var(--accent); background: var(--accent-light); }
-.targetOff { opacity: 0.55; cursor: default; }
+.targetOff { opacity: var(--disabled-opacity); cursor: default; }
 .target input { margin: 4px 0 0; accent-color: var(--accent); }
 .targetIcon { display: inline-flex; margin-top: 3px; color: var(--text-secondary); }
 .targetText { display: flex; flex-direction: column; gap: 2px; }

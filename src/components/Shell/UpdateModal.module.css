@@ -44,7 +44,7 @@
   background: var(--bg-panel); color: var(--text-primary); cursor: pointer;
 }
 .btn:hover { background: var(--bg-hover); }
-.btn:disabled { opacity: 0.55; cursor: default; }
+.btn:disabled { opacity: var(--disabled-opacity); cursor: default; }
 .btn:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
 .btnPrimary { background: var(--accent); border-color: var(--accent); color: var(--text-inverse); }
 .btnPrimary:hover { background: var(--accent); filter: brightness(1.08); }

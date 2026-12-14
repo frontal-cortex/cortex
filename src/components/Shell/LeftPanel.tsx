@@ -646,13 +646,14 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
                 title={n.path}
                 className={styles.resultRow}
                 onClick={() => onSelect(n.path)}
+                // Where the note lives, by its folder's own name (the full
+                // path is the row's tooltip): quiet, on the title's line,
+                // so the excerpt below keeps both its lines.
+                trailing={folderLabel(n.path) ? <span className={styles.resultFolder}>{folderLabel(n.path).split(" / ").pop()}</span> : undefined}
               >
-                {/* One row, one selection: where the note lives and the
-                    matched line wrap under the title, inside the row. */}
-                {(folderLabel(n.path) || n.snippet) && (
+                {n.snippet && (
                   <div className={styles.resultSnippet}>
-                    {folderLabel(n.path) && <span className={styles.resultFolder}>{folderLabel(n.path)}</span>}
-                    {n.snippet && <Snippet text={n.snippet} />}
+                    <Snippet text={n.snippet} />
                   </div>
                 )}
               </LeafRow>

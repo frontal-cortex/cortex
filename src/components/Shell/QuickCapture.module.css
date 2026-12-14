@@ -32,4 +32,6 @@
 }
 .saved svg { color: var(--git-clean); }
 
-.keys { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+/* Three shortcuts, each kept whole, with clear air between them: no dots. */
+.keys { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px var(--space-4); }
+.keyGroup { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }

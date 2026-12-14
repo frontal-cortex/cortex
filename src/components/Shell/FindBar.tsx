@@ -40,13 +40,13 @@ export function FindBar({ query, count, active, focusToken, onQuery, onStep, onC
         }}
       />
       <span className={`${styles.count} ${query && count === 0 ? styles.countNone : ""}`}>{status}</span>
-      <button className={styles.btn} onClick={() => onStep(-1)} disabled={count === 0} title="Previous match (Shift+Enter)">
+      <button className={styles.btn} onClick={() => onStep(-1)} disabled={count === 0} title="Previous match (Shift+Enter)" aria-label="Previous match">
         <ChevronLeftIcon size={14} />
       </button>
-      <button className={styles.btn} onClick={() => onStep(1)} disabled={count === 0} title="Next match (Enter)">
+      <button className={styles.btn} onClick={() => onStep(1)} disabled={count === 0} title="Next match (Enter)" aria-label="Next match">
         <ChevronRightIcon size={14} />
       </button>
-      <button className={styles.btn} onClick={onClose} title="Close (Esc)">
+      <button className={`${styles.btn} ${styles.close}`} onClick={onClose} title="Close (Esc)" aria-label="Close find">
         <CloseIcon size={12} />
       </button>
     </div>

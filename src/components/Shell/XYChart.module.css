@@ -194,3 +194,15 @@
   font-size: var(--text-xs);
   color: var(--text-tertiary);
 }
+
+/* No rows at all: the chart keeps its height, so a dashboard does not jump
+   when the first row arrives, and says why it is blank. */
+.emptyBox {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 0;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+}

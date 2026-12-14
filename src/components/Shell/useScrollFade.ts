@@ -1,14 +1,21 @@
-// A strip that scrolls sideways (view tabs, a phone's toolbar) fades out at
-// whichever end has more to show, so a word cut at the edge reads as "there
-// is more this way" rather than as a glitch. Nothing is masked while the
-// strip fits.
+// A strip that scrolls sideways (view tabs, a phone's toolbar, a wide table)
+// fades out at whichever end has more to show, so a word cut at the edge
+// reads as "there is more this way" rather than as a glitch. Nothing is
+// masked while the strip fits. A table keeps its start unmasked (its title
+// column is sticky there) and draws its own cue from `ends.start`.
 
 import { useCallback, useEffect, useState, type CSSProperties, type RefObject } from "react";
 
 const FADE = 28;
 
-export function useScrollFade<T extends HTMLElement>(ref: RefObject<T | null>, deps: unknown[] = []): { style: CSSProperties | undefined; onScroll: () => void } {
-  const [ends, setEnds] = useState({ start: false, end: false });
+type Ends = { start: boolean; end: boolean };
+
+export function useScrollFade<T extends HTMLElement>(
+  ref: RefObject<T | null>,
+  deps: unknown[] = [],
+  { maskStart = true }: { maskStart?: boolean } = {},
+): { style: CSSProperties | undefined; onScroll: () => void; ends: Ends } {
+  const [ends, setEnds] = useState<Ends>({ start: false, end: false });
   const measure = useCallback(() => {
     const el = ref.current;
     if (!el) return;
@@ -25,9 +32,10 @@ export function useScrollFade<T extends HTMLElement>(ref: RefObject<T | null>, d
     for (const c of el.children) ro.observe(c);
     return () => ro.disconnect();
   }, [measure, ...deps]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!ends.start && !ends.end) return { style: undefined, onScroll: measure };
-  const mask = `linear-gradient(to right, ${ends.start ? `transparent, #000 ${FADE}px` : "#000"}, ${ends.end ? `#000 calc(100% - ${FADE}px), transparent` : "#000"})`;
-  return { style: { maskImage: mask, WebkitMaskImage: mask }, onScroll: measure };
+  const start = ends.start && maskStart;
+  if (!start && !ends.end) return { style: undefined, onScroll: measure, ends };
+  const mask = `linear-gradient(to right, ${start ? `transparent, #000 ${FADE}px` : "#000"}, ${ends.end ? `#000 calc(100% - ${FADE}px), transparent` : "#000"})`;
+  return { style: { maskImage: mask, WebkitMaskImage: mask }, onScroll: measure, ends };
 }
 
 /** Scroll `el` within its sideways-scrolling `strip` so it sits whole in

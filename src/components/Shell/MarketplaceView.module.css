@@ -81,6 +81,7 @@
 .navItemActive .navIcon { color: var(--text-primary); }
 .navLabel { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .navCount { font-size: var(--text-xs); color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+.navMore { color: var(--text-tertiary); font-size: var(--text-xs); }
 
 .navFoot {
   border-top: 1px solid var(--border);
@@ -125,38 +126,41 @@
 }
 .card:hover { border-color: var(--border-focus); box-shadow: var(--shadow-md); }
 .card:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
-.cardDim { opacity: 0.6; }
+.cardDim { opacity: var(--disabled-opacity); }
 .cardImage {
   width: 100%; aspect-ratio: 2 / 1; object-fit: cover;
   background: var(--bg-hover); border-bottom: 1px solid var(--border);
 }
-/* The screenshot cropped to its data view. Pack previews are captured the
-   same way (1180×760, the view's tabs from y≈165), so one crop fits them
-   all: the frame shows 560px of the shot from (20, 165) — tabs, toolbar,
-   header and first rows at about half size, which is legible, where the
-   whole window shrunk to a card is not. Margins in % are of the frame's
-   width, so the crop holds at any card size or aspect. */
-.cardFrame { position: relative; overflow: hidden; background: var(--bg-hover); }
-.cardShot,
-.thumb img {
+/* A window onto the screenshot's data view, set on a neutral mat. Pack
+   previews are captured the same way (1180×760, the view's tabs from
+   y≈176), so one crop fits them all: the window shows 440px of the shot
+   from (20, 176) — the view tabs, the toolbar and the first rows at about
+   two-thirds size, where the whole window shrunk to a card is grey texture.
+   The window sits in from the mat's top-left and runs off its other edges,
+   so it reads as a peek at the app; the shot is shown as captured (no
+   filters), which a mat makes look deliberate on a light page too. Margins
+   in % are of the window's width, so the crop holds at any card size. */
+.cardFrame {
+  position: relative; overflow: hidden;
+  background: color-mix(in srgb, var(--text-tertiary) 14%, var(--bg-panel));
+}
+.cardWindow {
+  position: absolute; top: 14px; left: 14px; right: 0; bottom: 0;
+  overflow: hidden;
+  border-radius: var(--radius-md) 0 0 0;
+  border: 1px solid color-mix(in srgb, var(--text-primary) 14%, transparent);
+  border-width: 1px 0 0 1px;
+  background: var(--bg-hover);
+  box-shadow: var(--shadow-md);
+}
+.cardShot {
   position: absolute; top: 0; left: 0;
-  width: calc(1180 / 560 * 100%); height: auto; max-width: none;
-  margin-left: calc(-20 / 560 * 100%);
-  margin-top: calc(-165 / 560 * 100%);
+  width: calc(1180 / 440 * 100%); height: auto; max-width: none;
+  margin-left: calc(-20 / 440 * 100%);
+  margin-top: calc(-176 / 440 * 100%);
+  transition: transform var(--motion-slow) ease; transform-origin: 0 0;
 }
-.cardShot { transition: transform var(--motion-slow) ease; transform-origin: 0 0; }
 .card:hover .cardShot { transform: scale(1.03); }
-
-/* Previews are captured in the dark theme. On a light page the cards show
-   them inverted with their hues turned back — a light rendering of the same
-   view — so the grid isn't a wall of black slabs. (A pack's own page shows
-   the screenshots as they are.) */
-:root:not([data-theme="dark"]) .cardShot {
-  filter: invert(1) hue-rotate(180deg) brightness(1.04) contrast(0.94);
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .cardShot { filter: none; }
-}
 .cardGlyph { display: flex; align-items: center; justify-content: center; color: var(--text-tertiary); }
 /* The pack's own shape instead of a picture: a header row of columns plus
    view tabs for a database, the first headings for a template. */
@@ -206,11 +210,15 @@
   background: var(--bg-hover); color: var(--text-secondary); white-space: nowrap;
 }
 /* Installed: a muted chip the size of the Install button it replaces. */
+/* A state, not a button: plain text with a tick, no box to press. Install
+   and Installed share one width so the footers' right edges line up. */
 .installedMark {
-  display: inline-flex; align-items: center; gap: 4px; padding: 0 10px;
-  border-radius: var(--radius-sm); background: var(--bg-hover);
+  display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; padding: 0 2px;
   font-size: var(--text-xs); color: var(--text-secondary); white-space: nowrap; flex-shrink: 0;
 }
+.installedMark svg { color: var(--git-clean); }
+.cardFoot > .btn, .cardFoot > .installedMark { min-width: 76px; justify-content: center; }
+.cardFoot > .installedMark { justify-content: flex-end; }
 
 .tier {
   font-size: var(--text-2xs); line-height: 16px; padding: 0 6px; border-radius: 8px; font-weight: 500;
@@ -301,16 +309,53 @@
 /* ── Gallery ─────────────────────────────────────────────────────────────── */
 
 .gallery { display: flex; flex-direction: column; gap: var(--space-2); outline: none; border-radius: var(--radius-lg); }
-.gallery:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.gallery:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+/* The shot at the frame's full width with the captured window's own top bar
+   (another vault's name, its buttons) cropped off, so nothing in the
+   picture reads as live chrome: title, views and rows at the largest scale
+   that fits. */
 .galleryMain {
-  position: relative; display: flex; align-items: center; justify-content: center;
-  aspect-ratio: 16 / 9; max-height: 440px; overflow: hidden;
+  position: relative; display: block;
+  aspect-ratio: 1180 / 720; max-height: 440px; overflow: hidden;
   border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-hover);
 }
-/* The shot at the frame's full width, top-aligned: title, views and rows at
-   the largest scale that fits, instead of a letterboxed miniature. */
-.galleryMain { align-items: flex-start; }
-.galleryImage { width: 100%; height: 100%; object-fit: cover; object-position: top center; cursor: zoom-in; display: block; }
+.galleryImage {
+  display: block; width: 100%; height: auto;
+  margin-top: calc(-40 / 1180 * 100%);
+  cursor: zoom-in;
+}
+/* Under the picture: step, count, a dot per shot, and Enlarge. */
+.galleryBar {
+  display: flex; align-items: center; gap: var(--space-1);
+  min-height: 32px;
+  font-size: var(--text-xs); color: var(--text-secondary);
+}
+.galleryStep {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; padding: 0; border: none; border-radius: var(--radius-sm);
+  background: none; color: var(--text-secondary); cursor: pointer;
+}
+.galleryStep:hover { background: var(--bg-hover); color: var(--text-primary); }
+.galleryCount { min-width: 3.2em; text-align: center; font-variant-numeric: tabular-nums; }
+.dots { display: inline-flex; align-items: center; gap: 2px; margin-left: var(--space-2); }
+.dot {
+  width: 16px; height: 16px; padding: 0; border: none; background: none; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.dot::before {
+  content: ""; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--text-disabled); transition: background var(--motion-fast);
+}
+.dot:hover::before { background: var(--text-secondary); }
+.dotOn::before, .dotOn:hover::before { background: var(--accent); }
+.galleryExpand {
+  margin-left: auto;
+  padding: 4px 10px; border-radius: var(--radius-sm); cursor: zoom-in;
+  font-size: var(--text-xs); color: var(--text-secondary);
+  border: 1px solid var(--border); background: none;
+}
+.galleryExpand:hover { background: var(--bg-hover); color: var(--text-primary); }
+/* The lightbox's arrows sit on the dimmed backdrop, beside the picture. */
 .galleryArrow {
   position: absolute; top: 50%; transform: translateY(-50%);
   display: inline-flex; align-items: center; justify-content: center;
@@ -318,33 +363,10 @@
   border: 1px solid var(--border); background: color-mix(in srgb, var(--bg-panel) 85%, transparent); color: var(--text-primary);
   opacity: 0; transition: opacity 0.12s ease;
 }
-.galleryMain:hover .galleryArrow, .gallery:focus-visible .galleryArrow, .lightbox .galleryArrow { opacity: 1; }
-/* A visible cue that the preview opens full size (the image is clickable too). */
-.galleryExpand {
-  position: absolute; right: 10px; top: 10px;
-  padding: 2px 9px; border-radius: 10px; cursor: zoom-in;
-  font-size: var(--text-xs); color: var(--text-secondary);
-  border: 1px solid var(--border); background: color-mix(in srgb, var(--bg-panel) 85%, transparent);
-  opacity: 0.85; transition: opacity var(--motion-fast) ease;
-}
-.galleryMain:hover .galleryExpand { opacity: 1; color: var(--text-primary); }
+.lightbox .galleryArrow { opacity: 1; }
 .galleryArrow:hover { background: var(--bg-panel); }
 .galleryPrev { left: 10px; }
 .galleryNext { right: 10px; }
-.galleryCount {
-  position: absolute; right: 10px; bottom: 8px;
-  font-size: var(--text-xs); font-variant-numeric: tabular-nums; padding: 1px 7px; border-radius: 8px;
-  background: color-mix(in srgb, var(--bg-panel) 85%, transparent); color: var(--text-secondary); border: 1px solid var(--border);
-}
-.thumbs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: thin; padding: 2px; }
-.thumb {
-  position: relative;
-  flex: 0 0 auto; width: 96px; height: 60px; padding: 0; overflow: hidden; cursor: pointer;
-  border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-hover); opacity: 0.7;
-}
-.thumb img { display: block; }
-.thumb:hover { opacity: 1; }
-.thumbOn { opacity: 1; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 
 .lightbox {
   position: fixed; inset: 0; z-index: 200;
@@ -357,7 +379,11 @@
 }
 .lightbox .galleryPrev { left: 16px; width: 36px; height: 36px; }
 .lightbox .galleryNext { right: 16px; width: 36px; height: 36px; }
-.lightboxCount { right: 50%; transform: translateX(50%); bottom: 12px; }
+.lightboxCount {
+  position: absolute; right: 50%; transform: translateX(50%); bottom: 12px;
+  padding: 1px 7px; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--bg-panel); color: var(--text-secondary);
+}
 .lightboxClose {
   position: absolute; top: 12px; right: 12px;
   display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0;
@@ -494,8 +520,9 @@
 :root[data-viewport="phone"] .content { padding: var(--space-4) var(--space-3) var(--space-6); }
 :root[data-viewport="phone"] .grid { grid-template-columns: minmax(0, 1fr); }
 :root[data-viewport="phone"] .galleryMain { aspect-ratio: 4 / 3; border-radius: var(--radius-md); }
-:root[data-viewport="phone"] .galleryArrow { opacity: 1; }
-:root[data-viewport="phone"] .thumb { width: 72px; height: 48px; }
+:root[data-viewport="phone"] .galleryStep { width: var(--tap-target); height: var(--tap-target); }
+:root[data-viewport="phone"] .dots { display: none; }
+:root[data-viewport="phone"] .galleryExpand { min-height: var(--tap-target); }
 :root[data-viewport="phone"] .lightbox { padding: 12px; }
 :root[data-viewport="phone"] .propRow { grid-template-columns: minmax(0, 1fr) max-content; }
 :root[data-viewport="phone"] .propExtra { grid-column: 1 / -1; }

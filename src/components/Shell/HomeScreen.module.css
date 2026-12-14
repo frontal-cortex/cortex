@@ -57,7 +57,6 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--bg-panel);
-  box-shadow: var(--shadow-sm);
   color: var(--text-primary);
   text-align: left;
   cursor: pointer;
@@ -87,7 +86,10 @@
   line-height: 1.35;
 }
 
-.actionKeys { align-self: center; }
+/* The keys are a lesson for the card you are about to press, not a row of
+   Ctrl on every card at rest. */
+.actionKeys { align-self: center; opacity: 0; transition: opacity var(--motion-fast); }
+.action:hover .actionKeys, .action:focus-visible .actionKeys { opacity: 1; }
 @container (max-width: 250px) {
   .actionKeys { display: none !important; }
 }
@@ -120,13 +122,13 @@
 }
 
 /* ── Note cards (jump back in, favourites) ──────────────────────────────── */
-/* Pulled out by the cards' own padding, so each icon lines up with the
-   section heading and the action cards above. */
+/* The same columns and the same inset as the action cards above, so each
+   recent note's icon sits under an action's icon; the whole row is the
+   hover and focus surface. */
 .noteGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: var(--space-2);
-  margin-inline: calc(-1 * var(--space-3) - 1px);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-1) var(--space-3);
 }
 
 .noteCard {
@@ -134,7 +136,7 @@
   align-items: center;
   gap: var(--space-3);
   min-height: 52px;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-4);
   border: 1px solid transparent;
   border-radius: var(--radius-md);
   background: none;
@@ -184,12 +186,10 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 2px;
-  min-height: 104px;
-  padding: var(--space-4);
+  padding: var(--space-3) var(--space-4) var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--bg-panel);
-  box-shadow: var(--shadow-sm);
   color: var(--text-primary);
   text-align: left;
   cursor: pointer;
@@ -238,10 +238,12 @@
 }
 :root[data-viewport="phone"] .actionText { flex: none; align-items: center; }
 :root[data-viewport="phone"] .actionHint { display: none; }
-:root[data-viewport="phone"] .noteGrid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+:root[data-viewport="phone"] .noteGrid { grid-template-columns: minmax(0, 1fr); gap: 0; margin-inline: calc(-1 * var(--space-4)); }
+:root[data-viewport="phone"] .noteCard { min-height: var(--tap-target); padding-block: var(--space-1); }
+:root[data-viewport="phone"] .noteIcon { width: 28px; height: 28px; }
 /* Four recent notes on a phone, so the databases start above the fold. */
 :root[data-viewport="phone"] .recentGrid > :nth-child(n + 5) { display: none; }
 :root[data-viewport="phone"] .dbGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
 /* Two columns: an odd last card takes the whole row instead of sitting alone. */
 :root[data-viewport="phone"] .dbCard:last-child:nth-child(odd) { grid-column: 1 / -1; }
-:root[data-viewport="phone"] .dbCard { min-height: 92px; padding: var(--space-3); }
+:root[data-viewport="phone"] .dbCard { padding: var(--space-3); }

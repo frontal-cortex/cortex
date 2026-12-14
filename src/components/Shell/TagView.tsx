@@ -3,6 +3,7 @@ import { NoteEntry, TagNode } from "../../lib/commands";
 import { findTag, hasTag } from "../../lib/tags";
 import { FileIcon, TagIcon, ChevronRightIcon } from "./icons";
 import { folderLabel, noteName } from "../../lib/results";
+import { relativeTime } from "../../lib/fileTree";
 import { Modal, ModalHeader } from "./Modal";
 import { Kbd } from "./Kbd";
 import { ResultRow, ResultKeys } from "./ResultRow";
@@ -21,6 +22,17 @@ interface Props {
   onOpenTag: (tag: string) => void;
   onNavigate: (path: string) => void;
   onClose: () => void;
+}
+
+/** A row's right-hand note: when it was last changed, led by its folder
+ *  only where that says something the tag doesn't (`#tour` notes in
+ *  `tour/` need no "tour" on every row). */
+function rowMeta(path: string, modified: number, tag: string): string {
+  const folder = folderLabel(path);
+  const last = folder.split(" / ").pop()?.toLowerCase();
+  const age = modified ? relativeTime(modified) : "";
+  const place = folder && last !== tag.split("/").pop()?.toLowerCase() ? folder : "";
+  return [place, age].filter(Boolean).join(" · ");
 }
 
 export function TagView({ tag, tags, notes, onOpenTag, onNavigate, onClose }: Props) {
@@ -105,13 +117,14 @@ export function TagView({ tag, tags, notes, onOpenTag, onNavigate, onClose }: Pr
               active={i === active}
               icon={n.icon ? <span className={styles.emoji}>{n.icon}</span> : <FileIcon />}
               title={noteName(n)}
-              meta={folderLabel(n.path) || undefined}
+              meta={rowMeta(n.path, n.modified, display)}
               tooltip={n.path}
               onActivate={() => setActive(i)}
               onPick={() => onNavigate(n.path)}
-              // The note's other tags, under its title in the Subtags chips'
-              // shape — what else it is filed under, one click away.
-              detail={others.length > 0 && (
+              // The note's other tags, beside its title in the Subtags chips'
+              // shape — what else it is filed under, one click away — so
+              // every row keeps one line.
+              titleAfter={others.length > 0 && (
                 <span className={styles.rowTags}>
                   {others.slice(0, 3).map((t) => (
                     <button

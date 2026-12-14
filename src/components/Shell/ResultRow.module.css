@@ -44,6 +44,16 @@
   white-space: nowrap;
 }
 
+/* A title with something beside it keeps one line: the title gives way first. */
+.titleLine {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.titleLine > .title { flex: 0 1 auto; min-width: 0; }
+.titleLine > :not(.title) { flex-shrink: 0; }
+
 .detail {
   font-size: var(--text-xs);
   line-height: 1.35;
@@ -54,20 +64,14 @@
 }
 .active .detail { color: var(--text-secondary); }
 
-/* The query inside a title, and the backend's <mark> in an excerpt. On the
-   selected row the accent edge already says "here", so the match turns to
-   full-strength text with an accent underline instead of accent on a fill. */
+/* The query inside a title, and the backend's <mark> in an excerpt: accent
+   text, the same on the selected row — its edge and fill already say
+   "here", so the match needs no underline on top. */
 .mark,
 .detail mark {
   background: none;
   color: var(--accent);
   font-weight: 600;
-}
-.active .mark,
-.active .detail mark {
-  color: var(--text-primary);
-  text-decoration: underline 2px var(--accent);
-  text-underline-offset: 3px;
 }
 
 /* Where a note lives, on the right where the title leaves room — not a

@@ -6,7 +6,9 @@
 // date columns; with one date column every item is a one-day bar). A
 // `date_range` property carries both ends itself: `start: trip` (or the first
 // range column, when nothing is declared) draws each row from its start to its
-// end. Items with no start sit under "Unscheduled". Read-only in this pass: click a bar to open
+// end. Items with no start sit under "Unscheduled", with a prompt to set the
+// dates; a bar scrolled out of view leaves a dated hint at the edge it went
+// off, which brings it back. Read-only in this pass: click a bar to open
 // the row, j/k to move, Enter to open, t to scroll to today. Drag the axis to
 // pan (mouse, pen or finger — one pointer path), pinch or Ctrl+wheel to zoom;
 // `-` / `=` zoom from the keyboard.
@@ -16,7 +18,7 @@ import { ViewTable, ViewColumn } from "../../lib/commands";
 import { openRow } from "../../lib/rows";
 import { DRAG_THRESHOLD_PX, Point, clamp, distance, pinchFactor, wheelZoomFactor, zoomAnchored } from "../../lib/gestures";
 import { displayName, inlineName } from "../../lib/displayName";
-import { monthSpans, monthLabel, barLabelInside, labelWidth } from "../../lib/timelineAxis";
+import { monthSpans, monthLabel, barLabelInside, labelWidth, openingScroll, offSide } from "../../lib/timelineAxis";
 import { rangeOf, rangeEnd } from "./PropertyInputs";
 import { TimelineIcon } from "./icons";
 import styles from "./TimelineView.module.css";
@@ -44,6 +46,12 @@ function addDays(d: Date, n: number): Date {
 /** Whole days from a to b (both local midnights). */
 function daysBetween(a: Date, b: Date): number {
   return Math.round((b.getTime() - a.getTime()) / 86400000);
+}
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** "14 Nov" — a bar's end in an edge hint. */
+function shortDate(s: string): string {
+  const d = parseYmd(s);
+  return `${d.getDate()} ${MON[d.getMonth()]}`;
 }
 /** The Monday on or before d. */
 function mondayOf(d: Date): Date {
@@ -109,6 +117,8 @@ export function TimelineView({ table, spec, source, onStartChange }: Props) {
     scrollFrame.current = requestAnimationFrame(() => setScrollX(el.scrollLeft));
   };
   const WEEK_PX = dayPx * 7;
+  // How much of the axis is on screen, for the edge hints of bars outside it.
+  const [view, setView] = useState({ width: 0, label: 0 });
 
   // Bar colour: the first select/status property's option colour for the row.
   const colorCol: ViewColumn | undefined = table.columns.find((c) => c.schema?.type === "select" || c.schema?.type === "status");
@@ -150,10 +160,28 @@ export function TimelineView({ table, spec, source, onStartChange }: Props) {
     const el = scrollRef.current;
     if (el) el.scrollLeft = Math.max(0, todayIdx * dayPx - (el.clientWidth - labelW()) / 3);
   };
-  // Open on today, and again only when the axis itself moves — a reload with
-  // the same span keeps the user's scroll position.
+  // Open on today with as much of what came before as fits, and again only
+  // when the axis itself moves — a reload with the same span keeps the
+  // user's scroll position.
   const axisKey = axisStart.getTime();
-  useEffect(() => { scrollToToday(); }, [axisKey]); // scrollToToday reads refs and todayIdx, which move with axisKey
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const firstX = scheduled.length ? xOf(scheduled[0].start!) : todayIdx * dayPx;
+    el.scrollLeft = openingScroll(todayIdx * dayPx, firstX, el.clientWidth - labelW());
+  }, [axisKey]); // reads refs, dayPx and the bars, which move with axisKey
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setView({ width: el.clientWidth, label: labelW() }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [startField, labelFit]);
+  /** Bring a bar that is off screen back, a quarter of the way in. */
+  const reveal = (it: Item) => {
+    const el = scrollRef.current;
+    if (el && it.start) el.scrollTo({ left: Math.max(0, xOf(it.start) - (el.clientWidth - labelW()) / 4), behavior: "smooth" });
+  };
 
   // ── Zoom + pan ──────────────────────────────────────────────────────────────
   // The day under the pointer (or between the fingers) stays put while the
@@ -289,6 +317,11 @@ export function TimelineView({ table, spec, source, onStartChange }: Props) {
     const barW = days * dayPx;
     const inside = !milestone && barLabelInside(barW, it.title);
     const open = canOpen ? () => openRow(source, it.id) : undefined;
+    // Off the visible stretch entirely: a dated hint at that edge.
+    const side = it.start && view.width > 0
+      ? offSide(left, left + Math.max(barW, dayPx), scrollX, scrollX + view.width - view.label)
+      : null;
+    const span = it.start ? (milestone ? shortDate(it.start) : `${shortDate(it.start)} – ${shortDate(it.end!)}`) : "";
     return (
       <div
         key={it.id}
@@ -299,6 +332,22 @@ export function TimelineView({ table, spec, source, onStartChange }: Props) {
           <span className={styles.labelText}>{it.title}</span>
         </div>
         <div className={styles.lane} style={{ width }}>
+          {!it.start && (
+            <button type="button" className={styles.noDates} onClick={open} tabIndex={-1} disabled={!open}
+              title={open ? `Open ${it.title} to set its ${inlineName(startField)}` : undefined}>
+              No {inlineName(startField)} set{open ? " — open to schedule" : ""}
+            </button>
+          )}
+          {side === "left" && (
+            <button type="button" className={`${styles.edgeHint} ${styles.edgeLeft}`} onClick={() => reveal(it)} tabIndex={-1} title={`Scroll back to ${it.title}`}>
+              ‹ {span}
+            </button>
+          )}
+          {side === "right" && (
+            <button type="button" className={`${styles.edgeHint} ${styles.edgeRight}`} onClick={() => reveal(it)} tabIndex={-1} title={`Scroll on to ${it.title}`}>
+              {span} ›
+            </button>
+          )}
           {it.start && (
             <button
               type="button"
@@ -321,8 +370,10 @@ export function TimelineView({ table, spec, source, onStartChange }: Props) {
     );
   };
 
+  // The header names what a bar spans, as a key: a bar swatch, then the
+  // fields it runs between.
   const caption = endField && endField !== startField
-    ? `${displayName(startField)} → ${inlineName(endField)}`
+    ? `${displayName(startField)} → ${displayName(endField)}`
     : displayName(startField);
   const showToday = todayIdx >= 0 && todayIdx < weeks * 7;
   const todayX = todayIdx * dayPx + dayPx / 2;
@@ -352,7 +403,8 @@ export function TimelineView({ table, spec, source, onStartChange }: Props) {
               Monday. Today is a dot on the axis and a line through the rows —
               never across the labels. */}
           <div className={styles.header}>
-            <div ref={headLabelRef} className={`${styles.label} ${styles.headerLabel}`} title={caption}>
+            <div ref={headLabelRef} className={`${styles.label} ${styles.headerLabel}`} title={`Bars run from ${caption.replace(" → ", " to ")}`}>
+              <span className={styles.keyBar} aria-hidden />
               <span className={styles.labelText}>{caption}</span>
             </div>
             <div className={styles.axis} style={{ width }}>

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, KeyboardEvent, useCallback, ReactNode } from "react";
+import { useState, useEffect, useRef, KeyboardEvent, useCallback, Fragment } from "react";
 import { NoteEntry, SearchHit, commands } from "../../lib/commands";
 import { Snippet } from "./Snippet";
 import { shortcutFor } from "../../lib/keymap";
@@ -7,12 +7,13 @@ import {
   SearchIcon, TemplateIcon, TodayIcon, GraphIcon, LocalGraphIcon, FilePlusIcon, SyncIcon, GearIcon, ThemeIcon, PanelLeftIcon,
   FocusIcon, TerminalIcon, MonkIcon, TagsListIcon, GlobeIcon, LockIcon, WidthIcon, SparkleIcon, PointerIcon, PackageIcon,
   TrackerIcon, TextLinesIcon, DatabaseIcon, ImportIcon, ClockIcon, KeyboardIcon, CommentIcon, CommentPlusIcon, DownloadIcon, FileIcon,
+  CloseIcon,
 } from "./icons";
 import styles from "./QuickSwitcher.module.css";
 import { Modal } from "./Modal";
 import { Kbd, Keys } from "./Kbd";
 import { ResultRow, ResultKeys } from "./ResultRow";
-import { rankNotes, rankByLabel, folderLabel, withoutTemplates, isTemplatePath, noteName } from "../../lib/results";
+import { rankNotes, rankByLabel, folderLabel, withoutTemplates, isTemplatePath, noteName, mergeResults, groupHeading, GroupedResult } from "../../lib/results";
 import { getNoteButtons, subscribeNoteButtons, describeButton } from "../../lib/buttons";
 import { pressButton } from "./ButtonBlock";
 
@@ -98,31 +99,33 @@ export function QuickSwitcher({
   const rawQuery = isActionMode === "actions" ? query.slice(1).trimStart() : query;
 
   // ── Note results ────────────────────────────────────────────────────────────
-  // Title, then tag, then path matches (lib/results.ts) — instant, and what
-  // you want for a note you know by name; within a tier, the notes you opened
-  // last come first. When that finds nothing, fall back to the full-text
-  // index so a note is reachable by a word in its body. With nothing typed:
-  // the notes you opened last, then the rest by modified. Templates stay
-  // out unless the query names templates/ (lib/results.ts).
+  // One ordered list: title matches, then tag, then path (lib/results.ts) —
+  // instant, and what you want for a note you know by name; within a tier,
+  // the notes you opened last come first — then notes with the words in
+  // their body, from the full-text index, under their own heading. With
+  // nothing typed: the notes you opened last, then the rest by modified.
+  // Templates stay out unless the query names templates/ (lib/results.ts).
   const pool = withoutTemplates(recentFirst(notes, recent), rawQuery);
-  const substringResults: NoteResult[] = isActionMode === "notes"
-    ? (rawQuery
-        ? rankNotes(pool, rawQuery).map((r) => ({ ...r.item, matchedTag: r.tag }))
-        : pool.slice(0, 12))
-    : [];
-  const needsFts = isActionMode === "notes" && !!rawQuery && substringResults.length === 0;
-  const [ftsResults, setFtsResults] = useState<SearchHit[]>([]);
+  const ranked = isActionMode === "notes" && rawQuery ? rankNotes(pool, rawQuery) : [];
+  // A single letter searches bodies only when no name matches it.
+  const needsFts = isActionMode === "notes" && !!rawQuery.trim() && (rawQuery.trim().length >= 2 || ranked.length === 0);
+  // Hits remember the query they answer, so a reply to an older keystroke
+  // is never listed under a newer one.
+  const [fts, setFts] = useState<{ q: string; hits: SearchHit[] }>({ q: "", hits: [] });
   useEffect(() => {
-    if (!needsFts) { setFtsResults([]); return; }
+    if (!needsFts) return;
     let cancelled = false;
     const timer = setTimeout(() => {
       commands.searchNotes(rawQuery)
-        .then((hits) => { if (!cancelled) setFtsResults(hits.filter((h) => !isTemplatePath(h.path)).slice(0, 20)); })
+        .then((hits) => { if (!cancelled) setFts({ q: rawQuery, hits: hits.filter((h) => !isTemplatePath(h.path)).slice(0, 20) }); })
         .catch(() => {});
     }, 120);
     return () => { cancelled = true; clearTimeout(timer); };
   }, [needsFts, rawQuery]);
-  const noteResults = needsFts ? ftsResults : substringResults;
+  const noteRows: GroupedResult<NoteResult>[] = isActionMode !== "notes" ? []
+    : rawQuery
+      ? mergeResults<NoteResult>(ranked, needsFts && fts.q === rawQuery ? fts.hits : [], 20)
+      : pool.slice(0, 12).map((item) => ({ item, group: "title" as const }));
 
   // ── Action results ──────────────────────────────────────────────────────────
   // The open note's buttons, by label — re-read whenever the editor registers a new set.
@@ -209,9 +212,9 @@ export function QuickSwitcher({
       }] : []),
       {
         id: "recent-notes",
-        label: "Recent notes",
+        label: "Quick switcher",
         shortcut: shortcutFor("quick-switcher"),
-        description: "the notes you opened last, most recent first",
+        description: "jump to a note by name; with nothing typed, the notes you opened last",
         icon: <ClockIcon size={14} />,
         run: () => setQuery(""),
       },
@@ -377,7 +380,7 @@ export function QuickSwitcher({
     : [];
 
   const items = isActionMode === "notes"
-    ? noteResults.map((n, i) => ({ id: n.path, type: "note" as const, note: n, index: i }))
+    ? noteRows.map((r, i) => ({ id: r.item.path, type: "note" as const, note: r.item, index: i }))
     : actionResults.map((a, i) => ({ id: a.id, type: "action" as const, action: a, index: i }));
 
   const clamped = Math.min(activeIndex, Math.max(0, items.length - 1));
@@ -427,27 +430,39 @@ export function QuickSwitcher({
           aria-label={placeholder}
           aria-controls="switcher-list"
         />
+        {/* Clearing the query is its own act, apart from leaving. */}
+        {rawQuery && (
+          <button className={styles.clear} onClick={() => { setQuery(isActionMode === "actions" ? ">" : ""); inputRef.current?.focus(); }}
+            title="Clear" aria-label="Clear the search"><CloseIcon size={13} /></button>
+        )}
         <button className={styles.cancel} onClick={onClose}>Cancel</button>
       </div>
 
       {items.length > 0 && (
         <div ref={listRef} id="switcher-list" className={styles.list} role="listbox">
           {isActionMode === "notes"
-            ? noteResults.map((note, i) => (
-                <ResultRow
-                  key={note.path}
-                  index={i}
-                  active={i === clamped}
-                  icon={note.icon ?? <FileIcon size={14} />}
-                  title={noteName(note)}
-                  query={rawQuery}
-                  detail={noteDetail(note)}
-                  meta={folderLabel(note.path) || undefined}
-                  tooltip={note.path}
-                  onActivate={() => setActiveIndex(i)}
-                  onPick={() => { onSelect(note.path); onClose(); }}
-                />
-              ))
+            ? noteRows.map(({ item: note, group, tag }, i) => {
+                const heading = groupHeading(noteRows, i);
+                return (
+                  <Fragment key={note.path}>
+                    {heading && <div className={styles.group} role="presentation">{heading}</div>}
+                    <ResultRow
+                      index={i}
+                      active={i === clamped}
+                      icon={note.icon ?? <FileIcon size={14} />}
+                      title={noteName(note)}
+                      query={group === "title" ? rawQuery : undefined}
+                      // A body hit says where the words are; every other row
+                      // is one line, its reason (the tag) or its folder at the end.
+                      detail={group === "body" && note.snippet ? <Snippet text={note.snippet} /> : undefined}
+                      meta={group === "tag" && tag ? `#${tag}` : folderLabel(note.path) || undefined}
+                      tooltip={note.path}
+                      onActivate={() => setActiveIndex(i)}
+                      onPick={() => { onSelect(note.path); onClose(); }}
+                    />
+                  </Fragment>
+                );
+              })
             : actionResults.map((action, i) => (
                 <ResultRow
                   key={action.id}
@@ -474,10 +489,14 @@ export function QuickSwitcher({
       )}
 
       {/* The selected command's explanation, in full: a band here rather
-          than a clipped tail on every row. Every built-in command has one,
-          so the band stays put as the selection moves; it is never drawn
-          empty. */}
-      {activeAction?.description && <p className={styles.about}>{activeAction.description}</p>}
+          than a clipped tail on every row, led by the command's name so it
+          reads as belonging to the highlighted row. Never drawn empty. */}
+      {activeAction?.description && (
+        <p className={styles.about}>
+          <span className={styles.aboutName}>{activeAction.label}</span>
+          {sentenceCase(activeAction.description)}
+        </p>
+      )}
 
       <ResultKeys>
         <span><Kbd>↑</Kbd><Kbd>↓</Kbd> move</span>
@@ -491,15 +510,10 @@ export function QuickSwitcher({
   );
 }
 
-type NoteResult = (NoteEntry | SearchHit) & { snippet?: string; matchedTag?: string };
+type NoteResult = (NoteEntry | SearchHit) & { snippet?: string };
 
-/** A note row's second line, only when it says something the row doesn't:
- *  the body excerpt for a full-text hit, or the tag that matched. (The
- *  folder sits on the right of the row.) */
-function noteDetail(note: NoteResult): ReactNode {
-  if (note.snippet) return <Snippet text={note.snippet} />;
-  if (note.matchedTag) return <mark>#{note.matchedTag}</mark>;
-  return undefined;
+function sentenceCase(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /** Recently opened notes (that still exist) first, then everything else in list order. */

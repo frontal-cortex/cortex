@@ -55,6 +55,12 @@ test("jump back in: opened notes first, else the latest changed pages", () => {
     "no rows, database pages or templates",
   );
   assert.deepEqual(jumpBackIn(vault, [], ["notes/tour/writing.md"]).map((x) => x.path), ["notes/ideas/second-brain.md"]);
+  const blank = n("notes/untitled-3.md", { title: "Untitled", modified: 99 });
+  assert.deepEqual(
+    jumpBackIn([...vault, blank], [blank.path, "notes/ideas/second-brain.md"], []).map((x) => x.path),
+    ["notes/ideas/second-brain.md"],
+    "an untitled page is not somewhere to jump back to",
+  );
 });
 
 test("greeting by hour", () => {

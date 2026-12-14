@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { niceTicks, compactNumber, fullNumber, allIntegers, xLabel, sortXs, orderSeries, toggleSelection } from "./chartMath.ts";
+import { niceTicks, compactNumber, fullNumber, allIntegers, xLabel, sortXs, orderSeries, toggleSelection, plotLayout, fillTimeGaps, BAND_MAX, PLOT_MIN } from "./chartMath.ts";
 
 test("axis ticks land on round numbers past the maximum", () => {
   assert.deepEqual(niceTicks(0, 6900), [0, 2000, 4000, 6000, 8000]);
@@ -62,7 +62,7 @@ test("a fitted axis with one point still has a range", () => {
 });
 
 test("a count axis steps by whole numbers", () => {
-  assert.deepEqual(niceTicks(0, 1, 4, "zero", true), [0, 1]);
+  assert.deepEqual(niceTicks(0, 1, 4, "zero", true), [0, 1, 2], "never just 0 and 1");
   assert.deepEqual(niceTicks(0, 3, 4, "zero", true), [0, 1, 2, 3]);
   assert.deepEqual(niceTicks(0, 7, 4, "zero", true), [0, 2, 4, 6, 8]);
   assert.deepEqual(niceTicks(0, 9, 4, "zero", true), [0, 5, 10]);
@@ -76,4 +76,36 @@ test("a small fraction keeps its second decimal", () => {
   assert.equal(compactNumber(0.25), "0.25");
   assert.equal(compactNumber(0.5), "0.5");
   assert.equal(compactNumber(7.5), "7.5");
+});
+
+test("an axis has at least three ticks", () => {
+  for (const [lo, hi, int] of [[0, 1, true], [0, 2, true], [0, 0, true], [0, 0.4, false], [5, 5, false]] as const) {
+    assert.ok(niceTicks(lo, hi, 4, "zero", int).length >= 3, `${lo}..${hi}`);
+  }
+});
+
+test("a few bars sit near their axis; many share the width", () => {
+  const two = plotLayout(1070, 2);
+  assert.equal(two.plotW, PLOT_MIN, "two bars get a short plot, not 1070px");
+  assert.ok(two.bw <= BAND_MAX);
+  assert.equal(plotLayout(300, 2).plotW, 300, "never wider than there is room for");
+  const many = plotLayout(1070, 40);
+  assert.equal(many.plotW, 1070);
+  assert.ok(Math.abs(many.slot - 1070 / 40) < 1e-9);
+  assert.ok(plotLayout(1070, 8).plotW >= 8 * 80 - 1e-9);
+  // Side-by-side series share a band: each bar is narrower than one alone.
+  assert.ok(plotLayout(1070, 4, 3).bw < plotLayout(1070, 4, 1).bw);
+});
+
+test("empty time buckets between data are put back", () => {
+  assert.deepEqual(fillTimeGaps(["2026-11-23", "2026-12-07"]), ["2026-11-23", "2026-11-30", "2026-12-07"], "weeks (Mondays)");
+  assert.deepEqual(fillTimeGaps(["2026-12-07", "2026-12-14"]), ["2026-12-07", "2026-12-14"]);
+  assert.deepEqual(fillTimeGaps(["2026-12-08", "2026-12-10"]), ["2026-12-08", "2026-12-09", "2026-12-10"], "days");
+  assert.deepEqual(fillTimeGaps(["2026-11", "2027-02"]), ["2026-11", "2026-12", "2027-01", "2027-02"], "months across a year");
+  assert.deepEqual(fillTimeGaps(["2026-Q3", "2027-Q1"]), ["2026-Q3", "2026-Q4", "2027-Q1"]);
+  assert.deepEqual(fillTimeGaps(["2024", "2026"]), ["2024", "2025", "2026"]);
+  assert.deepEqual(fillTimeGaps(["Dining", "Housing"]), ["Dining", "Housing"], "categories are left alone");
+  assert.deepEqual(fillTimeGaps(["1", "5"]), ["1", "5"], "so are plain numbers");
+  const far = ["2020-01-01", "2026-01-01"];
+  assert.deepEqual(fillTimeGaps(far), far, "a span too long to fill stays as it is");
 });

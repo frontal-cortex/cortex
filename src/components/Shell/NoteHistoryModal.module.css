@@ -71,10 +71,12 @@
   overflow: auto;
 }
 
+/* The file is what you are here to read: body-size text in the body ink,
+   with room between lines; only the frontmatter and the +/- marks recede. */
 .diff {
   font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  line-height: 1.55;
+  font-size: var(--text-sm);
+  line-height: 1.7;
   margin: 0;
   padding: var(--space-3) 0;
   /* Prose lines are long: wrap them, hanging under the +/- gutter. */
@@ -98,7 +100,8 @@
   color: color-mix(in srgb, var(--danger) 70%, var(--text-primary));
 }
 
-.context { color: var(--text-secondary); }
+.context { color: var(--text-body); }
+.meta { color: var(--text-tertiary); }
 
 .muted,
 .error {

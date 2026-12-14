@@ -58,7 +58,6 @@
   padding: 3px 8px;
   background: none;
   border: none;
-  border-left: 2px solid transparent;
   border-radius: var(--radius-sm);
   cursor: pointer;
   text-align: left;
@@ -72,13 +71,12 @@
 
 .item:hover { background: var(--bg-hover); color: var(--text-primary); }
 
+/* The current section: the sidebar's selected row (a lift and the top text
+   tone), not a filled bar with an accent rule of its own. */
 .itemActive {
   color: var(--text-primary);
   font-weight: 500;
-  background: var(--bg-hover);
-  border-left-color: var(--accent);
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
+  background: var(--bg-active);
 }
 
 .untitled {

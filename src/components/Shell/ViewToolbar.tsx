@@ -16,7 +16,7 @@ import { FilterBuilder } from "./FilterBuilder";
 import { useSourceFields } from "./useSourceFields";
 import { useScrollFade } from "./useScrollFade";
 import { useViewport } from "../../hooks/useViewport";
-import { CloseIcon, SearchIcon } from "./icons";
+import { CloseIcon, SearchIcon, MoreIcon } from "./icons";
 import styles from "./ViewToolbar.module.css";
 
 function usePopover() {
@@ -74,6 +74,9 @@ export function ViewToolbar({ spec, fields, visibleColumns, isBoard, isTable, on
   const colsPop = usePopover();
   const groupPop = usePopover();
   const bucketPop = usePopover();
+  // A phone keeps Filter and Search out; Sort, Properties and Group wait
+  // behind one "View options" sheet instead of a strip of chips to swipe.
+  const optionsPop = usePopover();
 
   // The search box: typed text is debounced into the parent's query; clearing
   // is immediate. The parent may reset it (a view switch) — follow that.
@@ -86,9 +89,9 @@ export function ViewToolbar({ spec, fields, visibleColumns, isBoard, isTable, on
   }, [query]); // eslint-disable-line react-hooks/exhaustive-deps
   const clearSearch = () => { setQuery(""); onSearchChange?.(""); };
 
-  // A phone's toolbar is one sideways strip: it fades at the end with more,
-  // and the search box waits as an icon until tapped, so the strip is not
-  // cut mid-word ("Searc").
+  // A phone's toolbar is one row: Filter, View options and the search, which
+  // waits as an icon until tapped. Should it still overflow, it fades at the
+  // end with more rather than cutting a word.
   const { isPhone } = useViewport();
   const barRef = useRef<HTMLDivElement>(null);
   const fade = useScrollFade(barRef, [s, isPhone]);
@@ -141,6 +144,64 @@ export function ViewToolbar({ spec, fields, visibleColumns, isBoard, isTable, on
   const setBucket = (b: string) => { commit({ ...s, bucket: b || undefined }); bucketPop.setOpen(false); };
 
   const filterCount = s.filterComplex ? 1 : s.filters.length;
+  const hasGroup = isBoard || isTable;
+  const hasBucket = hasGroup && !!s.group && (!!bucket || isDateType(props[s.group]?.type));
+
+  // Each control's popover body, so a phone's options sheet stacks the same ones.
+  const sortBody = (<>
+    {s.sort.length === 0 && <div className={styles.empty}>No sorts yet.</div>}
+    {s.sort.map((so, i) => (
+      <div key={i} className={styles.clauseRow}>
+        <Dropdown
+          value={so.field}
+          options={allFields.map((fl) => ({ value: fl, label: displayName(fl) }))}
+          onChange={(v) => setSort(i, { field: v })}
+        />
+        <button className={styles.dirToggle}
+          onClick={() => setSort(i, { desc: !so.desc })}
+          title={so.desc ? "Descending" : "Ascending"}>
+          {so.desc ? "↓ Desc" : "↑ Asc"}
+        </button>
+        <button className={styles.rowDel} onClick={() => removeSort(i)} title="Remove">
+          <CloseIcon size={12} />
+        </button>
+      </div>
+    ))}
+    <button className={styles.addBtn} onClick={addSort}>+ Add sort</button>
+  </>);
+  const colsBody = (<>
+    {fields.filter((f) => f !== "$body").map((f) => (
+      <label key={f} className={styles.checkRow}>
+        <input type="checkbox" checked={visible.includes(f)}
+          onChange={() => toggleColumn(f)} />
+        {displayName(f)}
+      </label>
+    ))}
+  </>);
+  const groupBody = (<>
+    {isTable && (
+      <button className={`${styles.optionBtn} ${!s.group ? styles.optionOn : ""}`} onClick={() => setGroup(null)}>
+        None{!s.group ? " ✓" : ""}
+      </button>
+    )}
+    {allFields.map((f) => (
+      <button key={f}
+        className={`${styles.optionBtn} ${s.group === f ? styles.optionOn : ""}`}
+        onClick={() => setGroup(f)}>
+        {displayName(f)}{s.group === f ? " ✓" : ""}
+      </button>
+    ))}
+  </>);
+  const bucketBody = (<>
+    {["", "day", "week", "month", "quarter", "year"].map((b) => (
+      <button key={b}
+        className={`${styles.optionBtn} ${bucket === b ? styles.optionOn : ""}`}
+        onClick={() => setBucket(b)}>
+        {b || "value"}{bucket === b ? " ✓" : ""}
+      </button>
+    ))}
+  </>);
+  const optionsCount = s.sort.length + (s.group ? 1 : 0);
 
   return (
     <div className={styles.bar} ref={barRef} onScroll={fade.onScroll} style={isPhone ? fade.style : undefined}>
@@ -173,7 +234,39 @@ export function ViewToolbar({ spec, fields, visibleColumns, isBoard, isTable, on
         )}
       </div>
 
+      {isPhone && (
+        <div className={styles.control} ref={optionsPop.ref}>
+          <button
+            className={`${styles.chip} ${optionsCount ? styles.chipActive : ""}`}
+            aria-haspopup="dialog"
+            aria-expanded={optionsPop.open}
+            onClick={() => optionsPop.setOpen((o) => !o)}
+          >
+            <MoreIcon size={14} /> View options{optionsCount ? ` · ${optionsCount}` : ""}
+          </button>
+          {optionsPop.open && (
+            <div className={`${styles.popover} ${styles.sheet}`} role="dialog" aria-label="View options">
+              <div className={styles.sheetHeading}>Sort</div>
+              {sortBody}
+              {hasGroup && (<>
+                <div className={styles.sheetHeading}>Group</div>
+                {groupBody}
+              </>)}
+              {hasBucket && (<>
+                <div className={styles.sheetHeading}>Group dates by</div>
+                {bucketBody}
+              </>)}
+              {fields.length > 0 && (<>
+                <div className={styles.sheetHeading}>Properties</div>
+                {colsBody}
+              </>)}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Sort */}
+      {!isPhone && (
       <div className={styles.control} ref={sortPop.ref}>
         <button
           className={`${styles.chip} ${s.sort.length ? styles.chipActive : ""}`}
@@ -183,51 +276,28 @@ export function ViewToolbar({ spec, fields, visibleColumns, isBoard, isTable, on
         </button>
         {sortPop.open && (
           <div className={styles.popover}>
-            {s.sort.length === 0 && <div className={styles.empty}>No sorts yet.</div>}
-            {s.sort.map((so, i) => (
-              <div key={i} className={styles.clauseRow}>
-                <Dropdown
-                  value={so.field}
-                  options={allFields.map((fl) => ({ value: fl, label: displayName(fl) }))}
-                  onChange={(v) => setSort(i, { field: v })}
-                />
-                <button className={styles.dirToggle}
-                  onClick={() => setSort(i, { desc: !so.desc })}
-                  title={so.desc ? "Descending" : "Ascending"}>
-                  {so.desc ? "↓ Desc" : "↑ Asc"}
-                </button>
-                <button className={styles.rowDel} onClick={() => removeSort(i)} title="Remove">
-                  <CloseIcon size={12} />
-                </button>
-              </div>
-            ))}
-            <button className={styles.addBtn} onClick={addSort}>+ Add sort</button>
+            {sortBody}
           </div>
         )}
       </div>
+      )}
 
       {/* Columns */}
-      {fields.length > 0 && (
+      {!isPhone && fields.length > 0 && (
         <div className={styles.control} ref={colsPop.ref}>
           <button className={styles.chip} onClick={() => colsPop.setOpen((o) => !o)}>
             Properties
           </button>
           {colsPop.open && (
             <div className={styles.popover}>
-              {fields.filter((f) => f !== "$body").map((f) => (
-                <label key={f} className={styles.checkRow}>
-                  <input type="checkbox" checked={visible.includes(f)}
-                    onChange={() => toggleColumn(f)} />
-                  {displayName(f)}
-                </label>
-              ))}
+              {colsBody}
             </div>
           )}
         </div>
       )}
 
       {/* Group (board, table) */}
-      {(isBoard || isTable) && (
+      {!isPhone && hasGroup && (
         <div className={styles.control} ref={groupPop.ref}>
           <button className={`${styles.chip} ${s.group ? styles.chipActive : ""}`}
             onClick={() => groupPop.setOpen((o) => !o)}>
@@ -235,25 +305,14 @@ export function ViewToolbar({ spec, fields, visibleColumns, isBoard, isTable, on
           </button>
           {groupPop.open && (
             <div className={styles.popover}>
-              {isTable && (
-                <button className={`${styles.optionBtn} ${!s.group ? styles.optionOn : ""}`} onClick={() => setGroup(null)}>
-                  None{!s.group ? " ✓" : ""}
-                </button>
-              )}
-              {allFields.map((f) => (
-                <button key={f}
-                  className={`${styles.optionBtn} ${s.group === f ? styles.optionOn : ""}`}
-                  onClick={() => setGroup(f)}>
-                  {displayName(f)}{s.group === f ? " ✓" : ""}
-                </button>
-              ))}
+              {groupBody}
             </div>
           )}
         </div>
       )}
 
       {/* Bucket — how a date group folds into sections */}
-      {(isBoard || isTable) && s.group && (bucket || isDateType(props[s.group]?.type)) && (
+      {!isPhone && hasBucket && (
         <div className={styles.control} ref={bucketPop.ref}>
           <button className={`${styles.chip} ${bucket ? styles.chipActive : ""}`}
             title="How dates fold into groups"
@@ -262,13 +321,7 @@ export function ViewToolbar({ spec, fields, visibleColumns, isBoard, isTable, on
           </button>
           {bucketPop.open && (
             <div className={styles.popover}>
-              {["", "day", "week", "month", "quarter", "year"].map((b) => (
-                <button key={b}
-                  className={`${styles.optionBtn} ${bucket === b ? styles.optionOn : ""}`}
-                  onClick={() => setBucket(b)}>
-                  {b || "value"}{bucket === b ? " ✓" : ""}
-                </button>
-              ))}
+              {bucketBody}
             </div>
           )}
         </div>

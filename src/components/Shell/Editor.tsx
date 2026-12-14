@@ -8,7 +8,7 @@ import {
 } from "@blocknote/react";
 import { filterSuggestionItems, SideMenuExtension } from "@blocknote/core/extensions";
 import { BlockNoteView } from "@blocknote/mantine";
-import { useEffect, useRef, useCallback, useMemo, useState } from "react";
+import { useContext, useEffect, useRef, useCallback, useMemo, useState } from "react";
 import Picker from "@emoji-mart/react";
 import data from "@emoji-mart/data";
 import { Extension } from "@tiptap/core";
@@ -56,6 +56,7 @@ import { shortcutFor } from "../../lib/keymap";
 import { findInNoteExtension, setFindQuery, stepFind, clearFind, FindState } from "../../lib/findInNote";
 import { textStats, formatStats, outlineOf, blockOrder, activeHeading, OutlineEntry, TextStats } from "../../lib/textStats";
 import { OutlinePane } from "./OutlinePane";
+import { Keys } from "./Kbd";
 import { FindBar } from "./FindBar";
 import { CommentsPanel, CommentDraft } from "./CommentsPanel";
 import { commentAnchorExtension, anchorForSelection, locateAnchor, setCommentHighlight } from "../../lib/commentAnchors";
@@ -804,6 +805,7 @@ function NoteEditor({
   const [outline, setOutline] = useState<OutlineEntry[]>([]);
   const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null);
   const [stats, setStats] = useState<TextStats>({ words: 0, characters: 0, readingMinutes: 0 });
+  const [showsData, setShowsData] = useState(false);
   const outlineRef = useRef<OutlineEntry[]>([]);
   const orderRef = useRef<string[]>([]);
   const cursorBlockId = useCallback((): string | null => {
@@ -817,6 +819,7 @@ function NoteEditor({
     setActiveHeadingId(activeHeading(outlineRef.current, orderRef.current, cursorBlockId()));
     const doc = editor._tiptapEditor.state.doc;
     setStats(textStats(doc.textBetween(0, doc.content.size, "\n", " ")));
+    setShowsData(hasDataBlock(blocks));
     setDocTick((n) => n + 1);
     // The palette lists this note's buttons by label while it is open.
     setNoteButtons(noteRef.current.path, collectButtons(blocks));
@@ -838,7 +841,8 @@ function NoteEditor({
       const root = editor.domElement;
       if (!wrap || !root || !outlineRef.current.length) return;
       const line = wrap.getBoundingClientRect().top + 64;
-      let id = outlineRef.current[0].id;
+      // Above the first heading no section is current yet.
+      let id: string | null = null;
       for (const e of outlineRef.current) {
         const el = root.querySelector(`[data-id="${CSS.escape(e.id)}"]`);
         if (!el) continue;
@@ -1269,8 +1273,16 @@ function NoteEditor({
         />
       )}
 
-      {/* A quiet status line: how much is here, and how long it takes to read. */}
-      {!monk && <div className={styles.statusLine}><span className={styles.statusText}>{formatStats(stats)}</span></div>}
+      {/* A quiet status line: how much is here, and how long it takes to read.
+          Not on a page of data (a collection's page, a dashboard), where it
+          counted the prose round the views and "min read" meant nothing; the
+          line stays, empty, for its fade. */}
+      {!monk && (
+        <div className={styles.statusLine}>
+          {!collection && !showsData && <span className={styles.statusText}>{formatStats(stats)}</span>}
+        </div>
+      )}
+      {monk && <div className={`${styles.monkHint} kbd-hint`} aria-hidden><Keys combo={shortcutFor("monk-mode")} hint={false} /> leaves monk mode</div>}
      </div>
 
      {outlineOpen && !monk && (
@@ -1321,6 +1333,14 @@ function NoteEditor({
 }
 
 
+/** Blocks that show a collection's data rather than text. */
+const DATA_BLOCKS = new Set(["collectionViews", "cortexView"]);
+
+/** Does the page show data anywhere — at the top level, in a column, nested? */
+function hasDataBlock(blocks: { type: string; children?: unknown[] }[]): boolean {
+  return blocks.some((b) => DATA_BLOCKS.has(b.type) || hasDataBlock((b.children ?? []) as typeof blocks));
+}
+
 function pathToTitle(path: string): string {
   return path.split("/").pop()?.replace(/\.md$/, "").replace(/-/g, " ") ?? "Untitled";
 }
@@ -1345,12 +1365,23 @@ function overhangsColumn(root: Element | null | undefined, id: string): boolean 
 
 /** BlockNote's side menu, left out for a block that overhangs its gutter:
  *  there is no room left of it, and a handle drawn over its content hides
- *  what it is for. The block still moves by keyboard and by cut and paste. */
+ *  what it is for. The block still moves by keyboard and by cut and paste.
+ *  Nor is there one beside a collection page's own views: that block is the
+ *  page, and a `+ ⋮⋮` hanging off its tab row was noise on every database.
+ *  Keyed by block, so each block's handle fades in after a short pause
+ *  (Editor.module.css `.sideMenu`) rather than chasing the pointer down the
+ *  page. */
 function GutterSideMenu(props: SideMenuProps) {
   const editor = useBlockNoteEditor();
-  const id = useExtensionState(SideMenuExtension, { editor, selector: (s) => s?.block?.id });
-  if (id && overhangsColumn(editor.domElement, id)) return null;
-  return <SideMenu {...props} />;
+  const page = useContext(CollectionPageContext);
+  const block = useExtensionState(SideMenuExtension, { editor, selector: (s) => s?.block });
+  if (!block) return null;
+  if (page && block.type === "collectionViews") {
+    const own = String((block.props as { collection?: string }).collection ?? "").trim();
+    if (!own || own === page.collection) return null;
+  }
+  if (overhangsColumn(editor.domElement, block.id)) return null;
+  return <div key={block.id} className={styles.sideMenu}><SideMenu {...props} /></div>;
 }
 
 // ── "Convert selection to database" (formatting toolbar) ──────────────────────

@@ -176,7 +176,7 @@
 
 .button:disabled,
 .buttonSecondary:disabled {
-  opacity: 0.55;
+  opacity: var(--disabled-opacity);
   cursor: default;
 }
 
@@ -252,7 +252,7 @@
 }
 
 .recentItem:disabled {
-  opacity: 0.55;
+  opacity: var(--disabled-opacity);
   cursor: default;
 }
 

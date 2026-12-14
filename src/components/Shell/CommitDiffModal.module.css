@@ -180,4 +180,4 @@
 }
 .applyBtn { background: var(--git-agent); color: var(--text-inverse); }
 .discardBtn { background: var(--bg-active); color: var(--text-secondary); }
-.applyBtn:disabled, .discardBtn:disabled { opacity: 0.55; cursor: default; }
+.applyBtn:disabled, .discardBtn:disabled { opacity: var(--disabled-opacity); cursor: default; }

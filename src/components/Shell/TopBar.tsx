@@ -35,13 +35,16 @@ interface Props {
   unresolvedComments: number;
   hasNote: boolean;
   onToggleComments: () => void;
+  /** A page of the app (Settings, Templates) rather than a note is showing:
+   *  page-only actions (focus mode) have nothing to act on. */
+  appPage?: boolean;
 }
 
 export function TopBar({
   vaultName, breadcrumb, pageTitle, status, syncing, hasRemote, canBack, canForward, onBack, onForward,
   onSync, onOpenGraph, onOpenSwitcher, onToday, onQuickCapture,
   leftOpen, rightOpen, onToggleLeft, onToggleRight, onToggleMonk,
-  commentsOpen, unresolvedComments, hasNote, onToggleComments,
+  commentsOpen, unresolvedComments, hasNote, onToggleComments, appPage = false,
 }: Props) {
   const ahead = status?.ahead ?? 0;
   const behind = status?.behind ?? 0;
@@ -59,7 +62,8 @@ export function TopBar({
         <button className={`${styles.action} ${leftOpen ? styles.actionOn : ""}`} onClick={onToggleLeft} title={`Toggle sidebar (${shortcutFor("toggle-sidebar")})`}>
           <PanelLeftIcon size={15} />
         </button>
-        <button className={styles.action} onClick={onBack} disabled={!canBack} title={`Back (${shortcutFor("back")})`}>
+        {/* A phone has no room for a back button with nowhere to go. */}
+        <button className={`${styles.action} ${canBack ? "" : styles.phoneHidden}`} onClick={onBack} disabled={!canBack} title={`Back (${shortcutFor("back")})`}>
           <ChevronLeftIcon size={16} />
         </button>
         <button className={`${styles.action} ${styles.phoneHidden}`} onClick={onForward} disabled={!canForward} title={`Forward (${shortcutFor("forward")})`}>
@@ -116,9 +120,9 @@ export function TopBar({
             <TerminalIcon size={15} />
           </button>
         )}
-        <button className={`${styles.action} ${styles.phoneHidden}`} onClick={onToggleMonk} title={`Monk mode — just the page (${shortcutFor("monk-mode")})`}>
+        {!appPage && <button className={`${styles.action} ${styles.phoneHidden}`} onClick={onToggleMonk} title={`Monk mode — just the page (${shortcutFor("monk-mode")})`}>
           <MonkIcon size={15} />
-        </button>
+        </button>}
       </div>
     </header>
   );

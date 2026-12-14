@@ -145,15 +145,16 @@
 }
 .more:hover { color: var(--accent); background: var(--bg-hover); }
 
-/* The linking words: the top text tone over an accent underline. A filled
-   block behind them read as a stray selection. */
+/* The linking words wear the editor's link look (Editor.module.css
+   `.wiki-link`), not a third style of their own; a filled block behind them
+   read as a stray selection. */
 .context mark {
   background: none;
-  color: var(--text-primary);
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--accent) 60%, transparent);
-  text-decoration-thickness: 1.5px;
-  text-underline-offset: 0.2em;
+  color: var(--accent);
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, var(--accent) 38%, transparent);
+  text-underline-offset: 0.22em;
 }
 
 /* "2 not yet notes" beside the "Links to" count. */

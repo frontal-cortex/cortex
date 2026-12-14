@@ -1,7 +1,10 @@
 // Line, area and bar charts — one series or several — drawn at the width they
 // actually have, so text is never stretched. What a chart is for is reading
 // it, so it answers questions without making you estimate:
-//   - every bar carries its total on top;
+//   - every bar carries its total on top (and while every bar does, the y
+//     axis drops its numbers rather than say the same thing twice);
+//   - a few bars get a short plot near their axis, and a date-bucketed bar
+//     chart shows its empty weeks/months as empty slots, so time reads evenly;
 //   - pointing at a segment names it — the category, its amount, its share of
 //     the bar — and dims the rest; pointing at a line chart's column lists the
 //     values there;
@@ -11,7 +14,7 @@
 
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChartResult } from "../../lib/commands";
-import { allIntegers, compactNumber, fullNumber, niceTicks, orderSeries, sortXs, toggleSelection, xLabel } from "../../lib/chartMath";
+import { allIntegers, compactNumber, fillTimeGaps, fullNumber, niceTicks, orderSeries, plotLayout, sortXs, toggleSelection, xLabel } from "../../lib/chartMath";
 import { displayName } from "../../lib/displayName";
 import styles from "./XYChart.module.css";
 
@@ -26,8 +29,8 @@ export function seriesColor(i: number): string {
 
 const HEIGHT: Record<string, number> = { small: 160, medium: 260, large: 380 };
 
-/** The widest a bar (or a group of side-by-side bars) gets, in pixels. */
-const BAND_MAX = 48;
+/** Up to this many bars, each labelled with its total, the totals are the scale. */
+const LABELLED_MAX = 12;
 
 /** The element's width, following resizes (a dashboard column, a window). */
 function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
@@ -66,18 +69,31 @@ export function XYChart({ chart }: { chart: ChartResult }) {
   const isBar = chart.chartType === "bar";
   const isArea = chart.chartType === "area";
   const stacked = multi && chart.stack && (isBar || isArea);
-  const xs = useMemo(() => sortXs(all.flatMap((s) => s.points.map((p) => p.x))), [all]);
+  // Bars along time keep their empty buckets as empty slots; a line would
+  // read a missing week as a zero, so it joins the points it has.
+  const xs = useMemo(() => {
+    const sorted = sortXs(all.flatMap((s) => s.points.map((p) => p.x)));
+    return isBar ? fillTimeGaps(sorted) : sorted;
+  }, [all, isBar]);
   const byX = useMemo(() => new Map(all.map((s) => [s.name, new Map(s.points.map((p) => [p.x, p.y]))])), [all]);
   const val = (name: string, x: string) => byX.get(name)?.get(x) ?? 0;
   const base = (si: number, x: string) => (stacked ? shown.slice(0, si).reduce((t, s) => t + Math.max(0, val(s.name, x)), 0) : 0);
   const top = (si: number, x: string) => base(si, x) + val(shown[si].name, x);
   const columnTotal = (x: string) => shown.reduce((t, s) => t + val(s.name, x), 0);
 
+  const n = xs.length;
+  const perSlot = isBar && !stacked ? shown.length : 1;
   const H = HEIGHT[chart.height] ?? HEIGHT.medium;
-  const W = Math.max(240, width);
   const barTotals = isBar && (stacked || !multi);
-  const padL = 48, padR = 12, padT = barTotals ? 22 : 12, padB = 26;
-  const innerW = W - padL - padR, innerH = H - padT - padB;
+  const padR = 12, padT = barTotals ? 22 : 12, padB = 26;
+  const avail = Math.max(240, width) - padR;
+  // Every bar labelled (few enough, wide enough): no numbered axis beside them.
+  const labelled = barTotals && n <= LABELLED_MAX && plotLayout(avail, n, perSlot).slot >= 26;
+  const padL = labelled ? 2 : 48;
+  // Only bars get the short plot: a line is read by its shape, edge to edge.
+  const { plotW, slot, bw } = isBar ? plotLayout(avail - padL, n, perSlot) : { plotW: avail - padL, slot: (avail - padL) / Math.max(1, n), bw: 0 };
+  const innerW = plotW, innerH = H - padT - padB;
+  const W = padL + plotW + padR;
 
   const peaks = stacked ? xs.map(columnTotal) : shown.flatMap((s) => xs.map((x) => val(s.name, x)));
   // Bars and filled areas are read from zero; a line is read by its shape, and a
@@ -89,16 +105,9 @@ export function XYChart({ chart }: { chart: ChartResult }) {
   const ticks = niceTicks(Math.min(...span), Math.max(...span), 4, baseline, whole);
   const lo = ticks[0], hi = ticks[ticks.length - 1];
   const yAt = (v: number) => padT + innerH - ((v - lo) / (hi - lo || 1)) * innerH;
+  const allZero = peaks.every((v) => v === 0);
 
-  const n = xs.length;
-  const perSlot = isBar && !stacked ? shown.length : 1;
-  // Two bars do not stretch across a wide column: a band is at most
-  // BAND_MAX wide with a bar's gap either side, and the few there are sit
-  // together in the middle rather than at the far ends of the axis.
-  const slot = isBar ? Math.min(innerW / Math.max(1, n), BAND_MAX * 1.8) : innerW / Math.max(1, n);
-  const barsFrom = padL + (innerW - slot * n) / 2;
-  const xMid = (i: number) => (isBar ? barsFrom + slot * i + slot / 2 : padL + (n <= 1 ? innerW / 2 : (i / (n - 1)) * innerW));
-  const bw = Math.max(2, Math.min(BAND_MAX, slot * 0.62) / perSlot);
+  const xMid = (i: number) => (isBar ? padL + slot * i + slot / 2 : padL + (n <= 1 ? innerW / 2 : (i / (n - 1)) * innerW));
   const labelEvery = Math.max(1, Math.ceil(n / Math.max(1, Math.floor(innerW / 72))));
 
   const place = (e: React.MouseEvent) => {
@@ -128,7 +137,7 @@ export function XYChart({ chart }: { chart: ChartResult }) {
     return { ...place(e), title: xLabel(x), lines: multi ? lines : [], total: stacked || !multi ? columnTotal(x) : undefined };
   };
 
-  if (n === 0) return <div className={styles.empty}>No data points yet.</div>;
+  if (n === 0) return <div className={`${styles.empty} ${styles.emptyBox}`} style={{ height: H }}>Nothing to chart yet: no rows match.</div>;
 
   return (
     <div className={`${styles.wrap}`} ref={wrapRef} onMouseLeave={() => { setTip(null); setHoverSeries(null); }}>
@@ -137,7 +146,7 @@ export function XYChart({ chart }: { chart: ChartResult }) {
         {ticks.map((t) => (
           <g key={t}>
             <line x1={padL} x2={W - padR} y1={yAt(t)} y2={yAt(t)} className={t === 0 ? styles.zero : styles.grid} />
-            <text x={padL - 8} y={yAt(t) + 4} textAnchor="end" className={styles.axis}>{compactNumber(t)}</text>
+            {!labelled && <text x={padL - 8} y={yAt(t) + 4} textAnchor="end" className={styles.axis}>{compactNumber(t)}</text>}
           </g>
         ))}
 
@@ -183,10 +192,14 @@ export function XYChart({ chart }: { chart: ChartResult }) {
         {xs.map((x, i) => i % labelEvery === 0 && (
           <text key={`x${x}`} x={xMid(i)} y={H - 8} textAnchor="middle" className={styles.axis}>{xLabel(x)}</text>
         ))}
+
+        {allZero && (
+          <text x={padL + innerW / 2} y={padT + innerH / 2} textAnchor="middle" className={styles.axis}>Every value is 0 so far</text>
+        )}
       </svg>
 
       {tip && (
-        <div className={styles.tip} style={{ left: Math.min(tip.x + 14, W - 220), top: Math.max(0, tip.y - 12) }}>
+        <div className={styles.tip} style={{ left: Math.max(0, Math.min(tip.x + 14, Math.max(240, width) - 220)), top: Math.max(0, tip.y - 12) }}>
           <div className={styles.tipTitle}>
             <span>{tip.title}</span>
             {tip.total !== undefined && <span className={styles.tipTotal}>{fullNumber(tip.total)}</span>}

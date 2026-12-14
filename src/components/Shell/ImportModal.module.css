@@ -30,7 +30,8 @@
   cursor: pointer;
 }
 .kind:hover { background: var(--bg-hover); color: var(--text-primary); }
-.kindOn, .kindOn:hover { background: var(--bg-active); color: var(--text-primary); font-weight: 500; box-shadow: var(--shadow-sm); }
+/* Selected: the accent tint every segmented control in the app uses. */
+.kindOn, .kindOn:hover { background: var(--accent-light); color: var(--accent); font-weight: 500; }
 
 .lead, .hint {
   margin: 0;
@@ -89,8 +90,18 @@
   min-width: 0;
 }
 .input { flex: 1; }
+.combo { position: relative; flex: 1; display: flex; min-width: 0; }
+.combo .input { padding-right: 28px; }
+.comboChevron {
+  position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+  display: inline-flex; color: var(--text-tertiary); pointer-events: none;
+}
+/* Hide the engine's own datalist arrow: the chevron above is the one cue. */
+.combo .input::-webkit-calendar-picker-indicator { opacity: 0; }
+.fieldHint { margin-left: calc(96px + var(--space-3)); }
+.input::placeholder { color: var(--text-tertiary); }
 .input:focus, .select:focus { border-color: var(--border-focus); outline: none; }
-.input:disabled, .select:disabled { opacity: 0.6; }
+.input:disabled, .select:disabled { opacity: var(--disabled-opacity); }
 .inputCell { width: 100%; padding: 3px 6px; }
 
 .section { display: flex; flex-direction: column; gap: var(--space-2); }
