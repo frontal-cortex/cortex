@@ -1,6 +1,12 @@
-/* The columnList and column blocks themselves are thin bars that show only on
-   hover; their children carry the content. The side-by-side layout lives in
-   index.css on BlockNote's block group. */
+/* The columnList and column blocks themselves are thin bars; their children
+   carry the content. The side-by-side layout lives in index.css on
+   BlockNote's block group.
+
+   The bars' pills ("3 columns", "+ column", "2×") sit in the gap above the
+   columns and show only while the pointer is on them (or a pill has focus) —
+   not whenever it is anywhere inside the layout, which on a dashboard page
+   is everywhere, so they floated over every reading of it. Invisible, they
+   still take the pointer, which is how they are found. */
 
 .listBar, .colBar {
   display: flex;
@@ -14,10 +20,10 @@
 }
 .listBar { justify-content: flex-end; }
 
-:global(.bn-block-outer:hover) > :global(.bn-block) > :global(.bn-react-node-view-renderer) > :global(.bn-block-content) > .listBar,
-:global(.bn-block-outer:hover) > :global(.bn-block) > :global(.bn-react-node-view-renderer) > :global(.bn-block-content) > .colBar,
-:global(.bn-block-outer:focus-within) > :global(.bn-block) > :global(.bn-react-node-view-renderer) > :global(.bn-block-content) > .listBar,
-:global(.bn-block-outer:focus-within) > :global(.bn-block) > :global(.bn-react-node-view-renderer) > :global(.bn-block-content) > .colBar {
+.listBar:hover,
+.colBar:hover,
+.listBar:focus-within,
+.colBar:focus-within {
   opacity: 1;
 }
 
@@ -36,9 +42,13 @@
 }
 .small:hover { color: var(--text-primary); border-color: var(--accent); }
 
-/* ── Phone ──────────────────────────────────────────────────────────────────
+/* ── Phone and touch ────────────────────────────────────────────────────────
    These bars are hover chrome with no height of their own: on a phone, where
    a tap counts as focus and the columns are stacked anyway, they appear over
-   whatever is under them and control a layout that is not in use. */
+   whatever is under them and control a layout that is not in use. Touch
+   anywhere else has no hover to find them with either. */
 :root[data-viewport="phone"] .listBar,
 :root[data-viewport="phone"] .colBar { display: none; }
+@media (pointer: coarse) {
+  .listBar, .colBar { display: none; }
+}

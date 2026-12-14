@@ -13,7 +13,7 @@
 import { useEffect, useRef, useState } from "react";
 import { SelectOption } from "../../lib/commands";
 import { tagStyle, swatchStyle, autoColor, TAG_COLORS } from "../../lib/colors";
-import { CloseIcon } from "./icons";
+import { CloseIcon, LinkIcon } from "./icons";
 import styles from "./SelectCell.module.css";
 
 interface Props {
@@ -32,6 +32,9 @@ interface Props {
   forceOpen?: boolean;
   /** The popover closed — the host may take focus back. */
   onClose?: () => void;
+  /** The values are links to other rows (a relation), not options: neutral
+   *  chips with a link mark, so colour keeps meaning "which option". */
+  link?: boolean;
 }
 
 function asArray(value: Props["value"]): string[] {
@@ -51,6 +54,7 @@ export function SelectCell({
   onOptionsChange,
   forceOpen,
   onClose,
+  link = false,
 }: Props) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
@@ -66,6 +70,14 @@ export function SelectCell({
   const selected = asArray(value);
   const colorFor = (name: string) =>
     options.find((o) => o.name === name)?.color ?? autoColor(name);
+  /** A value as a chip: an option in its colour, a link as a neutral chip. */
+  const chip = (name: string, color: string, extra?: React.ReactNode) => (
+    <span key={name} title={name} className={`${styles.pill} ${link ? styles.linkPill : ""}`} style={link ? undefined : tagStyle(color)}>
+      {link && <span className={styles.linkMark} aria-hidden><LinkIcon size={10} /></span>}
+      <span className={styles.pillText}>{name}</span>
+      {extra}
+    </span>
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -124,11 +136,7 @@ export function SelectCell({
     return (
       <span className={styles.pills}>
         {selected.length === 0 && <span className={styles.empty}>—</span>}
-        {selected.map((name) => (
-          <span key={name} className={styles.pill} style={tagStyle(colorFor(name))}>
-            {name}
-          </span>
-        ))}
+        {selected.map((name) => chip(name, colorFor(name)))}
       </span>
     );
   }
@@ -136,26 +144,22 @@ export function SelectCell({
   return (
     <div className={styles.wrap} ref={wrapRef}>
       <div className={styles.trigger} onClick={() => setOpen((o) => !o)} title="Edit">
+        {selected.length === 0 && quietPlaceholder && <span className={`${styles.empty} ${styles.restDash}`} aria-hidden>—</span>}
         {selected.length === 0 && (
           <span className={`${styles.placeholder} ${quietPlaceholder ? styles.placeholderQuiet : ""}`}>{placeholder}</span>
         )}
-        {selected.map((name) => (
-          <span key={name} className={styles.pill} style={tagStyle(colorFor(name))}>
-            {name}
-            {multi && (
-              <button
-                className={styles.pillX}
-                title="Remove"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  commit(selected.filter((s) => s !== name));
-                }}
-              >
-                <CloseIcon size={10} />
-              </button>
-            )}
-          </span>
-        ))}
+        {selected.map((name) => chip(name, colorFor(name), multi && (
+          <button
+            className={styles.pillX}
+            title="Remove"
+            onClick={(e) => {
+              e.stopPropagation();
+              commit(selected.filter((s) => s !== name));
+            }}
+          >
+            <CloseIcon size={10} />
+          </button>
+        )))}
       </div>
 
       {open && (
@@ -182,7 +186,7 @@ export function SelectCell({
             {matches.map((o) => (
               <div key={o.name} className={styles.optionRow}>
                 <button className={styles.optionMain} onClick={() => toggle(o.name)}>
-                  <span className={styles.pill} style={tagStyle(o.color)}>{o.name}</span>
+                  {chip(o.name, o.color)}
                   {selected.includes(o.name) && <span className={styles.check}>✓</span>}
                 </button>
                 {onOptionsChange && (
@@ -202,7 +206,7 @@ export function SelectCell({
             ))}
             {query && !exact && (
               <button className={styles.createRow} onClick={addFromDraft}>
-                Create <span className={styles.pill} style={tagStyle(autoColor(draft.trim()))}>{draft.trim()}</span>
+                Create {chip(draft.trim(), autoColor(draft.trim()))}
               </button>
             )}
             {matches.length === 0 && !query && (

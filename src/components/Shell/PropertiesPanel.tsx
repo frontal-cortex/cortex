@@ -2,22 +2,28 @@
 // created date, who last edited, and the properties that have values as
 // chips. Expanded (click the line, or Ctrl+Shift+I), it is the Notion-style
 // panel — one row per property: [type icon] [name] [value], coloured chips
-// for select/status/person/relation, and an "Add a property" footer.
-// Schema-defined properties show in order (even when empty); any other
-// frontmatter keys appear as inferred-type rows.
+// for select/status/person/relation, and an "Add a property" footer — and the
+// chips go, since the panel right under them says the same thing.
+// Schema-defined properties show in order; any other frontmatter keys appear
+// as inferred-type rows. Two or more empty ones fold behind an "N empty"
+// line, so a row's filled fields come first and its body is not pushed below
+// the fold by a column of blanks.
 
 import { useState, useEffect, useRef, ReactNode } from "react";
 import { commands, Authorship, CommitEntry, PropertyDef, PropType, SelectOption, TypeSchema } from "../../lib/commands";
 import { tagStyle, autoColor } from "../../lib/colors";
 import { relativeTime } from "../../lib/fileTree";
 import { shortcutFor } from "../../lib/keymap";
+import { friendlyDate } from "../../lib/displayDate";
+import { displayName, inlineName } from "../../lib/displayName";
+import { percentNumber, plainNumber } from "../../lib/numberFormat";
 import { SelectCell } from "./SelectCell";
 import { Dropdown } from "./Dropdown";
 import { DatePicker } from "./DatePicker";
 import { DateRangeInput, FilesInput, Ring, filesOf, formatRange, rangeOf } from "./PropertyInputs";
 import {
   CalendarIcon, CheckSquareIcon, SelectDotIcon, TagsListIcon, PersonIcon,
-  LinkIcon, RelationIcon, TextLinesIcon, PlusIcon, ChevronRightIcon, GlobeIcon, MoreIcon,
+  LinkIcon, RelationIcon, TextLinesIcon, PlusIcon, ChevronRightIcon, GlobeIcon, MoreIcon, ClockIcon, FileIcon,
 } from "./icons";
 import styles from "./PropertiesPanel.module.css";
 
@@ -38,13 +44,12 @@ const HIDDEN = new Set(["title", "type", "icon", "cover", "views", "parent", "wi
 // Shown in the quiet line as prose ("Created 7 Sep 2026"), not as a chip.
 const CREATED = "created";
 
-/** "7 Sep 2026" from a YYYY-MM-DD (or fuller ISO) string; the raw text if not a date. */
+/** "7 Sep" (with the year when it is another one) from a YYYY-MM-DD string —
+ *  the way a date reads in a view and in the date fields below; the raw text
+ *  if not a date. */
 function formatDate(v: unknown): string | null {
   if (typeof v !== "string") return null;
-  const m = v.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (!m) return v || null;
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  return v ? friendlyDate(v.slice(0, 10)) : null;
 }
 
 function hasValue(v: unknown): boolean {
@@ -52,6 +57,25 @@ function hasValue(v: unknown): boolean {
   if (Array.isArray(v)) return v.length > 0;
   return true;
 }
+
+/** What an empty value invites you to do, in its own type's words: an empty
+ *  field reads as a prompt, never as the word "Empty" posing as a value. */
+function emptyPrompt(name: string, type: PropType): string {
+  switch (type) {
+    case "date": return "Pick a date";
+    case "multi_select": return name.toLowerCase() === "tags" ? "Add tags" : "Pick options";
+    case "select":
+    case "status": return "Pick an option";
+    case "person": return "Assign someone";
+    case "relation": return "Link a row";
+    case "number": return "Add a number";
+    case "url": return "Add a link";
+    default: return "Add a value";
+  }
+}
+
+/** Fewer empty rows than this stay in place: a fold that hides one row saves nothing. */
+const FOLD_EMPTY_MIN = 2;
 
 // Types a new note property can be (relation/rollup are configured in a table).
 const ADD_TYPES: { value: PropType; label: string }[] = [
@@ -116,18 +140,29 @@ function inferType(v: unknown): PropType {
   return "text";
 }
 
+/** A status: a ring half filled, a select's dot moving along — so a row's
+ *  Status does not wear the same icon as its Priority and Area. */
+function StatusIcon({ size = 15 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 6.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
 function PropIcon({ type }: { type: PropType }) {
   switch (type) {
     case "date":
     case "date_range": return <CalendarIcon size={15} />;
     case "created_time":
-    case "edited_time": return <span className={styles.glyph}>⏱</span>;
+    case "edited_time": return <ClockIcon size={15} />;
     case "created_by":
     case "edited_by": return <PersonIcon size={15} />;
-    case "files": return <span className={styles.glyph}>📎</span>;
+    case "files": return <FileIcon size={15} />;
     case "checkbox": return <CheckSquareIcon size={15} />;
-    case "select":
-    case "status": return <SelectDotIcon size={15} />;
+    case "status": return <StatusIcon />;
+    case "select": return <SelectDotIcon size={15} />;
     case "multi_select": return <TagsListIcon size={15} />;
     case "person": return <PersonIcon size={15} />;
     case "url": return <LinkIcon size={15} />;
@@ -150,6 +185,13 @@ export function PropertiesPanel({ frontmatter, notePath, lastEdit, expanded, onT
   const [schema, setSchema] = useState<TypeSchema | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [authorship, setAuthorship] = useState<Authorship | null>(null);
+  // The empty rows are unfolded for one note at a time.
+  const [unfoldedFor, setUnfoldedFor] = useState<string | null>(null);
+  const showEmpty = unfoldedFor === notePath;
+  // Rows that have had a value (or were just added) while this note is open
+  // stay where they are when emptied: a field does not vanish as it is cleared.
+  const keep = useRef({ path: notePath, names: new Set<string>() });
+  if (keep.current.path !== notePath) keep.current = { path: notePath, names: new Set() };
 
   const noteType = typeof frontmatter["type"] === "string" ? (frontmatter["type"] as string) : null;
   const schemaKey = schemaKeyFor(notePath, noteType);
@@ -180,6 +222,7 @@ export function PropertiesPanel({ frontmatter, notePath, lastEdit, expanded, onT
   };
 
   const addProperty = (name: string, type: PropType) => {
+    keep.current.names.add(name);
     if (schemaKey) {
       commands.upsertProperty(schemaKey, { name, type, options: [] }).then(loadSchema).catch(() => {});
     } else {
@@ -238,6 +281,11 @@ export function PropertiesPanel({ frontmatter, notePath, lastEdit, expanded, onT
       .filter((k) => !HIDDEN.has(k) && !schemaNames.has(k))
       .map((k) => ({ name: k, type: inferType(frontmatter[k]), options: [] as SelectOption[] })),
   ];
+  for (const item of items) if (hasValue(frontmatter[item.name])) keep.current.names.add(item.name);
+  // Computed and checkbox rows always show: they are never "missing" a value.
+  const foldable = items.filter((i) => !keep.current.names.has(i.name) && !isAuthorshipType(i.type) && i.type !== "checkbox");
+  const folded = !showEmpty && foldable.length >= FOLD_EMPTY_MIN ? new Set(foldable.map((i) => i.name)) : null;
+  const listed = folded ? items.filter((i) => !folded.has(i.name)) : items;
 
   // The quiet line: what a reader wants to know about the note at a glance.
   const chips: ReactNode[] = [];
@@ -252,7 +300,9 @@ export function PropertiesPanel({ frontmatter, notePath, lastEdit, expanded, onT
     if (item.name === CREATED || item.name === "publish") continue;
     const v = frontmatter[item.name];
     if (!hasValue(v)) continue;
-    const colorFor = (name: string) => item.options.find((o) => o.name === name)?.color ?? autoColor(name);
+    // Nested tags (`tour/linking`) take their root's hue, so a family reads as one.
+    const colorFor = (name: string) => item.options.find((o) => o.name === name)?.color
+      ?? autoColor(item.name === "tags" ? name.split("/")[0] : name);
     if (Array.isArray(v)) {
       for (const entry of v) {
         const name = String(entry);
@@ -260,13 +310,13 @@ export function PropertiesPanel({ frontmatter, notePath, lastEdit, expanded, onT
         chips.push(item.name === "tags" && onOpenTag
           ? <button key={`${item.name}:${name}`} className={`${styles.chip} ${styles.chipLink}`} style={tagStyle(colorFor(name))}
               title={`Everything tagged #${name}`} onClick={() => onOpenTag(name)}>{name}</button>
-          : <span key={`${item.name}:${name}`} className={styles.chip} style={tagStyle(colorFor(name))} title={item.name}>{name}</span>);
+          : <span key={`${item.name}:${name}`} className={styles.chip} style={tagStyle(colorFor(name))} title={displayName(item.name)}>{name}</span>);
       }
     } else if (isSelectType(item.type)) {
       const name = String(v);
-      chips.push(<span key={item.name} className={styles.chip} style={tagStyle(colorFor(name))} title={item.name}>{name}</span>);
+      chips.push(<span key={item.name} className={styles.chip} style={tagStyle(colorFor(name))} title={displayName(item.name)}>{name}</span>);
     } else if (item.type === "checkbox") {
-      chips.push(<span key={item.name} className={`${styles.chip} ${styles.chipKV}`}>✓ {item.name}</span>);
+      chips.push(<span key={item.name} className={`${styles.chip} ${styles.chipKV}`}>✓ {inlineName(item.name)}</span>);
     } else if (isAuthorshipType(item.type)) {
       continue; // computed: the quiet line already says who edited and when
     } else {
@@ -275,13 +325,14 @@ export function PropertiesPanel({ frontmatter, notePath, lastEdit, expanded, onT
         : item.type === "files" ? `${filesOf(v).length} file${filesOf(v).length === 1 ? "" : "s"}`
         : String(v);
       chips.push(
-        <span key={item.name} className={`${styles.chip} ${styles.chipKV}`} title={`${item.name}: ${text}`}>
-          <span className={styles.chipName}>{item.name}</span>{text}
+        <span key={item.name} className={`${styles.chip} ${styles.chipKV}`} title={`${displayName(item.name)}: ${text}`}>
+          <span className={styles.chipName}>{inlineName(item.name)}</span>{text}
         </span>,
       );
     }
   }
-  const created = formatDate(frontmatter[CREATED]);
+  // Open, the panel has its own Created row: the line does not say it twice.
+  const created = expanded && listed.some((i) => i.name === CREATED) ? null : formatDate(frontmatter[CREATED]);
   const edited = lastEdit?.author ? `Edited by ${lastEdit.author} · ${relativeTime(lastEdit.timestamp)}` : null;
   const emptyLine = !created && !edited && chips.length === 0;
   const hint = expanded ? "Hide properties" : emptyLine ? "Add a property" : "Properties";
@@ -297,31 +348,35 @@ export function PropertiesPanel({ frontmatter, notePath, lastEdit, expanded, onT
       >
         {created && <span className={styles.metaText}>Created {created}</span>}
         {edited && <span className={styles.metaText}>{edited}</span>}
-        {chips}
+        {!expanded && chips}
         <span className={styles.metaHint}>
           {emptyLine && !expanded
             ? <PlusIcon size={11} />
             : <span className={`${styles.chevron} ${expanded ? styles.chevronOpen : ""}`}><ChevronRightIcon size={11} /></span>}
-          {hint}
+          <span className={styles.metaHintText}>{hint}</span>
         </span>
       </button>
 
       {expanded && <div className={styles.panel}>
       <div className={styles.list}>
-        {items.map((item) => (
-          <div className={styles.propRow} key={item.name}>
+        {listed.map((item) => {
+          const prompt = emptyPrompt(item.name, item.type);
+          const fixed = isAuthorshipType(item.type) || item.type === "checkbox";
+          return (
+          <div className={`${styles.propRow} ${isAuthorshipType(item.type) ? styles.propRowComputed : ""}`} key={item.name}>
             <div className={styles.propLabel}>
               <span className={styles.propIcon}><PropIcon type={item.type} /></span>
-              <span className={styles.propName} title={item.name}>{item.name}</span>
+              <span className={styles.propName} title={item.name}>{displayName(item.name)}</span>
               <PropMenu name={item.name} onRename={(n) => renameProperty(item, n)} onDelete={() => deleteProperty(item)} />
             </div>
-            <div className={styles.propValue}>
+            <div className={`${styles.propValue} ${fixed ? styles.propValueFixed : ""}`}>
               {isSelectType(item.type) ? (
                 <SelectCell
                   value={frontmatter[item.name] as string | string[] | null | undefined}
                   options={item.options}
                   multi={item.type === "multi_select" || item.type === "relation"}
-                  placeholder={item.type === "person" ? "Unassigned" : item.type === "relation" ? "Link…" : "Empty"}
+                  link={item.type === "relation"}
+                  placeholder={prompt}
                   onChange={(next) => set(item.name, next)}
                   onOptionsChange={
                     item.def && schemaKey && item.type !== "person" && item.type !== "relation"
@@ -339,7 +394,7 @@ export function PropertiesPanel({ frontmatter, notePath, lastEdit, expanded, onT
               ) : item.type === "date" ? (
                 <DatePicker
                   value={frontmatter[item.name] == null ? "" : String(frontmatter[item.name])}
-                  placeholder="Empty"
+                  placeholder={prompt}
                   inputClassName={styles.valueInput}
                   onChange={(v) => set(item.name, v || undefined)}
                 />
@@ -367,17 +422,27 @@ export function PropertiesPanel({ frontmatter, notePath, lastEdit, expanded, onT
                   <ValueInput
                     value={frontmatter[item.name]}
                     type={item.type}
+                    placeholder={prompt}
                     onCommit={(v) => set(item.name, v)}
                   />
                 </span>
               )}
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
-
+      <div className={styles.actions}>
+        {folded && (
+          <button type="button" className={styles.foldBtn} onClick={() => setUnfoldedFor(notePath)}
+            title={[...folded].map((n) => displayName(n)).join(", ")}>
+            <span className={styles.propIcon}><ChevronRightIcon size={13} /></span>
+            {folded.size} empty {folded.size === 1 ? "property" : "properties"}
+          </button>
+        )}
+        <AddProperty onAdd={addProperty} />
+      </div>
       {error && <div className={styles.error}>{error}</div>}
-      <AddProperty onAdd={addProperty} />
       </div>}
     </div>
   );
@@ -392,13 +457,13 @@ function ringPct(n: number, def: PropertyDef): number {
 /** The text inside a ring: the bare share, or the value with its unit. */
 function ringText(n: number, def: PropertyDef): string {
   const bare = def.min === undefined && def.max === undefined && !def.unit;
-  const s = Number.isInteger(n) ? String(n) : n.toFixed(1);
-  return bare ? `${s}%` : `${s}${def.unit ?? ""}`;
+  return bare ? percentNumber(n) : `${plainNumber(n)}${def.unit ?? ""}`;
 }
 
-function ValueInput({ value, type, onCommit }: {
+function ValueInput({ value, type, placeholder, onCommit }: {
   value: unknown;
   type: PropType;
+  placeholder: string;
   onCommit: (v: unknown) => void;
 }) {
   const [draft, setDraft] = useState(value == null ? "" : String(value));
@@ -419,7 +484,7 @@ function ValueInput({ value, type, onCommit }: {
     <input
       className={styles.valueInput}
       value={draft}
-      placeholder="Empty"
+      placeholder={placeholder}
       inputMode={type === "number" ? "decimal" : undefined}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={commit}
@@ -500,7 +565,8 @@ function AddProperty({ onAdd }: { onAdd: (name: string, type: PropType) => void 
   return (
     <div className={styles.addProp} ref={ref}>
       <button className={styles.addPropBtn} onClick={() => setOpen((o) => !o)}>
-        <PlusIcon size={13} /> Add a property
+        <span className={styles.propIcon}><PlusIcon size={14} /></span>
+        Add a property
       </button>
       {open && (
         <div className={styles.addPropMenu}>
@@ -518,7 +584,7 @@ function AddProperty({ onAdd }: { onAdd: (name: string, type: PropType) => void 
             options={ADD_TYPES.map((t) => ({ value: t.value, label: t.label }))}
             onChange={(v) => setType(v as PropType)}
           />
-          <button className={styles.addPropConfirm} onClick={submit}>Add</button>
+          <button className="btn btn-primary" onClick={submit} disabled={!name.trim()}>Add</button>
         </div>
       )}
     </div>

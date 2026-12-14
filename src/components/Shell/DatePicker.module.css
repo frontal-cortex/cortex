@@ -29,7 +29,7 @@
 
 .fieldInvalid .input {
   border-color: var(--danger);
-  color: var(--danger);
+  color: var(--danger-text, var(--danger));
 }
 
 .toggle {
@@ -51,6 +51,14 @@
   background: var(--bg-active);
 }
 
+/* The calendar button is there when the field is in use, not as a column of
+   icons at the far end of every date row. Touch has no hover: it stays. */
+.toggle { opacity: 0; transition: opacity var(--motion-fast) ease; }
+.wrap:hover .toggle,
+.wrap:focus-within .toggle,
+.fieldInvalid .toggle { opacity: 1; }
+@media (pointer: coarse) { .toggle { opacity: 1; } }
+
 .popover {
   position: absolute;
   top: calc(100% + 4px);
@@ -62,7 +70,9 @@
   border-radius: var(--radius-md);
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.16);
   padding: 6px;
+  font-family: var(--font-sans);
   font-size: var(--text-sm);
+  font-variant-numeric: lining-nums tabular-nums;
   white-space: normal;
 }
 

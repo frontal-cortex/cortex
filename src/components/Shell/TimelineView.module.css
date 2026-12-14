@@ -1,18 +1,29 @@
 /* Timeline view — rows of bars on a week axis. A bar takes --bar-bg / --bar-fg
    from the row's select colour (tag palette tokens) and otherwise falls back to
-   the accent wash with an accent border. */
+   an accent wash with primary text. */
 
 .root {
-  --label-w: 180px;
-  --row-h: 30px;
+  --row-h: 34px;
+  --header-h: 48px;
+  /* The label column: what the titles need (--label-fit, set from them), no
+     more than the room allows (--label-cap, narrowed in a small column). */
+  --label-cap: 200px;
+  /* Week rules strong enough to read in a dark theme; weekend bands a step
+     under them, so the bars lead and the grid stays behind. */
+  --grid-line: var(--border);
+  --weekend: color-mix(in srgb, var(--text-primary) 2%, transparent);
   outline: none;
   border-radius: var(--radius-md);
+  container-type: inline-size;
+  font-family: var(--font-sans);
   font-size: var(--text-sm);
   color: var(--text-primary);
+  font-variant-numeric: lining-nums tabular-nums;
 }
-.root:focus-visible { box-shadow: 0 0 0 2px var(--accent-light); }
+.root:focus-visible { box-shadow: 0 0 0 2px var(--focus-ring-color); }
 
 .scroll {
+  --label-w: min(var(--label-fit, 160px), var(--label-cap));
   overflow-x: auto;
   overflow-y: hidden;
   /* A finger scrolls the page up and down; sideways drags and pinches reach
@@ -21,35 +32,90 @@
   cursor: grab;
   user-select: none;
   -webkit-user-select: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--bg-active) transparent;
 }
 .scroll:active { cursor: grabbing; }
 .body { position: relative; min-width: 100%; }
 
-/* ── Header: one label per Monday ─────────────────────────────────────────── */
+@container (max-width: 560px) {
+  .scroll { --label-cap: 132px; }
+}
+
+/* ── Header: months over weeks ────────────────────────────────────────────── */
 
 .header {
   display: flex;
-  height: 26px;
+  height: var(--header-h);
   border-bottom: 1px solid var(--border);
 }
-.headerLabel {
+/* What the bars run between, in quiet ink on the weeks' baseline. */
+.header .headerLabel {
+  align-items: flex-end;
+  padding-bottom: 7px;
   font-size: var(--text-xs);
+  font-weight: 400;
   color: var(--text-tertiary);
-  font-weight: 500;
 }
+.axis { position: relative; flex: 0 0 auto; height: 100%; }
+.months, .weeks { position: relative; }
+.months { height: 22px; }
+.weeks { height: calc(var(--header-h) - 22px); }
+
+.month {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  box-sizing: border-box;
+  border-left: 1px solid var(--border);
+}
+.month:first-child { border-left: none; }
+/* The month's name follows the scroll until its month runs out, so the
+   months that are partly scrolled away still say which they are. */
+.monthText {
+  position: sticky;
+  left: var(--label-w);
+  display: inline-block;
+  padding: 4px 8px 0;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
 .week {
   position: absolute;
   top: 0;
   bottom: 0;
   display: flex;
   align-items: center;
-  padding-left: 6px;
+  padding-left: 5px;
   box-sizing: border-box;
-  border-left: 1px solid var(--border);
+  border-left: 1px solid var(--grid-line);
   font-size: var(--text-xs);
   color: var(--text-tertiary);
   white-space: nowrap;
-  font-variant-numeric: tabular-nums;
+}
+
+/* Today on the axis: its number on an accent disc in the weeks' row (the
+   calendar's and the trackers' mark), over the line through the rows. */
+.todayBadge {
+  position: absolute;
+  top: calc(22px + (var(--header-h) - 22px - 20px) / 2);
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--text-inverse);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  z-index: 3;
 }
 
 /* ── Rows ─────────────────────────────────────────────────────────────────── */
@@ -57,28 +123,26 @@
 .row {
   display: flex;
   height: var(--row-h);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--grid-line);
 }
-.row:last-child { border-bottom: none; }
 .rowFocus { background: var(--bg-hover); }
 
 .label {
   position: sticky;
   left: 0;
-  z-index: 2;
+  z-index: 4;
   flex: 0 0 var(--label-w);
   width: var(--label-w);
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  padding: 0 var(--space-2);
+  min-width: 0;
+  padding: 0 var(--space-3) 0 var(--space-1);
   background: var(--bg-panel);
-  border-right: 1px solid var(--border);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  box-shadow: 1px 0 0 var(--border);
   font-weight: 500;
 }
+.labelText { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .rowFocus .label { background: var(--bg-hover); }
 .labelOpen { cursor: pointer; }
 .labelOpen:hover { color: var(--accent); }
@@ -87,38 +151,138 @@
   position: relative;
   flex: 0 0 auto;
   height: 100%;
-  /* Faint week grid behind the bars: one line per week (--week-px follows the zoom). */
-  background-image: linear-gradient(to right, var(--border) 1px, transparent 1px);
+  /* Flex only for the edge hints, which stick to the visible edges; the
+     bars are placed absolutely along the axis. */
+  display: flex;
+  align-items: center;
+  /* One line per week, behind the bars (--week-px follows the zoom). */
+  background-image: linear-gradient(to right, var(--grid-line) 1px, transparent 1px);
   background-size: var(--week-px, 126px) 100%;
+}
+/* Saturday and Sunday as a faint band, when a day is wide enough to show it.
+   The axis starts on a Monday, so the band repeats with the week. */
+[data-weekends] .lane {
+  background-image:
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to right, transparent calc(var(--day-px) * 5), var(--weekend) calc(var(--day-px) * 5));
+  background-size: var(--week-px, 126px) 100%, var(--week-px, 126px) 100%;
 }
 
 .bar {
+  --bar-fill: var(--bar-bg, color-mix(in srgb, var(--accent) 24%, var(--bg-panel)));
   position: absolute;
-  top: 5px;
-  height: calc(var(--row-h) - 10px);
+  top: 6px;
+  height: calc(var(--row-h) - 12px);
   box-sizing: border-box;
-  border: 1px solid var(--bar-fg, var(--accent));
-  border-radius: var(--radius-sm);
-  background: var(--bar-bg, var(--accent-light));
-  color: var(--bar-fg, var(--accent));
+  display: flex;
+  align-items: center;
+  border: none;
+  border-radius: var(--radius-md);
+  background: var(--bar-fill);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bar-fg, var(--accent)) 35%, transparent);
+  color: var(--bar-fg, var(--text-primary));
   font: inherit;
   font-size: var(--text-xs);
-  padding: 0 6px;
+  font-weight: 500;
+  padding: 0 8px;
   cursor: pointer;
-  overflow: hidden;
+  /* Clipped, not a scroll container, so the title inside can stick. */
+  overflow: clip;
   text-align: left;
+  z-index: 2;
 }
-.bar:hover { filter: brightness(0.96); }
-.bar:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.barDay { border-radius: 10px; padding: 0; }
-.barDay .barText { display: none; }
-.barText { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar:hover { box-shadow: inset 0 0 0 1.5px var(--bar-fg, var(--accent)); }
+.bar:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
+/* A long bar that starts off to the left keeps its dates in view, after a
+   chevron saying it began further back. */
+.barText {
+  position: sticky;
+  left: calc(var(--label-w) + 8px);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.barBefore { display: inline-flex; flex: none; margin-left: -5px; }
+/* A bar running on past the right edge: a chevron cap pinned to that edge,
+   faded in from the bar, so the bar does not seem to end at the frame. */
+.barMore {
+  position: sticky;
+  right: 0;
+  flex: none;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  margin: 0 -8px 0 auto;
+  padding: 0 4px 0 14px;
+  background: linear-gradient(to right, transparent, var(--bar-fill) 55%);
+}
+
+/* A one-day item: a diamond centred on its day. */
+.milestone {
+  top: calc((var(--row-h) - 12px) / 2);
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  padding: 0;
+  border-radius: 2px;
+  transform: rotate(45deg);
+  background: var(--bar-fg, var(--accent));
+  box-shadow: 0 0 0 2px var(--bg-panel);
+}
+.milestone:hover { box-shadow: 0 0 0 2px var(--bg-panel), 0 0 0 3.5px var(--bar-fg, var(--accent)); }
+
+/* A title that does not fit its bar rides just to the right of it. */
+.barOutside {
+  position: absolute;
+  top: 0;
+  height: var(--row-h);
+  display: flex;
+  align-items: center;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* A bar wholly scrolled out of view: its dates at the edge it went off,
+   a click away from coming back. */
+.edgeHint, .noDates {
+  position: sticky;
+  z-index: 3;
+  flex: none;
+  border: none;
+  background: var(--bg-panel);
+  font: inherit;
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+}
+.edgeHint { color: var(--text-secondary); cursor: pointer; box-shadow: inset 0 0 0 1px var(--border); }
+.edgeHint:hover { color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.edgeLeft { left: calc(var(--label-w) + 6px); }
+.edgeRight { right: 6px; margin-left: auto; }
+.rowFocus .edgeHint { background: var(--bg-hover); }
+/* A row with no start: say so where its bar would be, and offer the row. */
+.noDates {
+  left: calc(var(--label-w) + 6px);
+  color: var(--text-tertiary);
+  font-style: italic;
+  background: transparent;
+}
+.noDates:not(:disabled) { cursor: pointer; }
+.noDates:not(:disabled):hover { color: var(--accent); }
 
 .today {
   position: absolute;
-  top: 0;
+  top: var(--header-h);
   bottom: 0;
   width: 0;
+  margin-left: -1px;
   border-left: 2px solid var(--accent);
   z-index: 1;
   pointer-events: none;
@@ -126,20 +290,35 @@
 
 .section {
   display: flex;
-  height: 24px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-app);
+  height: 28px;
+  border-bottom: 1px solid var(--grid-line);
 }
 .sectionLabel {
-  font-size: var(--text-2xs);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-size: var(--text-xs);
+  font-weight: 600;
   color: var(--text-tertiary);
-  border-right: none;
-  background: transparent;
+  box-shadow: none;
 }
 
 .stub { font-size: var(--text-sm); color: var(--text-tertiary); font-style: italic; padding: var(--space-2) 0; }
+
+/* The colour key: the property the bars are coloured by, then a swatch per
+   option in use — under the rows, quiet, at the right like the tracker's. */
+.legend {
+  display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center;
+  gap: 2px var(--space-3);
+  padding: var(--space-2) var(--space-1) 0;
+  font-size: var(--text-xs); color: var(--text-tertiary);
+}
+.legendName { font-weight: 600; color: var(--text-secondary); }
+.legendItem { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+/* A bar in small: big enough that its fill reads as one, not as an outline
+   round an empty middle. */
+.legendSwatch {
+  width: 16px; height: 12px; border-radius: 3px;
+  background: var(--bar-bg, color-mix(in srgb, var(--accent) 24%, var(--bg-panel)));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bar-fg, var(--accent)) 35%, transparent);
+}
 
 /* ── Setup ────────────────────────────────────────────────────────────────── */
 
@@ -149,7 +328,7 @@
 }
 .setupTitle { font-size: var(--text-base); font-weight: 600; color: var(--text-primary); }
 .setupHint { font-size: var(--text-sm); max-width: 46ch; line-height: 1.45; }
-.setupHint code { font-family: var(--font-mono); font-size: 12px; }
+.setupHint code { font-family: var(--font-mono); font-size: 0.92em; }
 .setupChips { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: var(--space-1); }
 .setupChip {
   font: inherit; font-size: var(--text-sm); padding: 4px 10px; cursor: pointer;
@@ -159,6 +338,8 @@
 
 /* ── Phone ────────────────────────────────────────────────────────────────── */
 /* Rows and bars grow to a thumb; the sticky label gives up width to the axis. */
-:root[data-viewport="phone"] .root { --label-w: 120px; --row-h: var(--tap-target); }
-:root[data-viewport="phone"] .bar { top: 6px; height: calc(var(--row-h) - 12px); }
+:root[data-viewport="phone"] .root { --row-h: var(--tap-target); }
+:root[data-viewport="phone"] .scroll { --label-cap: 116px; }
+:root[data-viewport="phone"] .bar { top: 8px; height: calc(var(--row-h) - 16px); }
+:root[data-viewport="phone"] .milestone { top: calc((var(--row-h) - 12px) / 2); height: 12px; }
 :root[data-viewport="phone"] .setupChip { min-height: var(--tap-target); padding: 4px 14px; }

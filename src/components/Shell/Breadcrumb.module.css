@@ -37,7 +37,8 @@
 
 .sep {
   display: inline-flex;
-  color: var(--text-tertiary);
+  /* A divider, not text: it may stay faint. */
+  color: var(--mark-faint);
   flex-shrink: 0;
 }
 

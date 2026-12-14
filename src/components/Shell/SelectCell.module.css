@@ -14,9 +14,11 @@
   width: 100%;
 }
 
+/* `--select-inset` lets a host line the first pill up with its other values'
+   text (the properties panel's inputs start 7px in). */
 .trigger {
   cursor: pointer;
-  padding: 1px 2px;
+  padding: 1px 2px 1px var(--select-inset, 2px);
   border-radius: var(--radius-sm);
 }
 
@@ -24,20 +26,62 @@
   background: var(--bg-hover);
 }
 
+/* A pill may shrink to its column (a fitted table's cell): its label ends
+   in an ellipsis rather than running into the next column. */
 .pill {
   display: inline-flex;
   align-items: center;
   gap: 3px;
+  min-width: 0;
+  max-width: 100%;
   padding: 1px 8px;
   border-radius: 10px;
+  font-family: var(--font-sans);
   font-size: var(--text-xs);
+  font-weight: 500;
   line-height: 1.5;
   white-space: nowrap;
 }
 
-.pillX {
+.pillText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A relation's value is a link to another row, not an option: plain text
+   in the secondary colour with a link mark, underlined under the pointer.
+   A filled, bordered, bold chip outranked the row's own title; colour keeps
+   meaning "which option" for the selects beside it. */
+.linkPill {
+  background: none;
+  color: var(--text-secondary);
+  font-size: inherit;
+  font-weight: 400;
+  border-radius: 0;
+  padding: 0;
+}
+.linkPill:hover .pillText {
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-decoration-color: var(--border-focus);
+  text-underline-offset: 2px;
+}
+
+.linkMark {
   display: inline-flex;
+  flex: none;
+  color: var(--text-tertiary);
+}
+
+/* A multi-value's remove button is for the cell being edited: at rest a
+   column of pills each carrying an "×" is noise, and an empty slot for it
+   leaves every label off-centre. It takes room only under the pointer or
+   while the cell has focus. */
+.pillX {
+  display: none;
   align-items: center;
+  flex: none;
   border: none;
   background: transparent;
   color: inherit;
@@ -46,28 +90,46 @@
   padding: 0;
 }
 
-.pillX:hover {
+.trigger:hover .pillX,
+.wrap:focus-within .pillX {
+  display: inline-flex;
+}
+
+.pillX:hover,
+.pillX:focus-visible {
   opacity: 1;
 }
 
-.placeholder,
+/* "Empty" reads the same as an empty text or date field beside it: the
+   placeholder tone, not a fainter one. */
+.placeholder {
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+}
+
 .empty {
   color: var(--text-tertiary);
   font-size: var(--text-sm);
   opacity: 0.6;
 }
 
-/* Quiet: the prompt belongs to the row you are on, not to all of them. Kept in
-   the layout either way, so nothing shifts when it appears. */
+/* Quiet: the prompt belongs to the row you are on, not to all of them. At
+   rest the cell shows the muted dash every empty cell in a table shows; the
+   row under the pointer or focus trades it for the prompt. */
 .placeholderQuiet {
-  opacity: 0;
-  transition: opacity var(--motion-fast, 0.1s) ease;
+  display: none;
 }
 tr:hover .placeholderQuiet,
 tr:focus-within .placeholderQuiet,
 [class*="row"]:hover .placeholderQuiet,
 [class*="row"]:focus-within .placeholderQuiet {
-  opacity: 0.6;
+  display: inline;
+}
+tr:hover .restDash,
+tr:focus-within .restDash,
+[class*="row"]:hover .restDash,
+[class*="row"]:focus-within .restDash {
+  display: none;
 }
 
 .popover {

@@ -1,6 +1,6 @@
 // Settings — a full-window page with a section nav, search, and one row per
 // key of `.cortex/settings.yaml`. The file is the source of truth: every row
-// names its key, edits are written straight to it, and edits made elsewhere
+// knows its key (shown on hover, focus or a search that matches it), edits are written straight to it, and edits made elsewhere
 // (a terminal, an agent, `cortex settings set`) show up here live because the
 // vault watcher reports `.cortex/` changes. Nothing on this page is only
 // reachable from the UI.
@@ -10,6 +10,7 @@ import { listen } from "../../lib/transport";
 import { commands, Settings, VaultInfo, Member, CurrentUser, AgentCli, VaultChanged } from "../../lib/commands";
 import { TAG_COLORS, swatchStyle, autoColor } from "../../lib/colors";
 import { syncTheme } from "../../lib/theme";
+import { splitHint } from "../../lib/settingsHint";
 import { PROSE_FONTS, PROSE_SLANTS, DEFAULT_PROSE_FONT, isPreset } from "../../lib/fonts";
 import { SORT_FIELDS, SortDir, SortField, parseExplorerSort, formatExplorerSort } from "../../lib/fileTree";
 import {
@@ -22,9 +23,10 @@ import { ServeSettings } from "./ServeSettings";
 import { capabilities } from "../../lib/host";
 import { GitSummary } from "./GitSummary";
 import {
-  CloseIcon, SearchIcon, FolderIcon, ThemeIcon, TextLinesIcon, FileIcon, SyncIcon, TerminalIcon,
-  PersonIcon, LinkIcon, OpenIcon, GlobeIcon, TemplateIcon, SparkleIcon, DownloadIcon,
+  CloseIcon, SearchIcon, FolderIcon, ThemeIcon, FileIcon, SyncIcon, TerminalIcon, KeyboardIcon,
+  PersonIcon, LinkIcon, OpenIcon, GlobeIcon, TemplateIcon, PackageIcon, DownloadIcon, CheckIcon, ChevronRightIcon, ChevronDownIcon,
 } from "./icons";
+import { Kbd, Keys } from "./Kbd";
 import styles from "./SettingsView.module.css";
 
 interface Props {
@@ -66,6 +68,14 @@ interface RowDef {
   keywords?: string;
   /** Control spans the full width (lists, rosters). */
   wide?: boolean;
+  /** A short value or a switch: stays beside its label at every width. */
+  inline?: boolean;
+  /** Why the row does nothing right now (a palette file under a stock
+   *  theme), or null when it is in effect. The row dims and says so. */
+  inactive?: (ctx: Ctx) => string | null;
+  /** A state read beside the label ("origin", "Not set"), not a control. */
+  status?: (ctx: Ctx) => ReactNode;
+  /** The control; null when the row is only its label, hint and status. */
   render: (ctx: Ctx) => ReactNode;
 }
 
@@ -80,66 +90,12 @@ interface SectionDef {
 }
 
 const SETTINGS_FILE = ".cortex/settings.yaml";
+/** The section Settings last showed, so it reopens there. */
+const SECTION_KEY = "cortex.settingsSection";
 
+// Appearance first: it is what most people open Settings for. Vault — the
+// folder, its remote and its config files — is reference, so it comes last.
 const SECTIONS: SectionDef[] = [
-  {
-    id: "vault",
-    title: "Vault",
-    blurb: "This vault, and the files its configuration lives in.",
-    icon: <FolderIcon size={14} />,
-    rows: [
-      {
-        label: "Name", keywords: "vault title name",
-        render: ({ vault }) => <span className={styles.value}>{vault.name}</span>,
-      },
-      {
-        label: "Location", keywords: "folder directory path reveal open finder location",
-        hint: "Where the vault lives on disk.",
-        render: ({ vault }) => (
-          <>
-            <span className={`${styles.value} ${styles.valueMono} ${styles.valueWrap}`} title={vault.path}>{vault.path}</span>
-            {capabilities().reveal && (<button className={styles.btn} onClick={() => commands.revealPath(".").catch(() => {})} title="Show in the file manager">
-              <OpenIcon size={12} /> Reveal
-            </button>)}
-          </>
-        ),
-      },
-      {
-        label: "Git remote", keywords: "origin push pull sync remote",
-        hint: "Sync pushes to and pulls from origin. Add one with git remote add origin <url>.",
-        render: ({ vault }) => <span className={styles.value}>{vault.has_remote ? "origin configured" : "none"}</span>,
-      },
-      {
-        key: ".cortex/", label: "Configuration files", wide: true,
-        keywords: "yaml config settings members favorites schemas file edit",
-        hint: (
-          <>
-            Committed with the vault, so config travels with it. Every setting on this page is a key in{" "}
-            <code>{SETTINGS_FILE}</code>; the app reloads the file whenever it changes.
-          </>
-        ),
-        render: () => (
-          <div className={styles.stack}>
-            <ConfigFile path={SETTINGS_FILE} what="every app setting" />
-            <ConfigFile path=".cortex/members.yaml" what="the team roster" />
-            <ConfigFile path=".cortex/favorites.yaml" what="favourited notes" />
-            <ConfigFile path=".cortex/schemas/" what="typed properties per note type" />
-            <span className={styles.note}>
-              From a terminal: <code>cortex settings</code> prints the file, <code>cortex settings describe</code> explains
-              every key, <code>cortex settings set key=value</code> edits it.
-            </span>
-          </div>
-        ),
-      },
-      {
-        label: "Leave vault", keywords: "close switch another sign out leave", desktopOnly: true,
-        hint: "Back to the vault picker. Nothing is deleted.",
-        render: ({ onClose, onLeaveVault }) => (
-          <button className={`${styles.btn} ${styles.btnDanger}`} onClick={() => { onClose(); onLeaveVault(); }}>Leave vault</button>
-        ),
-      },
-    ],
-  },
   {
     id: "appearance",
     title: "Appearance",
@@ -172,13 +128,14 @@ const SECTIONS: SectionDef[] = [
       {
         key: "theme_file", label: "Palette file", keywords: "colors.toml omarchy desktop theme path",
         hint: "A colors.toml in Omarchy's shape (~ expands). Empty = use Theme.",
+        inactive: ({ settings }) => settings.theme_file
+          ? null
+          : `Not in use: Theme is ${settings.theme[0].toUpperCase()}${settings.theme.slice(1)}. A file here replaces it.`,
         render: ({ settings, update }) => (
-          <input
-            className={`${styles.input} ${styles.inputMono}`}
+          <PathInput
             value={settings.theme_file}
-            spellCheck={false}
             placeholder="~/.local/state/omarchy/current/theme/colors.toml"
-            onChange={(e) => update({ theme_file: e.target.value })}
+            onChange={(v) => update({ theme_file: v })}
           />
         ),
       },
@@ -217,7 +174,12 @@ const SECTIONS: SectionDef[] = [
                 fullWidth
                 value={!settings.prose_font ? DEFAULT_PROSE_FONT : custom ? "custom" : settings.prose_font}
                 options={[
-                  ...PROSE_FONTS.map((f) => ({ value: f.id, label: f.label })),
+                  // The closed select names the family alone; its character
+                  // note rides along in the open list.
+                  ...PROSE_FONTS.map((f) => {
+                    const [family, note] = f.label.split(" — ");
+                    return { value: f.id, label: family, hint: note };
+                  }),
                   { value: "custom", label: "Custom — any installed font…" },
                 ]}
                 onChange={(v) => update({ prose_font: v === "custom" ? (custom ? settings.prose_font : "Literata") : v })}
@@ -248,7 +210,7 @@ const SECTIONS: SectionDef[] = [
         ),
       },
       {
-        key: "animations", label: "Animations", keywords: "motion transition animate reduced accessibility jarring",
+        key: "animations", label: "Animations", inline: true, keywords: "motion transition animate reduced accessibility jarring",
         hint: "Panels slide and controls fade in. Off = instant. A system set to reduced motion is honoured either way.",
         render: ({ settings, update }) => (
           <input type="checkbox" className={styles.toggle} checked={settings.animations !== false}
@@ -298,9 +260,8 @@ const SECTIONS: SectionDef[] = [
         key: "journal_template", label: "Journal template", keywords: "daily today template journal",
         hint: "What Today opens: a file under templates/, or collections/<name> to make Today that collection's row for the day (a journal database).",
         render: ({ settings, update }) => (
-          <input className={`${styles.input} ${styles.inputMono}`} value={settings.journal_template} spellCheck={false}
-            placeholder="daily.md · collections/journal"
-            onChange={(e) => update({ journal_template: e.target.value })} />
+          <PathInput value={settings.journal_template} placeholder="daily.md · collections/journal"
+            onChange={(v) => update({ journal_template: v })} />
         ),
       },
       {
@@ -309,7 +270,7 @@ const SECTIONS: SectionDef[] = [
         render: ({ settings, update }) => {
           const sort = parseExplorerSort(settings.explorer_sort);
           return (
-            <div className={styles.stack}>
+            <div className={styles.pair}>
               <Dropdown
                 fullWidth
                 value={sort.field}
@@ -352,7 +313,7 @@ const SECTIONS: SectionDef[] = [
         ),
         render: () => (
           <button className={styles.btn} onClick={() => window.dispatchEvent(new CustomEvent("cortex:open-marketplace"))}>
-            <SparkleIcon size={12} /> Browse templates
+            <PackageIcon size={12} /> Browse templates
           </button>
         ),
       },
@@ -419,7 +380,7 @@ const SECTIONS: SectionDef[] = [
         render: ({ onCommit }) => <GitSummary onCommit={onCommit} />,
       },
       {
-        key: "auto_commit", label: "Auto-commit on save", keywords: "git commit history automatic",
+        key: "auto_commit", label: "Auto-commit on save", inline: true, keywords: "git commit history automatic",
         hint: "Commit a little after the last save, so a burst of edits becomes one commit. Off = commit by hand or when syncing.",
         render: ({ settings, update }) => (
           <input type="checkbox" className={styles.toggle} checked={settings.auto_commit}
@@ -502,9 +463,10 @@ const SECTIONS: SectionDef[] = [
     id: "keyboard",
     title: "Keyboard",
     blurb: `Click a shortcut and press the new keys. ${isMac ? "⌘" : "Ctrl"} is written as mod in the file, so bindings work on any machine.`,
-    icon: <TextLinesIcon size={14} />,
+    icon: <KeyboardIcon size={14} />,
     rows: (Object.keys(SHORTCUTS) as ShortcutId[]).map((id) => ({
       key: `keybindings.${id}`,
+      inline: true,
       label: SHORTCUTS[id].label,
       keywords: `shortcut hotkey binding ${SHORTCUTS[id].keys} ${formatKeys(SHORTCUTS[id].keys)}`,
       render: (ctx: Ctx) => <ShortcutControl id={id} {...ctx} />,
@@ -541,8 +503,8 @@ const SECTIONS: SectionDef[] = [
         key: "site_home", label: "Front page note", keywords: "publish home index landing about",
         hint: "A published note shown above the list on the site's front page, e.g. notes/about.md. Empty = the list only.",
         render: ({ settings, update }) => (
-          <input className={`${styles.input} ${styles.inputMono}`} value={settings.site_home} spellCheck={false} placeholder="notes/about.md"
-            onChange={(e) => update({ site_home: e.target.value })} />
+          <PathInput value={settings.site_home} placeholder="notes/about.md"
+            onChange={(v) => update({ site_home: v })} />
         ),
       },
       {
@@ -593,6 +555,87 @@ const SECTIONS: SectionDef[] = [
       },
     ],
   },
+  {
+    id: "vault",
+    title: "Vault",
+    blurb: "This vault, and the files its configuration lives in.",
+    icon: <FolderIcon size={14} />,
+    rows: [
+      {
+        // Name and place in one row: the name is the folder's, so it is read
+        // here beside the path rather than shown as a value that looks
+        // editable and is not.
+        label: "Folder", keywords: "vault title name folder directory path reveal open finder location copy", wide: true,
+        hint: "The vault is this folder; its name is the vault's name.",
+        render: ({ vault }) => (
+          <div className={styles.stack}>
+            <span className={styles.vaultName}><FolderIcon size={13} /> {vault.name}</span>
+            <div className={styles.pathRow}>
+              <PathValue path={vault.path} />
+              <div className={styles.pathActions}>
+                <CopyButton text={vault.path} title="Copy the path" />
+                {capabilities().reveal && (<button className={styles.btn} onClick={() => commands.revealPath(".").catch(() => {})} title="Show in the file manager">
+                  <OpenIcon size={12} /> Reveal
+                </button>)}
+              </div>
+            </div>
+          </div>
+        ),
+      },
+      {
+        // The state beside the label; the way to change it, a command, under
+        // the help with its Copy button beside it.
+        label: "Git remote", keywords: "origin push pull sync remote git remote add origin url", wide: true,
+        hint: "Sync pushes to and pulls from origin.",
+        status: ({ vault }) => vault.has_remote
+          ? <span className={styles.status}><span className={styles.statusDot} />origin</span>
+          : <span className={`${styles.status} ${styles.statusNone}`}>Not set</span>,
+        render: ({ vault }) => vault.has_remote ? null : (
+          <div className={styles.stack}>
+            <span className={styles.note}>To add one, run this in the vault folder:</span>
+            <div className={styles.commandRow}>
+              <code className={styles.command}>git remote add origin &lt;url&gt;</code>
+              <CopyButton text="git remote add origin <url>" title="Copy git remote add origin <url>" />
+            </div>
+          </div>
+        ),
+      },
+      {
+        label: "Configuration files", wide: true,
+        keywords: ".cortex/ yaml config settings members favorites schemas file edit terminal cli",
+        hint: (
+          <>
+            Committed with the vault, so config travels with it. Every setting on this page is a key in{" "}
+            <code>{SETTINGS_FILE}</code>; the app reloads the file whenever it changes.
+          </>
+        ),
+        render: () => (
+          <div className={styles.stack}>
+            <div className={styles.fileList}>
+              <ConfigFile path={SETTINGS_FILE} what="every app setting" />
+              <ConfigFile path=".cortex/members.yaml" what="the team roster" />
+              <ConfigFile path=".cortex/favorites.yaml" what="favourited notes" />
+              <ConfigFile path=".cortex/schemas/" what="typed properties per note type" />
+            </div>
+            <details className={styles.more}>
+              <summary><span className={styles.moreChevron}><ChevronRightIcon size={12} /></span>From a terminal</summary>
+              <span className={styles.note}>
+                <code>cortex settings</code> prints the file, <code>cortex settings describe</code> explains
+                every key, <code>cortex settings set key=value</code> edits it.
+              </span>
+            </details>
+          </div>
+        ),
+      },
+      {
+        label: "Leave vault", keywords: "close switch another sign out leave", desktopOnly: true, inline: true,
+        hint: "Back to the vault picker. Nothing is deleted.",
+        render: ({ onClose, onLeaveVault }) => (
+          <button className={`${styles.btn} ${styles.btnDanger}`} onClick={() => { onClose(); onLeaveVault(); }}>Leave vault</button>
+        ),
+      },
+    ],
+  },
 ];
 
 function rowMatches(section: SectionDef, row: RowDef, q: string): boolean {
@@ -607,7 +650,14 @@ export function SettingsView({ vault, onCommit, onClose, onLeaveVault }: Props) 
   const [desktopTheme, setDesktopTheme] = useState<string | null>(null);
   const [agents, setAgents] = useState<AgentCli[]>([]);
   const [customCommand, setCustomCommand] = useState(false);
-  const [active, setActive] = useState(SECTIONS[0].id);
+  // Reopens where you left it; Appearance the first time.
+  const [active, setActive] = useState(() => {
+    try {
+      const last = localStorage.getItem(SECTION_KEY);
+      if (last && SECTIONS.some((s) => s.id === last)) return last;
+    } catch { /* fine */ }
+    return "appearance";
+  });
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -667,6 +717,7 @@ export function SettingsView({ vault, onCommit, onClose, onLeaveVault }: Props) 
 
   const selectSection = (id: string) => {
     setActive(id);
+    try { localStorage.setItem(SECTION_KEY, id); } catch { /* fine */ }
     setQuery("");
     contentRef.current?.scrollTo({ top: 0 });
   };
@@ -688,7 +739,10 @@ export function SettingsView({ vault, onCommit, onClose, onLeaveVault }: Props) 
       <nav className={styles.nav}>
         <div className={styles.navHead}>
           <span className={styles.navTitle}>Settings</span>
-          <button className={styles.closeBtn} onClick={onClose} title="Close (Esc)"><CloseIcon size={16} /></button>
+          {/* A phone closes from the top bar's Done instead (TopBar onDone). */}
+          <button className={styles.closeBtn} onClick={onClose} title="Close (Esc)">
+            <CloseIcon size={16} />
+          </button>
         </div>
         <label className={styles.search}>
           <SearchIcon size={13} />
@@ -707,7 +761,7 @@ export function SettingsView({ vault, onCommit, onClose, onLeaveVault }: Props) 
               }
             }}
           />
-          {!query && <span className={styles.searchKey}>/</span>}
+          {!query && <Kbd className={styles.searchKey}>/</Kbd>}
         </label>
         <div className={styles.navList} role="list" onKeyDown={onNavKey}>
           {SECTIONS.map((s) => {
@@ -726,12 +780,15 @@ export function SettingsView({ vault, onCommit, onClose, onLeaveVault }: Props) 
             );
           })}
         </div>
-        <div className={styles.navFoot}>
-          <button className={styles.fileLink} onClick={() => { if (capabilities().reveal) commands.revealPath(SETTINGS_FILE).catch(() => {}); }} title="Reveal in the file manager">
-            <OpenIcon size={11} /> {SETTINGS_FILE}
-          </button>
-          <span>Every setting is a key in this file. Edit it anywhere; the app follows.</span>
-        </div>
+        {/* Phone: twelve sections don't fit a strip, so the nav is one picker
+            that always names where you are. */}
+        <label className={styles.sectionPicker}>
+          <span className={styles.navIcon}>{SECTIONS.find((s) => s.id === active)?.icon}</span>
+          <select value={active} onChange={(e) => selectSection(e.target.value)} aria-label="Settings section">
+            {SECTIONS.filter((s) => !(s.desktopOnly && capabilities().served)).map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
+          </select>
+          <span className={styles.pickerChevron} aria-hidden><ChevronDownIcon size={14} /></span>
+        </label>
       </nav>
 
       <div className={styles.content} ref={contentRef}>
@@ -739,13 +796,13 @@ export function SettingsView({ vault, onCommit, onClose, onLeaveVault }: Props) 
           {!ctx ? null : shown.length === 0 ? (
             <div className={styles.empty}>No settings match “{query}”.</div>
           ) : shown.map(({ section, rows }) => (
-            <section key={section.id} className={styles.section} aria-label={section.title}>
+            <section key={section.id} className={`${styles.section} ${q ? "" : styles.sectionSingle}`} aria-label={section.title}>
               <div className={styles.sectionHead}>
                 <h2 className={styles.sectionTitle}>{section.title}</h2>
                 {section.blurb && <p className={styles.sectionBlurb}>{section.blurb}</p>}
               </div>
               {rows.map((row) => (
-                <Row key={row.key ?? row.label} row={row} ctx={ctx} />
+                <Row key={row.key ?? row.label} row={row} ctx={ctx} query={q} />
               ))}
             </section>
           ))}
@@ -755,52 +812,133 @@ export function SettingsView({ vault, onCommit, onClose, onLeaveVault }: Props) 
   );
 }
 
-function Row({ row, ctx }: { row: RowDef; ctx: Ctx }) {
+/** The key is reference, not content: it waits beside the label until the
+ *  row is hovered or focused, or the search is looking for it. */
+function Row({ row, ctx, query }: { row: RowDef; ctx: Ctx; query: string }) {
   const key = row.key;
   const overridden = !!key && key.startsWith("keybindings.") && isOverridden(key.slice("keybindings.".length) as ShortcutId);
   const isFile = !!key && (key.includes("/") || key.endsWith(".md"));
+  const keyHit = !!key && !!query && query.split(/\s+/).some((w) => w && key.toLowerCase().includes(w));
+  const control = row.render(ctx);
+  const reason = row.inactive?.(ctx) ?? null;
+  // A search shows help whole: the words it matched may be in the fold.
+  const split = typeof row.hint === "string" && !query ? splitHint(row.hint) : null;
+  const [more, setMore] = useState(false);
   return (
-    <div className={`${styles.row} ${row.wide ? styles.rowWide : ""}`}>
+    <div className={`${styles.row} ${row.wide ? styles.rowWide : ""} ${row.inline ? styles.rowInline : ""} ${reason ? styles.rowInactive : ""}`}>
       <div className={styles.labelCol}>
-        <span className={styles.label}>{row.label}</span>
-        {row.hint && <span className={styles.hint}>{row.hint}</span>}
-        {key && (
-          <code
-            className={`${styles.key} ${overridden ? styles.keyOverridden : ""}`}
-            title={isFile ? "Where this lives in the vault" : overridden ? `Overridden in ${SETTINGS_FILE}` : `Key in ${SETTINGS_FILE}`}
-          >
-            {key}
-          </code>
-        )}
+        <span className={styles.labelLine}>
+          <span className={styles.label}>{row.label}</span>
+          {row.status?.(ctx)}
+          {key && (
+            <code
+              className={`${styles.key} ${keyHit ? styles.keyShown : ""} ${overridden ? styles.keyOverridden : ""}`}
+              title={isFile ? "Where this lives in the vault" : overridden ? `Overridden in ${SETTINGS_FILE}` : `Key in ${SETTINGS_FILE}`}
+            >
+              {key}
+            </code>
+          )}
+        </span>
+        {split?.rest ? (
+          <span className={styles.hint}>
+            {split.lead}{more && <> {split.rest}</>}{" "}
+            <button type="button" className={styles.hintMore} aria-expanded={more} onClick={() => setMore((m) => !m)}>
+              {more ? "Less" : "More"}
+            </button>
+          </span>
+        ) : row.hint && <span className={styles.hint}>{row.hint}</span>}
+        {reason && <span className={styles.inactiveNote}>{reason}</span>}
       </div>
-      <div className={styles.control}>{row.render(ctx)}</div>
+      {control != null && <div className={styles.control}>{control}</div>}
     </div>
   );
 }
 
-function ConfigFile({ path, what }: { path: string; what: string }) {
+/** A long path, left-aligned, that breaks after a separator rather than in
+ *  the middle of a folder name. On a phone it keeps to one line, eliding
+ *  the middle: the folder's own name, at the end, always shows. */
+function PathValue({ path }: { path: string }) {
+  const parts = (path.match(/[^/\\]*[/\\]?/g) ?? [path]).filter(Boolean);
+  const head = parts.slice(0, -1);
+  // A tap shows the elided middle (and another folds it again).
+  const [whole, setWhole] = useState(false);
   return (
-    <span className={styles.note}>
-      <button className={styles.fileLink} onClick={() => { if (capabilities().reveal) commands.revealPath(path).catch(() => {}); }} title="Reveal in the file manager">
-        <OpenIcon size={11} /> {path}
-      </button>
-      {" — "}{what}
+    <code className={`${styles.path} ${whole ? styles.pathWhole : ""}`} title={path} onClick={() => setWhole((w) => !w)}>
+      <span className={styles.pathHead}>{head.map((p, i) => <span key={i}>{p}<wbr /></span>)}</span>
+      <span className={styles.pathTail}>{parts[parts.length - 1]}</span>
+    </code>
+  );
+}
+
+/** A path field that, at rest, keeps the file's end in view and elides the
+ *  middle of the folders instead; focus shows (and edits) the whole value. */
+function PathInput({ value, placeholder, onChange }: { value: string; placeholder?: string; onChange: (v: string) => void }) {
+  const [focused, setFocused] = useState(false);
+  const cut = value.search(/[/\\][^/\\]*$/);
+  const elide = !focused && cut > 0;
+  return (
+    <span className={styles.pathInput} title={value || undefined}>
+      <input
+        className={`${styles.input} ${styles.inputMono} ${elide ? styles.pathInputHidden : ""}`}
+        value={value}
+        spellCheck={false}
+        placeholder={placeholder}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      {elide && (
+        <span className={styles.pathInputShown} aria-hidden>
+          <span className={styles.pathInputHead}>{value.slice(0, cut)}</span>
+          <span className={styles.pathInputTail}>{value.slice(cut)}</span>
+        </span>
+      )}
     </span>
   );
 }
 
+function CopyButton({ text, label = "Copy", title = "Copy" }: { text: string; label?: string; title?: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 1400);
+    return () => clearTimeout(t);
+  }, [copied]);
+  return (
+    <button
+      className={styles.btn}
+      onClick={() => { navigator.clipboard?.writeText(text).then(() => setCopied(true), () => {}); }}
+      title={title}
+    >
+      {copied ? <><CheckIcon size={12} /> Copied</> : label}
+    </button>
+  );
+}
+
+/** A config file as a link row: the path (the part you click) in the link
+ *  colour, what it holds beside it in quiet text, the whole row the target. */
+function ConfigFile({ path, what }: { path: string; what: string }) {
+  return (
+    <button className={styles.fileLink} onClick={() => { if (capabilities().reveal) commands.revealPath(path).catch(() => {}); }} title="Reveal in the file manager">
+      <span className={styles.filePath}>{path}<OpenIcon size={11} /></span>
+      <span className={styles.fileWhat}>{what}</span>
+    </button>
+  );
+}
+
+/** A number in the same control column as every other field, its unit inside the box. */
 function NumberField({ value, unit, min, onChange }: { value: number; unit: string; min: number; onChange: (n: number) => void }) {
   return (
-    <>
+    <label className={styles.numberField}>
       <input
-        className={`${styles.input} ${styles.inputNarrow}`}
+        className={styles.numberInput}
         type="number"
         min={min}
         value={value}
         onChange={(e) => onChange(Math.max(min, Number(e.target.value) || 0))}
       />
-      <span className={styles.note}>{unit}</span>
-    </>
+      <span className={styles.numberUnit}>{unit}</span>
+    </label>
   );
 }
 
@@ -906,7 +1044,7 @@ function ShortcutControl({ id, settings, update }: { id: ShortcutId } & Ctx) {
         onClick={() => setRecording(true)}
         title={recording ? "Press the new keys · Esc cancels · Delete clears" : "Click to change"}
       >
-        {recording ? "Press keys…" : formatKeys(current)}
+        {recording ? "Press keys…" : <Keys hint={false} combo={formatKeys(current)} />}
       </button>
     </>
   );

@@ -135,7 +135,9 @@ function DirRow({
   onSelect: (path: string) => void;
   a11y: A11yFor;
 }) {
-  const count = countFiles(node);
+  const { notes, databases } = countEntries(node);
+  const count = notes + databases;
+  const empty = node.children.length === 0;
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   // A folder with a page of its own behaves like a collection row: the row
   // opens the page, only the chevron folds. Without one the row folds.
@@ -152,7 +154,10 @@ function DirRow({
     }
   });
 
-  const noteCount = `${count} note${count === 1 ? "" : "s"}`;
+  const noteCount = [
+    `${notes} note${notes === 1 ? "" : "s"}`,
+    databases ? `${databases} database${databases === 1 ? "" : "s"}` : "",
+  ].filter(Boolean).join(", ");
   return (
     <div>
       <div
@@ -164,10 +169,12 @@ function DirRow({
         onClick={() => (page ? onSelect(page.path) : onToggleDir(node.path))}
         onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY }); }}
       >
+        {/* An empty folder has nothing to fold or count: no chevron, no 0. */}
         <span
           className={`${styles.chevron} ${open ? styles.chevronOpen : ""}`}
+          style={empty ? { visibility: "hidden" } : undefined}
           aria-hidden
-          onClick={(e) => { if (page) { e.stopPropagation(); onToggleDir(node.path); } }}
+          onClick={(e) => { if (page && !empty) { e.stopPropagation(); onToggleDir(node.path); } }}
         >
           <ChevronRightIcon size={12} />
         </span>
@@ -203,7 +210,7 @@ function DirRow({
             <TrashIcon size={12} />
           </button>
         </div>
-        <span className={styles.count}>{count}</span>
+        {count > 0 && <span className={styles.count}>{count}</span>}
         {menu && (
           <DirContextMenu
             x={menu.x}
@@ -691,13 +698,19 @@ function NewFolderInput({
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function countFiles(dir: DirNode): number {
-  let n = 0;
-  for (const child of dir.children) {
-    if (child.type === "file") n++;
-    else if (child.type === "dir") n += countFiles(child);
-  }
-  return n;
+/** What a folder holds, all the way down: notes, and the databases filed
+ *  in it (each one, and any nested under it). */
+function countEntries(dir: DirNode): { notes: number; databases: number } {
+  let notes = 0, databases = 0;
+  const walk = (nodes: TreeNode[]) => {
+    for (const child of nodes) {
+      if (child.type === "file") notes++;
+      else if (child.type === "collection") { databases++; walk(child.children); }
+      else walk(child.children);
+    }
+  };
+  walk(dir.children);
+  return { notes, databases };
 }
 
 // Referenced by tooltips so the hint text and the binding can't drift.

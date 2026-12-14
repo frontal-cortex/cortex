@@ -62,9 +62,12 @@ export function CommentsPanel({
           Comments{open.length > 0 && <span className={styles.count}>{open.length}</span>}
         </span>
         <div className={styles.headActions}>
-          <button className={styles.iconBtn} onClick={onNewComment} title={`Comment on the selection, or the whole note (${shortcutFor("comment")})`}>
-            <PlusIcon size={13} />
-          </button>
+          {/* Until there is a comment the empty state spells this out. */}
+          {threads.length > 0 && (
+            <button className={styles.iconBtn} onClick={onNewComment} title={`Comment on the selection, or the whole note (${shortcutFor("comment")})`}>
+              <PlusIcon size={13} />
+            </button>
+          )}
           <button className={styles.iconBtn} onClick={onClose} title={`Hide comments (${shortcutFor("toggle-comments")})`}>
             <CloseIcon size={12} />
           </button>
@@ -83,12 +86,19 @@ export function CommentsPanel({
           />
         )}
 
-        {shown.length === 0 && !draft && (
-          <p className={styles.empty}>
-            {threads.length === 0
-              ? "No comments yet. Select some text and press the comment button, or add one for the whole note."
-              : "Everything is resolved."}
-          </p>
+        {shown.length === 0 && !draft && (threads.length === 0
+          ? (
+            <div className={styles.empty}>
+              <p className={styles.emptyTitle}>No comments yet</p>
+              <p className={styles.emptyHint}>Select some text and press the comment button, or add one for the whole note.</p>
+            </div>
+          )
+          : <p className={styles.empty}>Everything is resolved.</p>
+        )}
+        {threads.length === 0 && !draft && (
+          <button className={styles.emptyAction} onClick={onNewComment}>
+            <PlusIcon size={12} /> Add comment
+          </button>
         )}
 
         {shown.map((t) => (

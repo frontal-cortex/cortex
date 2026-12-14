@@ -8,6 +8,7 @@
 import { useEffect, useState } from "react";
 import { PropertyDef } from "../../lib/commands";
 import { AGGREGATES, NUMBER_FORMATS, StatEntry, renameInFormula, statIdent } from "../../lib/visualSpec";
+import { displayName } from "../../lib/displayName";
 import { Dropdown } from "./Dropdown";
 import { FilterText } from "./FilterBuilder";
 import { CloseIcon, PlusIcon } from "./icons";
@@ -85,12 +86,12 @@ function Tile({ entry, index, count, earlier, defaultSource, onChange, onMove, o
     <div className={styles.tile}>
       <div className={styles.tileHead}>
         <Field className={styles.label} value={entry.label ?? ""} placeholder="Name" onCommit={(v) => set({ label: v })} />
-        <div className={styles.mode} role="radiogroup" aria-label="What the tile shows">
-          <button type="button" role="radio" aria-checked={!isFormula} className={`${styles.modeBtn} ${!isFormula ? styles.modeOn : ""}`}
+        <div className="seg seg-sm" role="radiogroup" aria-label="What the tile shows">
+          <button type="button" role="radio" aria-checked={!isFormula} className="seg-item"
             onClick={() => { if (isFormula) onChange({ label: entry.label ?? "", agg: "count", ...(entry.format ? { format: entry.format } : {}) }); }}>
             From rows
           </button>
-          <button type="button" role="radio" aria-checked={isFormula} className={`${styles.modeBtn} ${isFormula ? styles.modeOn : ""}`}
+          <button type="button" role="radio" aria-checked={isFormula} className="seg-item"
             onClick={() => { if (!isFormula) onChange({ label: entry.label ?? "", expr: "", ...(entry.format ? { format: entry.format } : {}) }); }}>
             Formula
           </button>
@@ -127,7 +128,7 @@ function Tile({ entry, index, count, earlier, defaultSource, onChange, onMove, o
             {agg !== "count" && (
               <>
                 <span className={styles.word}>of</span>
-                <Dropdown value={entry.field ?? ""} placeholder="a property" options={fields.map((f) => ({ value: f, label: f }))} onChange={(v) => set({ field: v })} />
+                <Dropdown value={entry.field ?? ""} placeholder="a property" options={fields.map((f) => ({ value: f, label: displayName(f) }))} onChange={(v) => set({ field: v })} />
               </>
             )}
             <span className={styles.word}>in</span>

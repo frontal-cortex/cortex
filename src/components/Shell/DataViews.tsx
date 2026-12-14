@@ -9,7 +9,7 @@ import { useState, useEffect, useMemo, useRef, useCallback, type ReactNode } fro
 import { commands, ViewTable, ChartResult, StatsResult, ViewDef, ViewType } from "../../lib/commands";
 import { VIEW_TYPES, defaultViewOfType, viewFromSpec, specFromView } from "../../lib/database";
 import {
-  DataTable, BoardView, CalendarView, GalleryView, ListView, MiniChart, StatsView, BoardSetup, MissingCollection, missingCollection,
+  DataTable, BoardView, CalendarView, GalleryView, ListView, MiniChart, StatsView, BoardSetup, MissingCollection, missingCollection, NoMatch, EmptyView, COMPACT_BELOW, ViewHasNewContext,
   newRowId, today, seedFromFilter, searchRows,
 } from "./CortexViewBlock";
 import { ViewToolbar } from "./ViewToolbar";
@@ -18,12 +18,19 @@ import { ChartSettings, ChartOptions } from "./ChartSettings";
 import { TrackerView, TrackerRange } from "./TrackerView";
 import { TimelineView } from "./TimelineView";
 import { ErrorBoundary } from "../ErrorBoundary";
-import { PlusIcon, TableIcon, BoardIcon, CalendarIcon, GalleryIcon, ListIcon, ChartIcon, StatsIcon, TrackerIcon, TimelineIcon } from "./icons";
+import { PlusIcon, TableIcon, BoardIcon, CalendarIcon, GalleryIcon, ListIcon, ChartIcon, StatsIcon, TrackerIcon, TimelineIcon, ChevronDownIcon, CheckIcon } from "./icons";
 import styles from "./DatabaseView.module.css";
+import { EmptyState } from "./EmptyState";
 import { StatsEditor } from "./StatsEditor";
 import { useSourceFields } from "./useSourceFields";
+import { useScrollFade, scrollIntoStrip } from "./useScrollFade";
 import { GearIcon } from "./icons";
 import chartStyles from "./ChartSettings.module.css";
+import { useViewport } from "../../hooks/useViewport";
+import { revealDelta, revealRoom } from "../../lib/reveal";
+import { newRowLabel } from "../../lib/displayName";
+import { useElementWidth } from "./useElementWidth";
+import { usePageCreates } from "./usePageCreates";
 
 
 export function viewIcon(type: ViewType, size = 14) {
@@ -38,6 +45,27 @@ export function viewIcon(type: ViewType, size = 14) {
     case "timeline": return <TimelineIcon size={size} />;
     default: return <TableIcon size={size} />;
   }
+}
+
+/** The nearest ancestor that scrolls up and down: the pane the page is in. */
+function scrollParent(el: HTMLElement): HTMLElement | null {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const oy = getComputedStyle(p).overflowY;
+    if ((oy === "auto" || oy === "scroll") && p.scrollHeight > p.clientHeight) return p;
+  }
+  return null;
+}
+
+/** Bring a view's tab bar to the top of its pane when the view would
+ *  otherwise change out of sight (see lib/reveal.ts). */
+function revealView(bar: HTMLElement) {
+  const pane = scrollParent(bar);
+  if (!pane) return;
+  const p = pane.getBoundingClientRect();
+  const delta = revealDelta(bar.getBoundingClientRect(), p, revealRoom(p.height));
+  if (!delta) return;
+  const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  pane.scrollBy({ top: delta, behavior: still ? "auto" : "smooth" });
 }
 
 function useOutside(onClose: () => void) {
@@ -58,9 +86,12 @@ interface Props {
   hotkeys?: boolean;
   /** Drawn after "+ New" at the end of the tab row (the block's own menu). */
   trailing?: ReactNode;
+  /** Shown in another note rather than on the collection's own page: a
+   *  table's schema chrome waits for the pointer, and no rows is one line. */
+  embedded?: boolean;
 }
 
-export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: Props) {
+export function DataViews({ source, views, onViewsChange, hotkeys, trailing, embedded }: Props) {
   const [activeIdx, setActiveIdx] = useState(0);
   // The active tab's menu is drawn by the bar, not the tab: the tab strip scrolls
   // sideways, and a menu inside a scroller would be cut off.
@@ -69,19 +100,24 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: P
   const tabBarRef = useRef<HTMLDivElement>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const [tabsFade, setTabsFade] = useState(false);
-  const measureTabs = useCallback(() => {
-    const el = tabsRef.current;
-    if (el) setTabsFade(el.scrollWidth - el.clientWidth - el.scrollLeft > 2);
-  }, []);
+  // A phone has no room for a strip of tabs: one picker names the view. Nor
+  // has a narrow view on a wide screen — the block's own width decides, not
+  // the window's, so a side peek opening beside it does not cut a tab
+  // mid-word.
+  const { isPhone } = useViewport();
+  const [rootRef, rootWidth, rootNode] = useElementWidth<HTMLDivElement>();
+  const compact = isPhone || (rootWidth > 0 && rootWidth < COMPACT_BELOW);
+  // Which ends of the strip have tabs scrolled out of sight: each gets a fade.
+  const tabsFade = useScrollFade(tabsRef, [views, compact]);
+  // A view the user picked (a tab, Alt+n, a button asking for it) comes into
+  // sight; the view a page opens on does not move the page.
+  const [revealTick, setRevealTick] = useState(0);
   useEffect(() => {
-    measureTabs();
-    const el = tabsRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(measureTabs);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [measureTabs, views]);
+    if (!revealTick) return;
+    const f = requestAnimationFrame(() => { if (tabBarRef.current) revealView(tabBarRef.current); });
+    return () => cancelAnimationFrame(f);
+  }, [revealTick]);
+  const pickView = (i: number) => { setMenuFor(null); setActiveIdx(i); setRevealTick((t) => t + 1); };
   useEffect(() => {
     if (menuFor === null) return;
     const onDoc = (e: MouseEvent) => {
@@ -102,23 +138,24 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: P
     const onKey = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey || !/^[1-9]$/.test(e.key)) return;
       const i = Number(e.key) - 1;
-      if (i < views.length) { e.preventDefault(); setActiveIdx(i); }
+      if (i < views.length) { e.preventDefault(); pickView(i); }
     };
     // A button (`action: open` with `view:`) asks the page's views for a tab by name.
     const onSelect = (e: Event) => {
       const name = String((e as CustomEvent).detail?.name ?? "").trim().toLowerCase();
       const i = views.findIndex((v) => v.name.trim().toLowerCase() === name);
-      if (i >= 0) setActiveIdx(i);
+      if (i >= 0) pickView(i);
     };
     window.addEventListener("keydown", onKey);
     window.addEventListener("cortex:select-view", onSelect);
     return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("cortex:select-view", onSelect); };
-  }, [hotkeys, views]);
+  }, [hotkeys, views]); // eslint-disable-line react-hooks/exhaustive-deps
   const active = views[Math.min(activeIdx, views.length - 1)] ?? views[0];
   const activeSpec = useMemo(() => specFromView(active, source), [active, source]);
   const isChart = active.type === "chart";
   const isTracker = active.type === "tracker";
   const isStats = active.type === "stats";
+  const statEntries = useMemo(() => (isStats ? statEntriesOf(active) : null), [isStats, active]);
 
   // ── data load ──
   const [table, setTable] = useState<ViewTable | null>(null);
@@ -158,6 +195,14 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: P
   const updateActive = (v: ViewDef) => onViewsChange(views.map((x, i) => (i === activeIdx ? v : x)));
   const onSpecChange = (nextSpec: string) => updateActive(viewFromSpec(nextSpec, active.name));
 
+  // Says what it makes ("New task"), as every add button in the views does.
+  const collection = source.match(/^collections\/([^/]+)/)?.[1];
+  const newLabel = newRowLabel(collection);
+  // A page whose own button already adds this collection's rows ("Quick add")
+  // keeps that one: the view's primary would be a second, louder copy.
+  const pageCreates = usePageCreates(rootNode, collection);
+  // A table's "N hidden" pressed: the toolbar opens its properties list.
+  const [showColumns, setShowColumns] = useState(false);
   // A row made from here opens straight away with its title selected, so
   // typing names it. Left in place, an Untitled row in a tracker or a gallery
   // had no field to rename it from.
@@ -179,7 +224,7 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: P
     while (taken.has(name)) name = `${label} ${n++}`;
     const next = [...views, defaultViewOfType(type, name)];
     onViewsChange(next);
-    setActiveIdx(next.length - 1);
+    pickView(next.length - 1);
     setShowAddView(false);
   };
 
@@ -195,21 +240,33 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: P
   };
 
   return (
-    <>
+    <div className={`${styles.views} ${compact ? styles.compact : ""}`} ref={rootRef}>
       <div className={styles.tabBar} ref={tabBarRef}>
-        <div className={`${styles.tabs} ${tabsFade ? styles.tabsFade : ""}`} ref={tabsRef} onScroll={measureTabs}>
-          {views.map((v, i) => (
-            <ViewTab
-              key={`${v.name}-${i}`}
-              view={v}
-              active={i === activeIdx}
-              onClick={() => { setMenuFor(null); setActiveIdx(i); }}
-              onToggleMenu={(el) => toggleMenu(i, el)}
-            />
-          ))}
-        </div>
+        {compact ? (
+          <ViewPicker
+            views={views}
+            activeIdx={Math.min(activeIdx, views.length - 1)}
+            onPick={pickView}
+            onAdd={addView}
+            onRename={() => renameView(activeIdx)}
+            onDelete={() => deleteView(activeIdx)}
+          />
+        ) : (<>
+          <div className={styles.tabs} ref={tabsRef} onScroll={tabsFade.onScroll} style={tabsFade.style}>
+            {views.map((v, i) => (
+              <ViewTab
+                key={`${v.name}-${i}`}
+                view={v}
+                active={i === activeIdx}
+                onClick={() => pickView(i)}
+                onToggleMenu={(el) => toggleMenu(i, el)}
+              />
+            ))}
+          </div>
+          {/* Right after the last tab, so it reads as "another tab", not as a
+              second way to add a row beside "+ New". */}
           <div className={styles.addView} ref={addViewRef}>
-            <button className={styles.addBtn} title="Add view" onClick={() => setShowAddView((s) => !s)}>
+            <button className={styles.addBtn} title="Add view" aria-label="Add view" onClick={() => setShowAddView((s) => !s)}>
               <PlusIcon size={14} />
             </button>
             {showAddView && (
@@ -222,7 +279,11 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: P
               </div>
             )}
           </div>
-        <button className={styles.newBtn} onClick={newRow}>+ New</button>
+        </>)}
+        {/* Without the button its place still pushes the menu to the far end. */}
+        {pageCreates
+          ? <span className={styles.newBtn} aria-hidden="true" />
+          : <button className={`btn btn-primary ${styles.newBtn}`} onClick={newRow}><PlusIcon size={13} />{newLabel}</button>}
         {trailing}
         {menuFor !== null && views[menuFor] && (
           <div className={styles.tabMenu} style={{ left: menuLeft }} ref={menuRef}>
@@ -247,10 +308,14 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: P
           search={search}
           onSearchChange={setSearch}
           searchRef={searchRef}
+          compact={compact}
+          showColumns={showColumns}
+          onColumnsShown={() => setShowColumns(false)}
         />
       )}
 
       <div className={styles.content}>
+       <ViewHasNewContext.Provider value={!pageCreates}>
        <ErrorBoundary inline label={`the ${active.name} view`} key={`${activeIdx}:${active.type}`}>
         {error && (missingCollection(error)
           ? <MissingCollection name={missingCollection(error)!} />
@@ -264,16 +329,18 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: P
             onLogChange={(l) => updateActive({ ...active, log: l })}
           />
         ) : isStats
-          ? (stats ? <StatsView stats={stats} /> : loading ? <div className={styles.stub}>Loading…</div> : null)
+          ? (stats ? <StatsView stats={stats} entries={statEntries} source={source} /> : loading ? <div className={styles.stub}>Loading…</div> : null)
           : isChart
           ? (chart
               ? (chart.points.length === 0
-                  ? <div className={styles.stub}>Set the chart's X and Y fields above.</div>
-                  : <MiniChart chart={chart} />)
+                  ? <EmptyState size="block" icon={<ChartIcon size={18} />} title="No data points yet" hint="Rows with a value for the chart's X and Y fields show here; pick them in Chart settings." />
+                  : <MiniChart chart={chart} source={source} series={active.series} />)
               : loading ? <div className={styles.stub}>Loading…</div> : null)
           : (table && shown
-              ? (search.trim() && shown.rows.length === 0 && active.type !== "calendar"
-                  ? <div className={styles.stub}>No rows match “{search.trim()}”.</div>
+              ? (embedded && table.rows.length === 0 && active.type !== "calendar"
+                  ? <EmptyView source={source} spec={activeSpec} onChanged={reload} />
+                  : search.trim() && shown.rows.length === 0 && active.type !== "calendar"
+                  ? <NoMatch query={search} onClear={() => setSearch("")} />
                   : active.type === "board"
                   ? (active.group
                       ? <BoardView table={shown} spec={activeSpec} source={source} onChanged={reload} />
@@ -286,11 +353,13 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: P
                         ? <ListView table={shown} spec={activeSpec} source={source} onChanged={reload} onFind={focusSearch} />
                       : active.type === "timeline"
                         ? <TimelineView table={shown} spec={activeSpec} source={source} onStartChange={(f) => updateActive({ ...active, start: f })} />
-                        : <DataTable table={shown} spec={activeSpec} source={source} onChanged={reload} onSpecChange={onSpecChange} onFind={focusSearch} />)
+                        : <DataTable table={shown} spec={activeSpec} source={source} onChanged={reload} onSpecChange={onSpecChange} onFind={focusSearch} gutter quiet={embedded}
+                            onShowColumns={() => setShowColumns(true)} />)
               : loading ? <div className={styles.stub}>Loading…</div> : null)}
        </ErrorBoundary>
+       </ViewHasNewContext.Provider>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -300,13 +369,10 @@ function ViewTab({ view, active, onClick, onToggleMenu }: {
   const ref = useRef<HTMLDivElement>(null);
   // Keep the active tab in view when the strip scrolls (sideways only — never
   // move the page for it).
+  // Clear of the strip's edge fades, so the active tab is never the faded one.
   useEffect(() => {
     const el = ref.current, strip = el?.parentElement;
-    if (!active || !el || !strip) return;
-    if (el.offsetLeft < strip.scrollLeft) strip.scrollLeft = el.offsetLeft;
-    else if (el.offsetLeft + el.offsetWidth > strip.scrollLeft + strip.clientWidth) {
-      strip.scrollLeft = el.offsetLeft + el.offsetWidth - strip.clientWidth;
-    }
+    if (active && el && strip) scrollIntoStrip(strip, el);
   }, [active]);
   return (
     <div className={`${styles.tab} ${active ? styles.tabActive : ""}`} ref={ref}>
@@ -317,18 +383,92 @@ function ViewTab({ view, active, onClick, onToggleMenu }: {
   );
 }
 
+/** A phone's view switcher: the view on show, named in full, opening a menu
+ *  of every view — and adding, renaming and deleting them, which the tab
+ *  strip does on a wider screen. */
+function ViewPicker({ views, activeIdx, onPick, onAdd, onRename, onDelete }: {
+  views: ViewDef[]; activeIdx: number; onPick: (i: number) => void; onAdd: (type: ViewType) => void;
+  onRename: () => void; onDelete: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const close = useCallback(() => { setOpen(false); setAdding(false); }, []);
+  const ref = useOutside(close);
+  const active = views[activeIdx] ?? views[0];
+  const run = (f: () => void) => () => { close(); f(); };
+  return (
+    <div className={styles.picker} ref={ref}>
+      <button
+        className={styles.pickerBtn}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`View: ${active.name} (${activeIdx + 1} of ${views.length})`}
+        onClick={() => { setAdding(false); setOpen((o) => !o); }}
+      >
+        <span className={styles.tabIcon}>{viewIcon(active.type)}</span>
+        <span className={styles.pickerName}>{active.name}</span>
+        <span className={styles.pickerCaret}><ChevronDownIcon size={14} /></span>
+      </button>
+      {open && (
+        <div className={styles.pickerMenu} role="menu">
+          {adding ? (<>
+            <div className={styles.pickerLabel}>Add a view</div>
+            {VIEW_TYPES.map((t) => (
+              <button key={t.type} role="menuitem" className={styles.addItem} onClick={run(() => onAdd(t.type))}>
+                <span className={styles.addIcon}>{viewIcon(t.type, 15)}</span> {t.label}
+              </button>
+            ))}
+          </>) : (<>
+            {views.map((v, i) => (
+              <button
+                key={`${v.name}-${i}`}
+                role="menuitemradio"
+                aria-checked={i === activeIdx}
+                className={`${styles.addItem} ${i === activeIdx ? styles.pickerOn : ""}`}
+                onClick={run(() => onPick(i))}
+              >
+                <span className={styles.addIcon}>{viewIcon(v.type, 15)}</span>
+                <span className={styles.pickerItemName}>{v.name}</span>
+                {i === activeIdx && <CheckIcon size={14} />}
+              </button>
+            ))}
+            <div className={styles.pickerSep} />
+            <button role="menuitem" className={styles.addItem} onClick={() => setAdding(true)}>
+              <span className={styles.addIcon}><PlusIcon size={14} /></span> Add view
+            </button>
+            <button role="menuitem" className={styles.addItem} onClick={run(onRename)}>
+              <span className={styles.addIcon} /> Rename view
+            </button>
+            {views.length > 1 && (
+              <button role="menuitem" className={styles.addItem} onClick={run(onDelete)}>
+                <span className={styles.addIcon} /> Delete view
+              </button>
+            )}
+          </>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A saved stats view's `stats:` entries, every value as text. An unreadable
+ *  list reads as empty; the file is untouched until a change. */
+function statEntriesOf(view: ViewDef): Record<string, string>[] {
+  try {
+    const parsed = JSON.parse(view.stats ?? "[]");
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((e) => e && typeof e === "object")
+      .map((e) => Object.fromEntries(Object.entries(e as Record<string, unknown>).filter(([, v]) => ["string", "number", "boolean"].includes(typeof v)).map(([k, v]) => [k, String(v)])));
+  } catch {
+    return [];
+  }
+}
+
 /** A saved stats view's tiles, behind the same kind of chip a chart's
  *  settings sit behind; the tiles editor opens under it, full width. */
 function StatsConfigBar({ view, source, onChange }: { view: ViewDef; source: string; onChange: (v: ViewDef) => void }) {
   const [open, setOpen] = useState(false);
-  let entries: Record<string, string>[] = [];
-  try {
-    const parsed = JSON.parse(view.stats ?? "[]");
-    if (Array.isArray(parsed)) {
-      entries = parsed.filter((e) => e && typeof e === "object")
-        .map((e) => Object.fromEntries(Object.entries(e as Record<string, unknown>).filter(([, v]) => ["string", "number", "boolean"].includes(typeof v)).map(([k, v]) => [k, String(v)])));
-    }
-  } catch { /* an unreadable list edits as empty; the file is untouched until a change */ }
+  const entries = statEntriesOf(view);
   return (
     <>
       <div className={chartStyles.bar}>

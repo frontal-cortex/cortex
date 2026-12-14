@@ -13,9 +13,9 @@ import { useViewport } from "../../hooks/useViewport";
 import { useEdgeSwipe } from "../../hooks/useEdgeSwipe";
 import { useSidebarWidth, SIDEBAR_MIN, SIDEBAR_MAX } from "../../hooks/useSidebarWidth";
 import { useRecentNotes } from "../../hooks/useRecentNotes";
-import { ExplorerSort, DEFAULT_SORT, parseExplorerSort, formatExplorerSort } from "../../lib/fileTree";
+import { ExplorerSort, DEFAULT_SORT, parseExplorerSort, formatExplorerSort, displayTitle } from "../../lib/fileTree";
 import { useComments } from "../../hooks/useComments";
-import { ChevronRightIcon, CloseIcon, OpenIcon } from "./icons";
+import { ChevronRightIcon, CloseIcon, OpenIcon, HistoryIcon } from "./icons";
 import { capabilities } from "../../lib/host";
 import { LeftPanel, LeftPanelHandle } from "./LeftPanel";
 import { Editor, EditorHandle } from "./Editor";
@@ -25,6 +25,7 @@ import { QuickSwitcher } from "./QuickSwitcher";
 import { QuickCapture } from "./QuickCapture";
 import { HomeScreen } from "./HomeScreen";
 import { ConflictModal } from "./ConflictModal";
+import { NoteHistoryModal } from "./NoteHistoryModal";
 import { GraphView } from "./GraphView";
 import { TagView } from "./TagView";
 import { TopBar } from "./TopBar";
@@ -59,13 +60,15 @@ const PEEK_DEFAULT = 560;
 const PEEK_MIN = 360;
 const PEEK_MAX = 1100;
 
-/** What the pane's header says about where its row lives: the collection's
- *  own title when its page is in the note list, else the folder name. */
-function peekCollectionLabel(path: string, notes: NoteEntry[]): string {
+/** The first crumb of the pane's header — where its row lives: the
+ *  collection's own title and icon when its page is in the note list, else
+ *  the folder name. */
+function peekCollection(path: string, notes: NoteEntry[]): { label: string; icon: string | null; page: string } | null {
   const m = path.match(/^collections\/([^/]+)\//);
-  if (!m) return "";
-  const page = notes.find((n) => n.path === `collections/${m[1]}/_index.md`);
-  return page?.title || m[1];
+  if (!m) return null;
+  const pagePath = `collections/${m[1]}/_index.md`;
+  const page = notes.find((n) => n.path === pagePath);
+  return { label: page?.title || m[1], icon: page?.icon ?? null, page: pagePath };
 }
 
 export function Shell({
@@ -190,6 +193,7 @@ export function Shell({
   /** Heading to scroll to once a `[[Note#Section]]` target has opened. */
   const pendingSection = useRef<string | null>(null);
   const focusEditor = useCallback(() => { editorRef.current?.focusBody(); }, []);
+  const closeSettings = useCallback(() => { setShowSettings(false); loadSettings(); focusEditor(); }, [loadSettings, focusEditor]);
 
   // While you write, the sidebar steps aside (Settings → Appearance). The
   // pointer at the left edge, Escape, the toggle or moving on brings it back.
@@ -216,9 +220,19 @@ export function Shell({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [drawerOpen, closeLeft, focusEditor]);
+  // Keyboard-first start: with no note open, the first arrow (or j/k) lands in
+  // the sidebar. Focusing the tree on load instead painted a focus ring on its
+  // first row — the Databases header — before anyone had touched a key.
   useEffect(() => {
-    const t = setTimeout(() => { if (!selectedPathRefForFocus.current) leftRef.current?.focus(); }, 250);
-    return () => clearTimeout(t);
+    const onKey = (e: KeyboardEvent) => {
+      if (selectedPathRefForFocus.current || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (document.activeElement && document.activeElement !== document.body) return;
+      if (!["ArrowDown", "ArrowUp", "j", "k"].includes(e.key)) return;
+      e.preventDefault();
+      leftRef.current?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
   /** Open a note and land in its body (or title, for a fresh one). */
   const openNote = useCallback((path: string, where: "title" | "body" = "body") => {
@@ -251,6 +265,13 @@ export function Shell({
   const peekNoteRef = useRef(peekNote);
   peekNoteRef.current = peekNote;
   const closePeek = useCallback(() => setPeekPath(null), []);
+  const [peekHistory, setPeekHistory] = useState(false);
+  useEffect(() => { setPeekHistory(false); }, [peekPath]);
+  // Tell the views which row is open beside them, so its row or card can
+  // carry the open-record cue (null once the pane closes).
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent("cortex:peek", { detail: { path: peekPath } }));
+  }, [peekPath]);
   const [peekWidth, setPeekWidthState] = useState<number>(() => {
     try { const n = Number(localStorage.getItem(PEEK_WIDTH_KEY)); return n >= PEEK_MIN ? n : PEEK_DEFAULT; } catch { return PEEK_DEFAULT; }
   });
@@ -795,6 +816,12 @@ export function Shell({
             onOpenCollection={handleOpenCollection}
           />
         ) : undefined}
+        pageTitle={
+          showSettings ? "Settings"
+          : showMarketplace ? "Templates"
+          : selectedPath ? (() => { const n = notes.find((x) => x.path === selectedPath); return n ? displayTitle(n) : ""; })()
+          : vault.name
+        }
         status={status}
         syncing={syncing}
         hasRemote={vault.has_remote}
@@ -814,8 +841,10 @@ export function Shell({
         onToggleMonk={toggleMonk}
         commentsOpen={commentsOpen}
         unresolvedComments={commentsApi.unresolved}
-        hasNote={!!note}
+        hasNote={!!note && !showSettings && !showMarketplace}
         onToggleComments={toggleComments}
+        appPage={showSettings || showMarketplace}
+        onDone={showSettings ? closeSettings : undefined}
       />}
 
       <div className={styles.body} style={{ "--left-panel-width": `${sidebarWidth}px` } as CSSProperties}>
@@ -954,18 +983,60 @@ export function Shell({
               onKeyDown={onPeekHandleKey}
             />
             <div className={styles.peekHeader}>
-              <button type="button" className={styles.peekBtn} onClick={() => openNote(peekPath)} title="Open as page">
-                <OpenIcon size={14} />
-                <span>Open as page</span>
-              </button>
-              <span className={styles.peekFrom} title={peekPath}>{peekCollectionLabel(peekPath, notes)}</span>
-              <button type="button" className={styles.peekBtn} onClick={() => { closePeek(); focusEditor(); }} title="Close (Escape)" aria-label="Close the side pane">
-                <CloseIcon size={12} />
-              </button>
+              {(() => {
+                const from = peekCollection(peekPath, notes);
+                const entry = notes.find((n) => n.path === peekPath);
+                const title = entry ? displayTitle(entry) : peekPath.split("/").pop()?.replace(/\.md$/, "") ?? "";
+                return (
+                  <nav className={styles.peekCrumbs} aria-label="Where this row lives">
+                    {from && (
+                      <>
+                        <button
+                          type="button"
+                          className={styles.peekCrumb}
+                          // The database is usually the page behind the pane:
+                          // then its crumb just puts the pane away.
+                          onClick={() => { if (from.page === selectedPath) { closePeek(); focusEditor(); } else openNote(from.page); }}
+                          title={`Open ${from.label}`}
+                        >
+                          {from.icon && <span className={styles.peekEmoji}>{from.icon}</span>}
+                          <span className={styles.peekCrumbText}>{from.label}</span>
+                        </button>
+                        <span className={styles.peekSep} aria-hidden><ChevronRightIcon size={12} /></span>
+                      </>
+                    )}
+                    <span className={styles.peekTitle} title={peekPath} aria-current="page">
+                      {entry?.icon && <span className={styles.peekEmoji}>{entry.icon}</span>}
+                      <span className={styles.peekCrumbText}>{title}</span>
+                    </span>
+                  </nav>
+                );
+              })()}
+              <div className={styles.peekActions}>
+                <button type="button" className={styles.peekBtn} onClick={() => setPeekHistory(true)} disabled={peekNote?.path !== peekPath} title="Version history" aria-label="Version history">
+                  <HistoryIcon size={14} />
+                </button>
+                <button type="button" className={styles.peekBtn} onClick={() => openNote(peekPath)} title="Open as page">
+                  <OpenIcon size={14} />
+                  <span>Open as page</span>
+                </button>
+                <button type="button" className={styles.peekBtn} onClick={() => { closePeek(); focusEditor(); }} title="Close (Escape)" aria-label="Close the side pane">
+                  <CloseIcon size={12} />
+                </button>
+              </div>
             </div>
+            {peekHistory && peekNote?.path === peekPath && (
+              <NoteHistoryModal
+                path={peekPath}
+                current={peekNote}
+                onClose={() => setPeekHistory(false)}
+                onRestored={(restored) => { applyPeekNote(restored); setPeekReloadToken((t) => t + 1); announcePeekSave(); }}
+              />
+            )}
             <div className={styles.peekBody}>
               {peekNote?.path === peekPath && <Editor
                 ref={peekEditorRef}
+                inPeek
                 note={peekNote}
                 saving={peekSaving}
                 allNotes={notes}
@@ -1000,7 +1071,7 @@ export function Shell({
           <SettingsView
             vault={vault}
             onCommit={onCommit}
-            onClose={() => { setShowSettings(false); loadSettings(); focusEditor(); }}
+            onClose={closeSettings}
             onLeaveVault={onLeaveVault}
           />
         )}

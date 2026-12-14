@@ -149,7 +149,7 @@
 }
 
 .saveBtn:disabled {
-  opacity: 0.5;
+  opacity: var(--disabled-opacity);
   cursor: default;
 }
 
@@ -176,9 +176,4 @@
   background: var(--bg-app);
   color: var(--text-primary);
   padding: 4px 8px;
-}
-
-.input:focus {
-  outline: none;
-  border-color: var(--accent);
 }

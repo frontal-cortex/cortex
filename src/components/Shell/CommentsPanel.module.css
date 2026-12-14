@@ -61,6 +61,37 @@
   color: var(--text-tertiary);
 }
 
+/* No comments: a short line that says so, the how-to under it, quieter. */
+.emptyTitle {
+  margin: 0 0 var(--space-1);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.emptyHint {
+  margin: 0;
+  font-size: var(--text-xs);
+}
+
+/* The empty state's way in, spelled out; the header's + joins it once a
+   comment exists. */
+.emptyAction {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 var(--space-1);
+  padding: 5px 10px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-primary);
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.emptyAction:hover { background: var(--bg-hover); }
+.emptyAction svg { color: var(--accent); }
+
 .list {
   flex: 1;
   overflow-y: auto;
@@ -155,9 +186,9 @@
   cursor: pointer;
 }
 .action:hover:not(:disabled) { background: var(--bg-active); color: var(--text-primary); }
-.action:disabled { opacity: 0.4; cursor: default; }
+.action:disabled { opacity: var(--disabled-opacity); cursor: default; }
 .actionPrimary { color: var(--accent); font-weight: 600; }
-.actionDanger:hover:not(:disabled) { color: var(--danger); }
+.actionDanger:hover:not(:disabled) { color: var(--danger-text); }
 .hint {
   margin-left: auto;
   font-size: var(--text-2xs);

@@ -1,17 +1,29 @@
-/* Floats over the top-right of the page column, like a browser's find bar. */
+/* Floats over the page's top margin, above the title, its right edge on the
+   text's right edge (the page's width comes from Editor.module.css
+   `--page-max`) rather than off in the pane's corner. An overlay: opening it
+   moves nothing on the page. 4px down and 34px tall, it ends well above
+   the title's line (the page's top margin, Editor.module.css .docInner),
+   lifted off the page by the overlay shadow. */
 .root {
   position: absolute;
-  top: var(--space-2);
-  right: var(--space-4);
+  top: var(--space-1);
+  right: max(var(--space-4), calc((100% - var(--page-max, 100%)) / 2 + var(--page-inset)));
   z-index: 5;
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 3px 4px 3px 8px;
+  padding: 2px 4px 2px var(--space-2);
   background: var(--bg-panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  box-shadow: var(--shadow-md);
+  transition: border-color var(--motion-fast) ease;
+}
+
+/* The bar is the field: while you type in it, its border carries the focus
+   colour, at the bar's own radius (tokens.css, focus). */
+.root:focus-within {
+  border-color: var(--focus-ring-color);
 }
 
 .input {
@@ -21,8 +33,11 @@
   color: var(--text-primary);
   background: none;
   border: none;
+  padding: 3px var(--space-1);
+}
+
+.root .input:focus-visible {
   outline: none;
-  padding: 3px 0;
 }
 
 .input::placeholder { color: var(--text-tertiary); }
@@ -37,18 +52,39 @@
   font-variant-numeric: tabular-nums;
 }
 
-.countNone { color: var(--danger); }
+.countNone { color: var(--danger-text); }
 
+/* 28px targets, so the two steps and the close are each easy to hit. */
 .btn {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
   background: none;
   border: none;
-  padding: 4px;
+  padding: 0;
   cursor: pointer;
   color: var(--text-secondary);
   border-radius: var(--radius-sm);
   display: flex;
   align-items: center;
+  justify-content: center;
+}
+
+/* Close is set apart from the match steps by a rule, so a quick click for
+   "next" never lands on it. */
+.close {
+  margin-left: var(--space-1);
+  position: relative;
+}
+.close::before {
+  content: "";
+  position: absolute;
+  left: calc(-1 * var(--space-1) / 2 - 1px);
+  top: 6px;
+  bottom: 6px;
+  width: 1px;
+  background: var(--border);
 }
 
 .btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); }
-.btn:disabled { opacity: 0.4; cursor: default; }
+.btn:disabled { opacity: var(--disabled-opacity); cursor: default; }

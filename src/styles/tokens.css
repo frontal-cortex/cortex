@@ -1,25 +1,97 @@
 :root {
-  /* Surfaces */
-  --bg-app:       #ffffff;
-  --bg-sidebar:   #ffffff;
-  --bg-hover:     #f0eeea;
-  --bg-active:    #e6e4df;
+  /* Surfaces. One cool neutral grey family to go with the blue accent (a warm
+     beige chrome under a blue accent read as two themes at once). The sidebar
+     is a faint tint of the page so the two read as separate planes without a
+     heavy rule; hover and active step down from it. The app ground is a hair
+     off white and panels and cards are white, so a card lifts off it by its
+     own tone rather than by a resting shadow. */
+  --bg-app:       #fbfbfa;
+  --bg-sidebar:   #f6f7f9;
+  --bg-hover:     #eef0f3;
+  --bg-active:    #e3e6eb;
   --bg-panel:     #ffffff;
+  /* A card or a stat tile on the page: on white paper the page itself (its
+     border sets it apart); a dark desktop palette lifts it a step (below). */
+  --bg-raised:    var(--bg-panel);
+  /* What the nearest container paints: the page by default; the editor page,
+     a callout, a peek, a card each set it to their own background, so what
+     sits on them and must match (a table's pinned columns, a summary row, a
+     fade) paints that rather than a band of another grey. */
+  --surface:      var(--bg-panel);
 
-  /* Text */
-  --text-primary:   #191918;
-  --text-secondary: #6a6860;
-  --text-tertiary:  #a09e97;
+  /* Text. Every text tone holds 4.5:1 on the page and the sidebar, tertiary
+     included: it labels things (counts, paths, section heads) and has to be
+     read. Faintness for its own sake — placeholders of placeholders, inert
+     marks, empty tracker dots — is --text-disabled / --mark-faint, which
+     carry no contrast promise and must not hold information alone. */
+  --text-primary:   #17181a;
+  /* Running text on the page. A stock theme sets it in the primary tone; a
+     desktop palette keeps its own foreground here and lifts --text-primary
+     above it, so titles and headings stand a step clear of the prose. */
+  --text-body:      var(--text-primary);
+  --text-secondary: #4a4e56;
+  --text-tertiary:  #62666f;
+  --text-disabled:  #9fa3ab;
+  --mark-faint:     var(--text-disabled);
   --text-inverse:   #ffffff;
 
-  /* Borders */
-  --border:       #e3e1dc;
-  --border-focus: #adadaa;
+  /* Borders. A step darker than a hairline: on white, cards, inputs and the
+     stat tiles need an edge that reads without a shadow. */
+  --border:       #d3d7dd;
+  --border-focus: #a9adb4;
 
-  /* Accents */
-  --accent:       #2383e2;
-  --accent-light: #ebf3fc;
-  --danger:       #eb5757;
+  /* Accents. Deep enough to hold 4.5:1 as link text on white, on the sidebar's
+     hover, on its own light wash (an active filter chip) and as a fill behind
+     white text. */
+  --accent:       #1f66c1;
+  --accent-light: #ebf2fc;
+  /* Links (wiki and web): the accent is the action colour — the primary
+     button, the selection, today — so a link takes its own tone beside it:
+     lighter and quieter than the accent, a touch toward indigo, and always
+     underlined, so it reads as a link by its line as much as by its colour.
+     Holds 4.5:1 on the page, the sidebar and a hovered row. */
+  --link:         #3f6db0;
+  --danger:       #d64545;
+  /* Danger as text (an overdue date, a negative sum, "No results"): --danger
+     is a fill and an icon colour, under 4.5:1 as small text. This one holds
+     4.5:1 on the page, the sidebar, a card and a hovered row in every theme
+     (a desktop palette's is mixed toward its top text tone, below). */
+  --danger-text:  #b42318;
+
+  /* Find in note: every match faintly tinted; the current one an opaque,
+     stronger tint under the top text tone (≥ 4.5:1 in every theme, inside a
+     code chip too) with a solid bar under it, so it is found at a glance. */
+  --find-match:        color-mix(in srgb, var(--git-dirty) 20%, transparent);
+  --find-current:      color-mix(in srgb, var(--git-dirty) 40%, var(--bg-panel));
+  --find-current-bar:  var(--git-dirty);
+
+  /* Focus: one ring for every keyboard-focused control, drawn as an outline
+     (`outline: var(--focus-ring)`) so it follows the element's radius. Only
+     ever on :focus-visible — a click or a programmatic focus shows nothing. */
+  --focus-ring-color: color-mix(in srgb, var(--accent) 70%, transparent);
+  --focus-ring:       2px solid var(--focus-ring-color);
+  --selection:        color-mix(in srgb, var(--accent) 28%, transparent);
+  /* A field at rest is `1px solid var(--border)` (or no box at all when it is
+     the page itself, like a note's title) — never the accent. A field that
+     sits inside its own bordered bar (find in note, a search box) does not
+     ring itself: the bar's border turns --focus-ring-color on :focus-within,
+     so the ring follows the bar's radius rather than boxing the text. */
+
+  /* Disabled: the control as it is, faded — one opacity everywhere, no
+     muddy fill or swapped colours — with `cursor: default`. index.css applies
+     it to native controls; a component with its own disabled look uses the
+     token, never a number of its own. */
+  --disabled-opacity: 0.5;
+
+  /* Elevation. Overlays sit on a scrim that recedes the page (a dimming
+     wash plus a blur) and float on one shadow. On white a wash of the page
+     colour hardly dimmed at all, so the light scrim is a wash of the ink,
+     strong enough that a dialog reads as in front, not beside. */
+  --scrim:          rgba(20, 22, 26, 0.32);
+  --scrim-blur:     3px;
+  --shadow-sm:      0 1px 2px rgba(20, 22, 26, 0.06), 0 1px 3px rgba(20, 22, 26, 0.05);
+  --shadow-md:      0 4px 14px rgba(20, 22, 26, 0.08), 0 1px 3px rgba(20, 22, 26, 0.06);
+  --shadow-overlay: 0 24px 64px rgba(20, 22, 26, 0.16), 0 2px 8px rgba(20, 22, 26, 0.08);
 
   /* Git status */
   --git-clean:    #0f9960;
@@ -45,12 +117,15 @@
   --font-sans: "Inter", "Noto Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-prose: "Ysabeau", "Inter", "Noto Sans", system-ui, sans-serif;
   --font-mono: ui-monospace, monospace, monospace;
-  --text-2xs:  10px;
-  --text-xs:   11px;
+  /* One scale, each step ~1.1–1.25× the last. Nothing in the chrome goes
+     below 11px: smaller is a drawing, not text. */
+  --text-2xs:  11px;
+  --text-xs:   12px;
   --text-sm:   13px;
   --text-base: 15px;
   --text-lg:   18px;
   --text-xl:   24px;
+  --text-2xl:  30px;
 
   /* Motion. Every transition in the app is one of these two, so turning
      animation off is one switch rather than a hunt: `data-animations="off"`
@@ -70,6 +145,11 @@
   /* The page's horizontal inset: title, properties, backlinks and the editor
      body (BlockNote's own padding-inline is 54px) all align on it. */
   --page-inset: 54px;
+  /* A page whose main content is data — a collection's own page, a dashboard —
+     is set in one wider centred column (insets included) instead of the
+     reading column: title, properties, views and description share its left
+     edge, and its prose paragraphs still stop at the reading measure. */
+  --page-width-wide: 1200px;
   /* The smallest comfortable thumb target; rows and toolbar buttons grow to
      it at phone widths. */
   --tap-target: 44px;
@@ -79,7 +159,7 @@
   --tag-gray-bg:   #e9e9e7;  --tag-gray-fg:   #44423d;
   --tag-brown-bg:  #eee0da;  --tag-brown-fg:  #543b2c;
   --tag-orange-bg: #fbecdd;  --tag-orange-fg: #6b3e11;
-  --tag-yellow-bg: #fbf3db;  --tag-yellow-fg: #5c4416;
+  --tag-yellow-bg: #faefcc;  --tag-yellow-fg: #5c4416;
   --tag-green-bg:  #dbeddb;  --tag-green-fg:  #1c3d2a;
   --tag-blue-bg:   #ddebf1;  --tag-blue-fg:   #183347;
   --tag-purple-bg: #eae4f2;  --tag-purple-fg: #3c2b59;
@@ -88,15 +168,24 @@
 
   /* Chart series: twelve hues far enough apart to tell a dozen categories
      apart. The tag palette is tuned for text on a pill, where neighbours may
-     be close; a stacked bar needs every colour to differ from the next. */
-  --chart-1:  #4e79a7;  --chart-2:  #e8853a;  --chart-3:  #59a14f;  --chart-4:  #d9534f;
-  --chart-5:  #9b6fb0;  --chart-6:  #c9a227;  --chart-7:  #4ea8a0;  --chart-8:  #d7719a;
-  --chart-9:  #8c6d56;  --chart-10: #7b8fa6;  --chart-11: #a3b83b;  --chart-12: #5b62d6;
+     be close; a stacked bar needs every colour to differ from the next (each
+     is ≥ 0.085 from the next in oklab). These are the dark series' hues set
+     darker for white paper (oklch L ≈ 0.60, yellows 0.66) and held to a
+     chroma of 0.11: at full strength a donut's one big slice shouted. */
+  --chart-1:  #5c83b0;  --chart-2:  #c38147;  --chart-3:  #569154;  --chart-4:  #b96364;
+  --chart-5:  #9370a5;  --chart-6:  #a7913d;  --chart-7:  #3c9089;  --chart-8:  #b06681;
+  --chart-9:  #99785f;  --chart-10: #738294;  --chart-11: #8d9a47;  --chart-12: #7378c0;
+  /* One series alone (a count per week, a line over time) is not a category:
+     it takes the theme's own accent, softened a fifth into the page, and
+     leaves --chart-1 to the first slice of a donut beside it. Resolved on
+     <html> against each theme's accent and page (≥ 3:1 on the page in the
+     stock themes; a palette clamps its lightness, below). */
+  --chart-single: color-mix(in oklab, var(--accent) 80%, var(--bg-panel));
 
   /* Code blocks. shiki's CSS-variables theme (Shell/codeBlock.ts) colours
      tokens with these, so highlighting follows the theme without a re-render.
      Light/dark are hand-picked hues; the desktop palette maps its own names. */
-  --code-background:              #f6f5f2;
+  --code-background:              #f5f6f8;
   --code-foreground:              var(--text-primary);
   --code-token-comment:           var(--text-secondary);
   --code-token-punctuation:       var(--text-secondary);
@@ -106,7 +195,7 @@
   --code-token-constant:          #b26a00;
   --code-token-function:          #3a6fd8;
   --code-token-parameter:         #c0453c;
-  --code-token-link:              var(--accent);
+  --code-token-link:              var(--link);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -146,21 +235,30 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]):not([data-theme="dark"]) {
     --bg-app:       #191918;
-    --bg-sidebar:   #191918;
-    --bg-hover:     #252421;
-    --bg-active:    #2d2b27;
-    --bg-panel:     #191918;
+    --bg-sidebar:   #1d1d1b;
+    --bg-hover:     #262522;
+    --bg-active:    #2e2c28;
+    --bg-panel:     #1f1e1c;
 
     --text-primary:   #e8e6e0;
-    --text-secondary: #928f87;
-    --text-tertiary:  #5c5a54;
+    --text-secondary: #b0ada5;
+    --text-tertiary:  #8e8b83;
+    --text-disabled:  #5c5a54;
 
-    --border:       #252422;
+    --border:       #2c2b28;
     --border-focus: #4a4844;
 
+    --accent:       #3b8be6;
     --accent-light: #1c2c3e;
+    --link:         #8eaee0;
+    --danger-text:  #f28b82;
 
-    --code-background:              #1f1e1c;
+    --scrim:          color-mix(in srgb, #000 45%, transparent);
+    --shadow-sm:      0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-md:      0 4px 14px rgba(0, 0, 0, 0.35), 0 1px 3px rgba(0, 0, 0, 0.3);
+    --shadow-overlay: 0 24px 64px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.35);
+
+    --code-background:              #161514;
     --code-token-keyword:           #c678dd;
     --code-token-string:            #98c379;
     --code-token-string-expression: #56b6c2;
@@ -172,21 +270,30 @@
 
 :root[data-theme="dark"] {
   --bg-app:       #191918;
-  --bg-sidebar:   #191918;
-  --bg-hover:     #252421;
-  --bg-active:    #2d2b27;
-  --bg-panel:     #191918;
+  --bg-sidebar:   #1d1d1b;
+  --bg-hover:     #262522;
+  --bg-active:    #2e2c28;
+  --bg-panel:     #1f1e1c;
 
   --text-primary:   #e8e6e0;
-  --text-secondary: #928f87;
-  --text-tertiary:  #5c5a54;
+  --text-secondary: #b0ada5;
+  --text-tertiary:  #8e8b83;
+  --text-disabled:  #5c5a54;
 
-  --border:       #252422;
+  --border:       #2c2b28;
   --border-focus: #4a4844;
 
+  --accent:       #3b8be6;
   --accent-light: #1c2c3e;
+  --link:         #8eaee0;
+  --danger-text:  #f28b82;
 
-  --code-background:              #1f1e1c;
+  --scrim:          color-mix(in srgb, #000 45%, transparent);
+  --shadow-sm:      0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md:      0 4px 14px rgba(0, 0, 0, 0.35), 0 1px 3px rgba(0, 0, 0, 0.3);
+  --shadow-overlay: 0 24px 64px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.35);
+
+  --code-background:              #161514;
   --code-token-keyword:           #c678dd;
   --code-token-string:            #98c379;
   --code-token-string-expression: #56b6c2;
@@ -203,53 +310,137 @@
    keeps hover/border/secondary tints proportional in light and dark alike. */
 :root[data-palette] {
   --bg-app:     var(--palette-background);
-  --bg-sidebar: var(--palette-background);
+  /* Sidebar and canvas, board lanes and cards were one flat tone, held apart
+     only by their borders. The sidebar (and a board's lanes, which sit on
+     its tone) steps down into the page; cards and tiles step up off it by a
+     little of the foreground — less than a hovered row, so hover and the
+     selection still read above them. A light palette, below, keeps its own. */
+  --bg-sidebar: color-mix(in oklab, var(--palette-background) 86%, #000);
   --bg-panel:   var(--palette-background);
+  --bg-raised:  color-mix(in srgb, var(--palette-background) 94%, var(--palette-foreground));
   --bg-hover:   color-mix(in srgb, var(--palette-background) 90%, var(--palette-foreground));
-  --bg-active:  var(--palette-selection, color-mix(in srgb, var(--palette-background) 82%, var(--palette-foreground)));
+  /* The selected row is a neutral lift of the page, not the palette's
+     `selection` (a heavy brown on warm themes that every list wore); where a
+     selection needs more than a lift, the component adds an accent cue. */
+  --bg-active:  color-mix(in srgb, var(--palette-background) 85%, var(--text-primary));
 
-  --text-primary:   var(--palette-foreground);
-  --text-secondary: color-mix(in srgb, var(--palette-foreground) 66%, var(--palette-background));
-  --text-tertiary:  color-mix(in srgb, var(--palette-foreground) 44%, var(--palette-background));
+  /* Muted text is mixed in linear light on a dark palette: an sRGB mix
+     comes out darker than it looks on paper, and at the old 44% tertiary fell
+     under 3:1 on half of Omarchy's themes. These hold 4.5:1 (tertiary) and
+     5.5:1 (secondary) on every bundled dark theme; light palettes override
+     below. The old faint tone stays for decoration only.
+     A palette's foreground is often a tinted tone (Gruvbox's tan): set
+     everywhere, headings, body, meta and links all came out one hue. Body
+     text keeps it; --text-primary (titles, headings, labels) is lifted half
+     way to white, so the page has a brighter top step. */
+  --text-primary:   color-mix(in srgb, var(--palette-foreground) 50%, #fff);
+  /* A step up from the bare foreground, which on a muted palette sat a
+     visible notch dimmer than headings and code. */
+  --text-body:      color-mix(in oklab, var(--palette-foreground) 75%, var(--text-primary));
+  --text-secondary: color-mix(in srgb-linear, var(--palette-foreground) 72%, var(--palette-background));
+  --text-tertiary:  color-mix(in srgb-linear, var(--palette-foreground) 60%, var(--palette-background));
+  --text-disabled:  color-mix(in srgb, var(--palette-foreground) 40%, var(--palette-background));
   --text-inverse:   var(--palette-background);
+
+  --scrim:          color-mix(in srgb, var(--palette-darker-background, var(--palette-background)) 60%, transparent);
+  --shadow-sm:      0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md:      0 4px 14px rgba(0, 0, 0, 0.35), 0 1px 3px rgba(0, 0, 0, 0.3);
+  --shadow-overlay: 0 24px 64px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.35);
 
   --border:       color-mix(in srgb, var(--palette-muted, var(--palette-foreground)) 45%, var(--palette-background));
   --border-focus: var(--palette-muted, color-mix(in srgb, var(--palette-foreground) 50%, var(--palette-background)));
 
   --accent:       var(--palette-accent, var(--palette-blue));
   --accent-light: color-mix(in srgb, var(--palette-accent, var(--palette-blue)) 18%, var(--palette-background));
+  /* Links: the palette's blue taken a third of the way to the top text tone
+     — lighter on a dark palette, deeper on a light one, and calmer either
+     way. Where the accent is a warm colour (Gruvbox, Matte Black) a link is
+     no longer one more orange thing; where the accent is the blue itself it
+     is still a step apart from the buttons. */
+  --link:         color-mix(in oklab, var(--palette-blue) 68%, var(--text-primary));
+  /* Where hue maths is understood, the link is the palette's blue turned
+     to a true blue and held in this lightness band (see the hue @supports
+     block): a teal-grey blue sat too close to a tinted body text. */
+  --link-l-min:   0.74;
+  --link-l-max:   0.86;
   --danger:       var(--palette-red);
+  /* Half the top text tone: the red of a muted palette (Miasma's is a
+     brown, Nord's a dusty rose) is too dim to read as small text alone. */
+  --danger-text:  color-mix(in oklab, var(--palette-red) 50%, var(--text-primary));
 
   --git-clean:    var(--palette-green);
   --git-dirty:    var(--palette-orange, var(--palette-yellow));
   --git-conflict: var(--palette-red);
   --git-agent:    var(--palette-magenta);
 
-  /* Tag pills: a soft wash of the colour behind text pulled toward the
-     foreground, so they read on either side of light/dark. */
+  /* Tag pills. The fill is the hue mixed into the page in oklab; the text
+     is the hue lifted toward white (toward black on a light palette, below).
+     Text pulled toward the palette's own foreground took that tint with it —
+     on Gruvbox's tan every pill came out the same olive, and priority, area
+     and status could not be told apart. Holds 4.5:1 on its fill in every
+     bundled Omarchy theme; brown, the darkest hue, takes less of itself. */
+  --tag-src-brown:  var(--palette-brown, var(--palette-orange, var(--palette-yellow)));
+  --tag-src-orange: var(--palette-orange, var(--palette-yellow));
+  --tag-src-yellow: var(--palette-yellow);
+  --tag-src-green:  var(--palette-green);
+  --tag-src-blue:   var(--palette-blue);
+  --tag-src-purple: var(--palette-magenta);
+  --tag-src-pink:   color-mix(in oklab, var(--palette-magenta) 65%, var(--palette-red));
+  --tag-src-red:    var(--palette-red);
+  /* The hue each pill is drawn from: the palette's colour, or (where the
+     engine can, see the hue @supports block below) that colour turned
+     toward its own name's hue so no two pills share one. */
+  --tag-hue-brown:  var(--tag-src-brown);
+  --tag-hue-orange: var(--tag-src-orange);
+  --tag-hue-yellow: var(--tag-src-yellow);
+  --tag-hue-green:  var(--tag-src-green);
+  --tag-hue-blue:   var(--tag-src-blue);
+  --tag-hue-purple: var(--tag-src-purple);
+  --tag-hue-pink:   var(--tag-src-pink);
+  --tag-hue-red:    var(--tag-src-red);
+  --tag-bg-hue:       30%;
+  --tag-fg-hue:       45%;
+  --tag-fg-hue-brown: 35%;
+  --tag-fg-toward:    #fff;
   --tag-gray-bg:   color-mix(in srgb, var(--palette-muted, var(--palette-foreground)) 40%, var(--palette-background));
   --tag-gray-fg:   var(--palette-foreground);
-  --tag-brown-bg:  color-mix(in srgb, var(--palette-brown, var(--palette-orange, var(--palette-yellow))) 24%, var(--palette-background));
-  --tag-brown-fg:  color-mix(in srgb, var(--palette-brown, var(--palette-orange, var(--palette-yellow))) 70%, var(--palette-foreground));
-  --tag-orange-bg: color-mix(in srgb, var(--palette-orange, var(--palette-yellow)) 22%, var(--palette-background));
-  --tag-orange-fg: color-mix(in srgb, var(--palette-orange, var(--palette-yellow)) 75%, var(--palette-foreground));
-  --tag-yellow-bg: color-mix(in srgb, var(--palette-yellow) 22%, var(--palette-background));
-  --tag-yellow-fg: color-mix(in srgb, var(--palette-yellow) 75%, var(--palette-foreground));
-  --tag-green-bg:  color-mix(in srgb, var(--palette-green) 22%, var(--palette-background));
-  --tag-green-fg:  color-mix(in srgb, var(--palette-green) 75%, var(--palette-foreground));
-  --tag-blue-bg:   color-mix(in srgb, var(--palette-blue) 22%, var(--palette-background));
-  --tag-blue-fg:   color-mix(in srgb, var(--palette-blue) 75%, var(--palette-foreground));
-  --tag-purple-bg: color-mix(in srgb, var(--palette-magenta) 22%, var(--palette-background));
-  --tag-purple-fg: color-mix(in srgb, var(--palette-magenta) 75%, var(--palette-foreground));
-  --tag-pink-bg:   color-mix(in srgb, color-mix(in srgb, var(--palette-magenta) 65%, var(--palette-red)) 22%, var(--palette-background));
-  --tag-pink-fg:   color-mix(in srgb, color-mix(in srgb, var(--palette-magenta) 65%, var(--palette-red)) 75%, var(--palette-foreground));
-  --tag-red-bg:    color-mix(in srgb, var(--palette-red) 22%, var(--palette-background));
-  --tag-red-fg:    color-mix(in srgb, var(--palette-red) 75%, var(--palette-foreground));
+  --tag-brown-bg:  color-mix(in oklab, var(--tag-hue-brown) var(--tag-bg-hue), var(--palette-background));
+  --tag-brown-fg:  color-mix(in oklab, var(--tag-hue-brown) var(--tag-fg-hue-brown), var(--tag-fg-toward));
+  --tag-orange-bg: color-mix(in oklab, var(--tag-hue-orange) var(--tag-bg-hue), var(--palette-background));
+  --tag-orange-fg: color-mix(in oklab, var(--tag-hue-orange) var(--tag-fg-hue), var(--tag-fg-toward));
+  --tag-yellow-bg: color-mix(in oklab, var(--tag-hue-yellow) var(--tag-bg-hue), var(--palette-background));
+  --tag-yellow-fg: color-mix(in oklab, var(--tag-hue-yellow) var(--tag-fg-hue), var(--tag-fg-toward));
+  --tag-green-bg:  color-mix(in oklab, var(--tag-hue-green) var(--tag-bg-hue), var(--palette-background));
+  --tag-green-fg:  color-mix(in oklab, var(--tag-hue-green) var(--tag-fg-hue), var(--tag-fg-toward));
+  --tag-blue-bg:   color-mix(in oklab, var(--tag-hue-blue) var(--tag-bg-hue), var(--palette-background));
+  --tag-blue-fg:   color-mix(in oklab, var(--tag-hue-blue) var(--tag-fg-hue), var(--tag-fg-toward));
+  --tag-purple-bg: color-mix(in oklab, var(--tag-hue-purple) var(--tag-bg-hue), var(--palette-background));
+  --tag-purple-fg: color-mix(in oklab, var(--tag-hue-purple) var(--tag-fg-hue), var(--tag-fg-toward));
+  --tag-pink-bg:   color-mix(in oklab, var(--tag-hue-pink) var(--tag-bg-hue), var(--palette-background));
+  --tag-pink-fg:   color-mix(in oklab, var(--tag-hue-pink) var(--tag-fg-hue), var(--tag-fg-toward));
+  --tag-red-bg:    color-mix(in oklab, var(--tag-hue-red) var(--tag-bg-hue), var(--palette-background));
+  --tag-red-fg:    color-mix(in oklab, var(--tag-hue-red) var(--tag-fg-hue), var(--tag-fg-toward));
+  /* The fill's chroma, where the engine can set it (see the @supports block
+     below): muted palettes (Gruvbox's blue is a grey-teal) still get a fill
+     that reads as its hue, and vivid ones are kept from shouting. */
+  /* A floor high enough that a muted hue (a brown) is still a tint beside a
+     vivid one (a blue), not a grey pill among coloured ones. */
+  --tag-c-min: 0.06;
+  --tag-c-max: 0.08;
+  /* The derived chart ramp's lightness band, and which way its lighter
+     series step (up on a dark page, down on a light one). */
+  --chart-l-min: 0.68;
+  --chart-l-max: 0.80;
+  --chart-lift:  1;
+  /* A single series' ceiling: on a pale page a lighter bar fell under 3:1. */
+  --chart-single-l-max: 0.80;
 
-  /* Chart series: the theme's own colours at full strength (a tag's are
-     pulled toward the text colour, which makes a dozen of them look alike),
-     then blends of neighbours for the rest. */
-  --chart-1:  var(--palette-blue);
+  /* Chart series, where the engine cannot do hue maths: the theme's own
+     colours at full strength, then blends of neighbours for the rest. A
+     palette's terminal colours are not spread for charting, though (Gruvbox's
+     blue and cyan are both teal, its green and yellow both olive), so the hue
+     @supports block below replaces these with a ramp that is. */
+  --chart-1:  color-mix(in oklab, var(--palette-blue) 65%, var(--palette-cyan, var(--palette-green)));
   --chart-2:  var(--palette-orange, var(--palette-yellow));
   --chart-3:  var(--palette-green);
   --chart-4:  var(--palette-red);
@@ -263,14 +454,128 @@
   --chart-12: color-mix(in srgb, var(--palette-blue) 50%, var(--palette-magenta));
 
   /* Code tokens: the palette's own colour names, so highlighted code matches
-     the terminal's. */
-  --code-background:              color-mix(in srgb, var(--palette-background) 94%, var(--palette-foreground));
+     the terminal's. The block is an inset, a step darker than the page, so
+     it does not read as one more tinted box beside a callout. */
+  --code-background:              color-mix(in srgb, var(--palette-background) 80%, #000);
   --code-token-keyword:           var(--palette-magenta);
   --code-token-string:            var(--palette-green);
   --code-token-string-expression: var(--palette-cyan, var(--palette-blue));
   --code-token-constant:          var(--palette-yellow);
   --code-token-function:          var(--palette-blue);
   --code-token-parameter:         var(--palette-red);
+}
+
+/* Where relative colours are understood, each pill's fill keeps the mix's
+   lightness and hue but its chroma is doubled and held between --tag-c-min
+   and --tag-c-max. Elsewhere the plain mix above stands. */
+@supports (color: oklch(from red l clamp(0, c, 1) h)) {
+  :root[data-palette] {
+    --tag-brown-bg:  oklch(from color-mix(in oklab, var(--tag-hue-brown) var(--tag-bg-hue), var(--palette-background)) l clamp(var(--tag-c-min), c * 2, var(--tag-c-max)) h);
+    --tag-orange-bg: oklch(from color-mix(in oklab, var(--tag-hue-orange) var(--tag-bg-hue), var(--palette-background)) l clamp(var(--tag-c-min), c * 2, var(--tag-c-max)) h);
+    --tag-yellow-bg: oklch(from color-mix(in oklab, var(--tag-hue-yellow) var(--tag-bg-hue), var(--palette-background)) l clamp(var(--tag-c-min), c * 2, var(--tag-c-max)) h);
+    --tag-green-bg:  oklch(from color-mix(in oklab, var(--tag-hue-green) var(--tag-bg-hue), var(--palette-background)) l clamp(var(--tag-c-min), c * 2, var(--tag-c-max)) h);
+    --tag-blue-bg:   oklch(from color-mix(in oklab, var(--tag-hue-blue) var(--tag-bg-hue), var(--palette-background)) l clamp(var(--tag-c-min), c * 2, var(--tag-c-max)) h);
+    --tag-purple-bg: oklch(from color-mix(in oklab, var(--tag-hue-purple) var(--tag-bg-hue), var(--palette-background)) l clamp(var(--tag-c-min), c * 2, var(--tag-c-max)) h);
+    --tag-pink-bg:   oklch(from color-mix(in oklab, var(--tag-hue-pink) var(--tag-bg-hue), var(--palette-background)) l clamp(var(--tag-c-min), c * 2, var(--tag-c-max)) h);
+    --tag-red-bg:    oklch(from color-mix(in oklab, var(--tag-hue-red) var(--tag-bg-hue), var(--palette-background)) l clamp(var(--tag-c-min), c * 2, var(--tag-c-max)) h);
+  }
+}
+
+/* Categorical colour on a palette, where hue maths is understood. Every
+   series and pill has a home hue — the stock ramp's, spread round the wheel
+   so each differs from the next — and the palette's colour of that name is
+   turned toward it, keeping at most a few degrees of its own lean, so two
+   names can no longer land on one hue (Gruvbox's teal blue and teal cyan,
+   olive green and olive lime, and its magenta, pink and red). Lightness and
+   chroma are the palette's, held in a band so a muted theme still tells a
+   dozen series apart and a vivid one does not shout; on every bundled
+   Omarchy theme the closest pair of series is then no closer (in oklab)
+   than the stock light ramp's closest pair. The hue form is
+   `calc(HOME + clamp(-6, mod(h + 180 - HOME, 360) - 180, 6))`: the signed
+   distance from home, wrapped round 360° and capped. */
+@supports (color: oklch(from red l c calc(mod(h + 30, 360)))) {
+  :root[data-palette] {
+    --chart-1:  oklch(from var(--palette-blue) clamp(var(--chart-l-min), l, var(--chart-l-max)) clamp(0.1, c, 0.16) calc(250 + clamp(-6, mod(h - 70, 360) - 180, 6)));
+    --chart-2:  oklch(from var(--palette-orange, var(--palette-yellow)) clamp(var(--chart-l-min), l, var(--chart-l-max)) clamp(0.1, c, 0.16) calc(58 + clamp(-6, mod(h + 122, 360) - 180, 6)));
+    --chart-3:  oklch(from var(--palette-green) clamp(var(--chart-l-min), l, var(--chart-l-max)) clamp(0.1, c, 0.16) calc(150 + clamp(-6, mod(h + 30, 360) - 180, 6)));
+    --chart-4:  oklch(from var(--palette-red) clamp(var(--chart-l-min), l, var(--chart-l-max)) clamp(0.1, c, 0.16) calc(22 + clamp(-6, mod(h + 158, 360) - 180, 6)));
+    --chart-5:  oklch(from var(--palette-magenta) clamp(var(--chart-l-min), l, var(--chart-l-max)) clamp(0.1, c, 0.16) calc(310 + clamp(-6, mod(h - 130, 360) - 180, 6)));
+    --chart-6:  oklch(from var(--palette-yellow) calc(clamp(var(--chart-l-min), l, var(--chart-l-max)) + 0.06 * var(--chart-lift)) clamp(0.1, c, 0.16) calc(94 + clamp(-6, mod(h + 86, 360) - 180, 6)));
+    --chart-7:  oklch(from var(--palette-cyan, var(--palette-blue)) calc(clamp(var(--chart-l-min), l, var(--chart-l-max)) + 0.04 * var(--chart-lift)) clamp(0.1, c, 0.16) calc(190 + clamp(-6, mod(h - 10, 360) - 180, 6)));
+    --chart-8:  oklch(from var(--palette-magenta) calc(clamp(var(--chart-l-min), l, var(--chart-l-max)) + 0.05 * var(--chart-lift)) clamp(0.1, c, 0.16) calc(345 + clamp(-6, mod(h - 165, 360) - 180, 6)));
+    --chart-9:  oklch(from var(--palette-brown, var(--palette-orange, var(--palette-yellow))) clamp(var(--chart-l-min), l, var(--chart-l-max)) clamp(0.045, c, 0.065) calc(58 + clamp(-6, mod(h + 122, 360) - 180, 6)));
+    --chart-10: oklch(from var(--palette-blue) calc(clamp(var(--chart-l-min), l, var(--chart-l-max)) + 0.04 * var(--chart-lift)) clamp(0.02, c, 0.035) calc(250 + clamp(-6, mod(h - 70, 360) - 180, 6)));
+    --chart-11: oklch(from var(--palette-green) calc(clamp(var(--chart-l-min), l, var(--chart-l-max)) + 0.06 * var(--chart-lift)) clamp(0.1, c, 0.16) calc(122 + clamp(-6, mod(h + 58, 360) - 180, 6)));
+    --chart-12: oklch(from var(--palette-blue) calc(clamp(var(--chart-l-min), l, var(--chart-l-max)) - 0.03 * var(--chart-lift)) clamp(0.1, c, 0.16) calc(280 + clamp(-6, mod(h - 100, 360) - 180, 6)));
+    /* The accent, softened into the page, in the ramp's lightness band:
+       ≥ 3:1 on the page whatever the accent's own lightness. */
+    --chart-single: oklch(from color-mix(in oklab, var(--accent) 80%, var(--bg-panel)) clamp(var(--chart-l-min), l, var(--chart-single-l-max)) c h);
+
+    /* Pills: the same turn, a little looser (they also differ in name and
+       fill), with a floor on chroma so a monochrome theme's pills are not
+       nine greys. Fill and text are then mixed as above, and still hold
+       4.5:1 on every bundled theme. */
+    --tag-hue-brown:  oklch(from var(--tag-src-brown)  l max(0.07, c) calc(57 + clamp(-8, mod(h + 123, 360) - 180, 8)));
+    --tag-hue-orange: oklch(from var(--tag-src-orange) l max(0.07, c) calc(62 + clamp(-8, mod(h + 118, 360) - 180, 8)));
+    --tag-hue-yellow: oklch(from var(--tag-src-yellow) l max(0.07, c) calc(92 + clamp(-8, mod(h + 88, 360) - 180, 8)));
+    --tag-hue-green:  oklch(from var(--tag-src-green)  l max(0.07, c) calc(154 + clamp(-8, mod(h + 26, 360) - 180, 8)));
+    --tag-hue-blue:   oklch(from var(--tag-src-blue)   l max(0.07, c) calc(240 + clamp(-8, mod(h - 60, 360) - 180, 8)));
+    --tag-hue-purple: oklch(from var(--tag-src-purple) l max(0.07, c) calc(300 + clamp(-8, mod(h - 120, 360) - 180, 8)));
+    --tag-hue-pink:   oklch(from var(--tag-src-pink)   l max(0.07, c) calc(344 + clamp(-8, mod(h - 164, 360) - 180, 8)));
+    --tag-hue-red:    oklch(from var(--tag-src-red)    l max(0.07, c) calc(20 + clamp(-8, mod(h + 160, 360) - 180, 8)));
+
+    /* Links: the pill's true blue at the link's lightness, with enough
+       chroma to read as a colour beside the body text (a grey-teal blue
+       did not), not so much that it shouts. ≥ 4.8:1 on every bundled
+       Omarchy theme, and plainly apart from its body text. */
+    --link: oklch(from var(--tag-hue-blue) clamp(var(--link-l-min), l, var(--link-l-max)) clamp(0.08, c, 0.12) h);
+
+    /* Muted text tiers differ in colour as well as lightness: a tinted
+       foreground (Gruvbox's tan) left secondary and tertiary one warm tone a
+       notch apart. Each keeps its lightness — and so its contrast — and
+       sheds chroma toward grey, the tertiary more. */
+    --text-secondary: oklch(from color-mix(in srgb-linear, var(--palette-foreground) 72%, var(--palette-background)) l calc(c * 0.6) h);
+    --text-tertiary:  oklch(from color-mix(in srgb-linear, var(--palette-foreground) 60%, var(--palette-background)) l calc(c * 0.3) h);
+  }
+}
+
+/* A light palette: mixing in linear light washes text out on a pale ground,
+   so the mixes go back to sRGB and lean harder on the foreground (rose-pine
+   and Catppuccin Latte ship a foreground only ~7:1 on their background).
+   The top step goes toward black instead of white, and so does tag text; a
+   pill's fill takes less of its hue, so it stays a tint on pale paper. */
+:root[data-palette][data-theme="light"] {
+  --text-primary:   color-mix(in srgb, var(--palette-foreground) 70%, #000);
+  --tag-bg-hue:       18%;
+  --tag-fg-hue:       55%;
+  --tag-fg-hue-brown: 75%;
+  --tag-fg-toward:    #000;
+  --tag-c-min:        0.03;
+  --tag-c-max:        0.055;
+  --chart-l-min:      0.52;
+  --chart-l-max:      0.64;
+  --chart-lift:       -1;
+  --chart-single-l-max: 0.60;
+  --link-l-min:       0.40;
+  --link-l-max:       0.52;
+  --code-background:  color-mix(in srgb, var(--palette-background) 95%, var(--palette-foreground));
+  --text-secondary: color-mix(in srgb, var(--palette-foreground) 92%, var(--palette-background));
+  --text-tertiary:  color-mix(in srgb, var(--palette-foreground) 84%, var(--palette-background));
+  --text-disabled:  color-mix(in srgb, var(--palette-foreground) 50%, var(--palette-background));
+  --scrim:          color-mix(in srgb, var(--palette-foreground) 22%, transparent);
+  --danger-text:    color-mix(in oklab, var(--palette-red) 60%, var(--text-primary));
+  --bg-sidebar:     color-mix(in srgb, var(--palette-background) 96%, var(--palette-foreground));
+  --bg-raised:      var(--bg-panel);
+  --shadow-sm:      0 1px 2px rgba(0, 0, 0, 0.06), 0 1px 3px rgba(0, 0, 0, 0.05);
+  --shadow-md:      0 4px 14px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.06);
+  --shadow-overlay: 0 24px 64px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+/* Native controls (scrollbars, date pickers, checkboxes) follow the theme. */
+:root { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { color-scheme: dark; }
 }
 
 /* ── Viewport ───────────────────────────────────────────────────────────────
@@ -301,6 +606,7 @@
   --text-base: 17px;
   --text-lg:   20px;
   --text-xl:   26px;
+  --text-2xl:  32px;
 }
 
 /* ── Motion off ─────────────────────────────────────────────────────────────

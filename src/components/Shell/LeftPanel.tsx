@@ -1,6 +1,6 @@
 import {
   useState, useEffect, useRef, useMemo, useCallback, forwardRef, useImperativeHandle,
-  KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, Fragment,
+  KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode,
 } from "react";
 import { shortcutFor, SHORTCUTS, ShortcutId, isMac } from "../../lib/keymap";
 import { NoteEntry, SearchHit, AgentBranch, TrashEntry } from "../../lib/commands";
@@ -8,7 +8,7 @@ import { commands } from "../../lib/commands";
 import { capabilities } from "../../lib/host";
 import {
   buildTree, buildCollectionNodes, attachCollections, flattenTree, displayTitle, folderNotePath,
-  ExplorerSort, SORT_FIELDS,
+  ExplorerSort, SORT_FIELDS, TreeNode,
 } from "../../lib/fileTree";
 import { useDropTarget } from "../../hooks/usePointerDrag";
 import { FileTree, LeafRow, ActionRow, TreeActions, A11yFor, NEW_NOTE_HINT, COLLECTION_DRAG } from "./FileTree";
@@ -18,9 +18,11 @@ import {
   GettingStarted, GettingStartedStep, loadGettingStartedDismissed, saveGettingStartedDismissed,
 } from "./GettingStarted";
 import { TreeRow, useRovingRows, useTypeAhead } from "./treeRows";
+import { folderLabel, withoutTemplates, noteName } from "../../lib/results";
+import { Kbd } from "./Kbd";
 import {
   CloseIcon, StarFilledIcon, PlusIcon, SearchIcon, GraphIcon, GearIcon, ChevronRightIcon,
-  FolderPlusIcon, FileIcon, DatabaseIcon, TrashIcon, SparkleIcon, SortIcon,
+  FolderPlusIcon, FileIcon, DatabaseIcon, TrashIcon, PackageIcon, SortIcon,
 } from "./icons";
 import styles from "./LeftPanel.module.css";
 // The sort menu borrows the context menu's look, so every popover in the tree matches.
@@ -111,10 +113,11 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
     if (!query.trim()) { setSearchResults(null); return; }
     searchTimer.current = setTimeout(async () => {
       try {
-        setSearchResults(await commands.searchNotes(query));
+        // Templates are moulds, not notes: only a query for templates/ finds them.
+        setSearchResults(withoutTemplates(await commands.searchNotes(query), query));
       } catch {
         const q = query.toLowerCase();
-        setSearchResults(notes.filter((n) =>
+        setSearchResults(withoutTemplates(notes, query).filter((n) =>
           n.title.toLowerCase().includes(q) || n.tags.some((t) => t.toLowerCase().includes(q)),
         ).map((n) => ({ ...n, snippet: "" })));
       }
@@ -240,20 +243,6 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
     setNewFolderIn(parentPath);
   }, [toggleDir, toggleSection]);
 
-  // One tree: folders, then the collections that live at each level (by their
-  // page's `parent:`, top level otherwise), then notes. Rows never appear.
-  const notesTree = useMemo(() => {
-    const { roots, underFolder } = buildCollectionNodes(notes);
-    return attachCollections(buildTree(notes, "notes/", dirs, explorerSort), roots, underFolder);
-  }, [notes, dirs, explorerSort]);
-  const templateTree = useMemo(() => buildTree(notes, "templates/", [], explorerSort), [notes, explorerSort]);
-  // Recent notes that still exist, in order — a renamed or trashed one drops out.
-  const recentNotes = useMemo(() => {
-    const byPath = new Map(notes.map((n) => [n.path, n]));
-    return recent.map((p) => byPath.get(p)).filter((n): n is NoteEntry => !!n);
-  }, [notes, recent]);
-
-
   // A pack's front page — Budget, Habits, Nutrition — is a database page with
   // nothing above it. They were below however many notes the tree happened to
   // hold, which on a phone is a scroll past everything to reach the thing you
@@ -265,7 +254,23 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
     [notes],
   );
 
-  const collectionCount = useMemo(() => new Set(notes.map((n) => n.path.match(/^collections\/([^/]+)\//)?.[1]).filter(Boolean)).size, [notes]);
+  // One tree: folders, then the collections that live at each level (by their
+  // page's `parent:`, top level otherwise), then notes. Rows never appear.
+  // Top-level collections already listed under Databases are left out, so a
+  // database is listed once; ones nested in a notes folder stay with it.
+  const notesTree = useMemo(() => {
+    const { roots, underFolder } = buildCollectionNodes(notes);
+    const listed = new Set(dashboards.map((n) => n.path));
+    const here = roots.filter((c) => !listed.has(c.path));
+    return attachCollections(buildTree(notes, "notes/", dirs, explorerSort), here, underFolder);
+  }, [notes, dirs, explorerSort, dashboards]);
+  const templateTree = useMemo(() => buildTree(notes, "templates/", [], explorerSort), [notes, explorerSort]);
+  // Recent notes that still exist, in order — a renamed or trashed one drops out.
+  const recentNotes = useMemo(() => {
+    const byPath = new Map(notes.map((n) => [n.path, n]));
+    return recent.map((p) => byPath.get(p)).filter((n): n is NoteEntry => !!n);
+  }, [notes, recent]);
+
 
   const handleDeleteCollection = useCallback(async (name: string) => {
     if (!window.confirm(`Move the collection "${name}" to the trash? Its rows, page and row templates go in one by one and can each be restored.`)) return;
@@ -331,6 +336,12 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
   }), [treeActions]);
 
   const notesCount = useMemo(() => notes.filter((n) => n.path.startsWith("notes/")).length, [notes]);
+  // The section counts what it shows: notes plus the collections left in its tree.
+  const treeCollectionCount = useMemo(() => {
+    const walk = (nodes: TreeNode[]): number =>
+      nodes.reduce((sum, n) => sum + (n.type === "collection" ? 1 : 0) + (n.type === "file" ? 0 : walk(n.children)), 0);
+    return walk(notesTree);
+  }, [notesTree]);
 
   // ── Getting started ────────────────────────────────────────────────────
 
@@ -377,7 +388,7 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
 
     if (searchResults) {
       for (const n of searchResults) {
-        out.push({ id: `result:${n.path}`, kind: "note", label: displayTitle(n), depth: 0, parentId: null, path: n.path, folder: dirOf(n.path) });
+        out.push({ id: `result:${n.path}`, kind: "note", label: noteName(n), depth: 0, parentId: null, path: n.path, folder: dirOf(n.path) });
       }
       return out;
     }
@@ -417,7 +428,7 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
         const note = notes.find((n) => n.path === path);
         if (!note) continue;
         out.push({
-          id: `fav:${path}`, kind: "note", label: displayTitle(note), depth: 1, parentId: pid, path, folder: dirOf(path),
+          id: `fav:${path}`, kind: "note", label: noteName(note), depth: 1, parentId: pid, path, folder: dirOf(path),
           remove: () => onToggleFavorite(path),
         });
       }
@@ -433,7 +444,7 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
     if (recentNotes.length > 0) {
       const pid = section("recent", "Recent");
       if (pid) for (const note of recentNotes) {
-        out.push({ id: `recent:${note.path}`, kind: "note", label: displayTitle(note), depth: 1, parentId: pid, path: note.path, folder: dirOf(note.path) });
+        out.push({ id: `recent:${note.path}`, kind: "note", label: noteName(note), depth: 1, parentId: pid, path: note.path, folder: dirOf(note.path) });
       }
     }
 
@@ -605,13 +616,15 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
           <input
             ref={searchRef}
             className={styles.searchInput}
-            placeholder={`Search…  /`}
+            placeholder="Search…"
             title={`Search notes (/ from the tree · ${shortcutFor("quick-switcher")} to jump anywhere)`}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleSearchKeyDown}
           />
-          {query && <button className={styles.clearBtn} tabIndex={-1} onClick={() => setQuery("")} title="Clear search"><CloseIcon size={13} /></button>}
+          {query
+            ? <button className={styles.clearBtn} tabIndex={-1} onClick={() => setQuery("")} title="Clear search"><CloseIcon size={13} /></button>
+            : <Kbd className={styles.searchKey}>/</Kbd>}
         </div>
       </div>
 
@@ -626,25 +639,32 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
         {searchResults ? (
           <div className={styles.searchResults}>
             {searchResults.length === 0 && <p className={styles.empty}>No matches for "{query}"</p>}
+            {searchResults.length > 0 && (
+              <p className={styles.resultCount}>{searchResults.length} {searchResults.length === 1 ? "note" : "notes"}</p>
+            )}
             {searchResults.map((n) => (
-              <Fragment key={n.path}>
-                <LeafRow
-                  id={`result:${n.path}`}
-                  a11y={a11y}
-                  depth={-1}
-                  selected={n.path === selectedPath}
-                  icon={n.icon ? <span className={styles.emoji}>{n.icon}</span> : <FileIcon />}
-                  label={displayTitle(n)}
-                  hint={dirOf(n.path).replace(/\/$/, "")}
-                  title={n.path}
-                  onClick={() => onSelect(n.path)}
-                />
+              <LeafRow
+                key={n.path}
+                id={`result:${n.path}`}
+                a11y={a11y}
+                depth={-1}
+                selected={n.path === selectedPath}
+                icon={n.icon ? <span className={styles.emoji}>{n.icon}</span> : <FileIcon />}
+                label={noteName(n)}
+                title={n.path}
+                className={`${styles.resultRow} ${n.path === selectedPath ? styles.resultCurrent : ""}`}
+                onClick={() => onSelect(n.path)}
+                // Where the note lives, by its folder's own name (the full
+                // path is the row's tooltip): quiet, after a short title,
+                // under a long one, so the title is never cut for it.
+                trailing={folderLabel(n.path) ? <span className={styles.resultFolder}>{folderLabel(n.path).split(" / ").pop()}</span> : undefined}
+              >
                 {n.snippet && (
-                  <div className={styles.resultSnippet} onClick={() => onSelect(n.path)}>
+                  <div className={styles.resultSnippet}>
                     <Snippet text={n.snippet} />
                   </div>
                 )}
-              </Fragment>
+              </LeafRow>
             ))}
           </div>
         ) : (
@@ -662,7 +682,7 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
                       depth={0}
                       selected={path === selectedPath}
                       icon={note.icon ? <span className={styles.emoji}>{note.icon}</span> : <FileIcon />}
-                      label={displayTitle(note)}
+                      label={noteName(note)}
                       title={`${path} · Delete unpins`}
                       onClick={() => onSelect(path)}
                       trailing={
@@ -707,7 +727,7 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
                     depth={0}
                     selected={note.path === selectedPath}
                     icon={note.icon ? <span className={styles.emoji}>{note.icon}</span> : <FileIcon />}
-                    label={displayTitle(note)}
+                    label={noteName(note)}
                     hint={dirOf(note.path).replace(/\/$/, "")}
                     title={note.path}
                     onClick={() => onSelect(note.path)}
@@ -719,7 +739,7 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
             <Section
               {...sectionProps("notes")}
               label="Notes"
-              count={notesCount + collectionCount}
+              count={notesCount + treeCollectionCount}
               actions={[
                 { title: NEW_NOTE_HINT, icon: <PlusIcon size={13} />, run: () => onNewNote() },
                 { title: "New folder", icon: <FolderPlusIcon size={13} />, run: () => requestNewFolder("notes/") },
@@ -765,7 +785,7 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
               label="Templates"
               count={templateTree.length}
               actions={[
-                ...(onOpenMarketplace ? [{ title: `Browse templates (${shortcutFor("marketplace")})`, icon: <SparkleIcon size={13} />, run: onOpenMarketplace }] : []),
+                ...(onOpenMarketplace ? [{ title: `Browse templates (${shortcutFor("marketplace")})`, icon: <PackageIcon size={13} />, run: onOpenMarketplace }] : []),
                 { title: "New template", icon: <PlusIcon size={13} />, run: () => onNewNote("templates") },
               ]}
             >
@@ -795,7 +815,7 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
                   id="action:templates-more"
                   a11y={a11y}
                   depth={0}
-                  icon={<SparkleIcon size={12} />}
+                  icon={<PackageIcon size={12} />}
                   action="Get more templates"
                   title="Browse the template marketplace — note templates and collections, installed as plain files"
                   onClick={onOpenMarketplace}
@@ -858,7 +878,7 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
             onClick={onOpenMarketplace}
             title={`Browse templates (${shortcutFor("marketplace")}) — note templates and collections, installed as plain files`}
           >
-            <SparkleIcon size={15} />
+            <PackageIcon size={15} />
             <span>Templates</span>
           </button>
         )}

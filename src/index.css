@@ -28,18 +28,40 @@ html, body {
   padding: env(safe-area-inset-top, 0) env(safe-area-inset-right, 0) env(safe-area-inset-bottom, 0) env(safe-area-inset-left, 0);
 }
 
+/* The chrome speaks one face: the UI sans is set once here and inherited by
+   everything, form controls included (below). The page body switches to
+   --font-prose in the editor's own stylesheet, and only there. */
 body {
   font-family: var(--font-sans);
   font-size: var(--text-base);
   line-height: 1.5;
+  color: var(--text-primary);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+  accent-color: var(--accent);
 }
 
-/* Focus: no ring for mouse clicks, a clear accent ring for keyboard users.
-   Element+pseudo selectors (specificity 0,1,1) intentionally override the
-   per-component `outline: none` declared on inputs/buttons (0,1,0). */
+/* Form controls don't inherit type by default: WebKitGTK draws buttons,
+   inputs and selects in the toolkit's face (an Arial look-alike) at its own
+   size and colour. Inherit, so a button is set like the text around it. */
+button, input, select, textarea {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+}
+
+::selection {
+  background: var(--selection);
+}
+
+/* Focus: no ring for mouse clicks or programmatic focus, one accent ring for
+   keyboard users. Element+pseudo selectors (specificity 0,1,1) intentionally
+   override the per-component `outline: none` declared on inputs/buttons
+   (0,1,0). A component that draws its own ring instead (a search field inside
+   a bordered box, an inset ring on a tree row) overrides with a class plus the
+   element or attribute — this file loads after the components' styles, so a
+   tie with `[tabindex]:focus-visible` (0,2,0) goes to the ring here. */
 :focus {
   outline: none;
 }
@@ -50,9 +72,33 @@ textarea:focus-visible,
 select:focus-visible,
 a:focus-visible,
 [tabindex]:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: var(--focus-ring);
   outline-offset: 1px;
-  border-radius: var(--radius-sm);
+}
+
+/* Disabled: one treatment (tokens.css --disabled-opacity). Element+pseudo
+   selectors, so a component's own `.x:disabled` still wins — it should use
+   the token too. */
+button:disabled,
+input:disabled,
+textarea:disabled,
+select:disabled {
+  opacity: var(--disabled-opacity);
+  cursor: default;
+}
+
+/* A dialog takes focus so Tab starts inside it, not to invite typing: the
+   dialog itself is never ringed, its controls are. */
+[role="dialog"]:focus,
+[role="dialog"]:focus-visible {
+  outline: none;
+}
+
+/* Keyboard hints (Esc, /, Ctrl+K) mean nothing on a touch screen, nor at
+   phone width, where the layout is the touch one. Mark a hint `kbd-hint`. */
+:root[data-viewport="phone"] .kbd-hint { display: none !important; }
+@media (hover: none) and (pointer: coarse) {
+  .kbd-hint { display: none !important; }
 }
 
 /* The rich-text editor is a focusable contenteditable — it must never get the
@@ -74,12 +120,53 @@ a:focus-visible,
   outline: none !important;
 }
 
-/* BlockNote's checkbox is 12px wide: a fingertip misses it more often than it
-   hits. On a phone give it a box worth aiming at. */
+/* Checklist boxes. BlockNote's native checkbox is a 12px grey square that
+   reads as disabled; this one is an outlined box in the tertiary tone,
+   centred on the first line of its item, filled with the accent once ticked.
+   Only the wrapper is one line of the item's text tall (BlockNote gives both
+   it and the input a 24px height); the box itself stays square, never
+   stretched to the line. */
+.bn-block-content[data-content-type="checkListItem"] > div:has(> input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  height: 1lh;
+}
+.bn-block-content[data-content-type="checkListItem"] input[type="checkbox"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: inline-grid;
+  place-content: center;
+  box-sizing: border-box;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  aspect-ratio: 1;
+  margin: 0 10px 0 2px;
+  border: 1.5px solid var(--text-tertiary);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) ease, border-color var(--motion-fast) ease;
+}
+.bn-block-content[data-content-type="checkListItem"] input[type="checkbox"]:hover {
+  border-color: var(--text-secondary);
+}
+.bn-block-content[data-content-type="checkListItem"] input[type="checkbox"]:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.bn-block-content[data-content-type="checkListItem"] input[type="checkbox"]:checked::before {
+  content: "";
+  width: 11px;
+  height: 11px;
+  background: var(--text-inverse);
+  clip-path: polygon(14% 44%, 0 58%, 40% 96%, 100% 22%, 86% 8%, 39% 66%);
+}
+/* A phone needs a box worth aiming at; the gap beside it widens the target. */
 :root[data-viewport="phone"] .bn-block-content[data-content-type="checkListItem"] input[type="checkbox"] {
-  width: 26px;
-  height: 26px;
-  margin-inline-end: 8px;
+  width: 20px;
+  height: 20px;
+  margin-inline-end: 10px;
 }
 
 /* Strike through a ticked todo based on the LIVE checkbox state. BlockNote keys
@@ -87,6 +174,16 @@ a:focus-visible,
    flickered; the checkbox's own `:checked` is always in sync. */
 .bn-block-content[data-content-type="checkListItem"]:has(input[type="checkbox"]:checked) .bn-inline-content {
   text-decoration: line-through !important;
+  text-decoration-color: var(--text-tertiary) !important;
+  color: var(--text-secondary);
+}
+/* A line through an inline code chip breaks at its padding and sits at the
+   mono face's height, so it reads as damage. An inline-block is not crossed
+   by its parent's line: the chip is dimmed with the rest of the item instead. */
+.bn-block-content[data-content-type="checkListItem"]:has(input[type="checkbox"]:checked) .bn-inline-content code {
+  display: inline-block;
+  max-width: 100%;
+  opacity: 0.75;
 }
 
 /* ── Columns ───────────────────────────────────────────────────────────────

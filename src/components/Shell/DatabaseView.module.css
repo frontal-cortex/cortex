@@ -49,6 +49,18 @@
   margin-top: 40px;
 }
 
+/* A collection's views speak in the UI's voice, not the page's: the prose
+   face's old-style figures dip below the line, and data should read as data.
+   Everything inside — tabs, toolbar, rows, popovers — inherits this. */
+.views {
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-variant-numeric: lining-nums tabular-nums;
+  line-height: 1.45;
+  color: var(--text-primary);
+  min-width: 0;
+}
+
 /* Tab bar */
 .tabBar {
   position: relative;
@@ -60,12 +72,14 @@
   margin-bottom: var(--space-2);
 }
 
-/* Tabs stay on one line and scroll sideways; a fade says there is more. */
+/* Tabs stay on one line and scroll sideways; a fade says there is more
+   (useScrollFade). The strip is as wide as its tabs, so "+" (add view)
+   follows the last one and "+ New" keeps the far end. */
 .tabs {
   display: flex;
   align-items: center;
   gap: 2px;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
@@ -76,10 +90,12 @@
   display: none;
 }
 
-.tabsFade {
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
-  mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+/* A swipe through the tabs comes to rest on a tab, not halfway across one. */
+:root[data-viewport="phone"] .tabs {
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: 24px;
 }
+:root[data-viewport="phone"] .tab { scroll-snap-align: start; }
 
 .tab {
   position: relative;
@@ -214,21 +230,13 @@
   width: 16px;
 }
 
+/* "+ New": the shared primary button (`btn btn-primary`), placed here. It
+   is shorter than a tab and centred on the tabs' labels, which sit 1px
+   above the bar's middle (the active tab's underline takes the bottom). */
 .newBtn {
   flex: none;
-  border: 1px solid var(--accent);
-  background: var(--accent);
-  color: var(--text-inverse);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  border-radius: var(--radius-sm);
-  padding: 4px 12px;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-
-.newBtn:hover {
-  filter: brightness(1.05);
+  margin-left: auto;
+  margin-bottom: 2px;
 }
 
 /* Content */
@@ -243,7 +251,7 @@
 }
 
 .error {
-  color: var(--danger);
+  color: var(--danger-text, var(--danger));
   font-size: var(--text-sm);
   padding: var(--space-2) 0;
 }
@@ -302,5 +310,108 @@
 /* ── Phone ──────────────────────────────────────────────────────────────────
    View tabs and the add button grow to a thumb. */
 :root[data-viewport="phone"] .tabBtn { padding: 12px 12px; min-height: var(--tap-target); }
-:root[data-viewport="phone"] .newBtn { padding: 10px 14px; }
+/* On a phone "+ New" is the shared button's thumb height, as the picker is. */
+:root[data-viewport="phone"] .newBtn { margin-bottom: 0; }
 :root[data-viewport="phone"] .inner { padding-top: var(--space-4); }
+
+/* A phone's view picker: the view on show, named in full, and a chevron
+   that opens every view — in place of a strip of tabs cut mid-word. */
+.picker {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.pickerBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  /* The toolbar's chip height beside a desktop's rows; a thumb's on a phone. */
+  min-height: 30px;
+  /* A control, not the page's heading: an outlined surface at the size of
+     the rows it switches. */
+  padding: 0 var(--space-2) 0 var(--space-2);
+  border: 1px solid color-mix(in srgb, var(--border-focus) 70%, var(--border));
+  background: var(--bg-app);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+
+.pickerBtn:hover,
+.pickerBtn[aria-expanded="true"] {
+  background: var(--bg-hover);
+}
+
+.pickerName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pickerCaret {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-tertiary);
+}
+
+.pickerMenu {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  z-index: 60;
+  width: max-content;
+  min-width: 220px;
+  max-width: calc(100vw - 2 * var(--page-inset));
+  max-height: 60vh;
+  overflow-y: auto;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-overlay);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.pickerMenu .addItem {
+  min-height: var(--tap-target);
+  font-size: var(--text-base);
+}
+
+.pickerOn {
+  font-weight: 600;
+}
+
+.pickerItemName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pickerLabel {
+  padding: 6px 8px 2px;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+.pickerSep {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--border);
+}
+
+/* The bar holds the picker, then "+ New" and the block's menu: no rule under
+   tabs that are not there. */
+.compact .tabBar { border-bottom: none; gap: var(--space-1); }
+:root[data-viewport="phone"] .pickerBtn { min-height: var(--tap-target); }
+.compact .pickerMenu .addItem { min-height: 0; font-size: var(--text-sm); }
+:root[data-viewport="phone"] .pickerMenu .addItem { min-height: var(--tap-target); font-size: var(--text-base); }

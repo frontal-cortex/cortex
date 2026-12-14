@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { commands, CommitEntry, Note } from "../../lib/commands";
 import { lineDiff } from "../../lib/lineDiff";
-import { CloseIcon } from "./icons";
+import { CheckIcon, ClockIcon } from "./icons";
+import { Modal, ModalHeader, modal } from "./Modal";
 import styles from "./NoteHistoryModal.module.css";
 
 interface Props {
@@ -61,84 +62,90 @@ export function NoteHistoryModal({ path, current, onClose, onRestored }: Props) 
   // Reconstruct the full markdown of the current note to diff against the
   // historical file content (frontmatter + body).
   const currentFull = serializeNoteApprox(current);
-  const diff = versionBody != null ? lineDiff(versionBody, currentFull) : null;
+  const diff = versionBody != null ? lineDiff(sortFrontmatter(versionBody), currentFull) : null;
+  const unchanged = !!diff && diff.every((l) => l.type === "ctx");
+  // The frontmatter block (opening `---` to its close) is metadata: it reads
+  // quieter than the note's own text unless it changed.
+  const fmEnd = diff && diff[0]?.text === "---" ? diff.findIndex((l, i) => i > 0 && l.text === "---") : -1;
+  const selectedIndex = versions?.findIndex((v) => v.hash === selected) ?? -1;
+  const savedLabel = selectedIndex >= 0 ? `the version saved ${relTime(versions![selectedIndex].timestamp)}` : "this version";
 
   return (
-    <div className={styles.overlay} onClick={onClose}>
-      <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-        <div className={styles.header}>
-          <span className={styles.title}>Version history</span>
-          <span className={styles.subtitle}>{path}</span>
-          <button className={styles.closeBtn} onClick={onClose} title="Close">
-            <CloseIcon size={16} />
-          </button>
-        </div>
+    <Modal label="Version history" onClose={onClose} width={960} placement="center" layer={2000} className={styles.panel}>
+      <ModalHeader icon={<ClockIcon size={15} />} title="Version history" meta={path} onClose={onClose} />
 
-        <div className={styles.body}>
-          <aside className={styles.rail}>
-            {error && <p className={styles.error}>{error}</p>}
-            {!versions && !error && <p className={styles.muted}>Loading…</p>}
-            {versions && versions.length === 0 && (
-              <p className={styles.muted}>
-                No committed history yet. Versions appear here after you commit changes.
-              </p>
-            )}
-            {versions?.map((v, i) => (
-              <button
-                key={v.hash}
-                className={`${styles.versionRow} ${v.hash === selected ? styles.versionRowActive : ""}`}
-                onClick={() => setSelected(v.hash)}
-              >
-                <span className={styles.versionMsg}>
-                  {i === 0 ? "Latest · " : ""}{v.message || "(no message)"}
-                </span>
-                <span className={styles.versionMeta}>
-                  {v.author} · {relTime(v.timestamp)}
-                </span>
-              </button>
-            ))}
-          </aside>
+      <div className={styles.body}>
+        <aside className={styles.rail}>
+          {error && <p className={styles.error}>{error}</p>}
+          {!versions && !error && <p className={styles.muted}>Loading…</p>}
+          {versions && versions.length === 0 && (
+            <p className={styles.muted}>
+              No committed history yet. Versions appear here after you commit changes.
+            </p>
+          )}
+          {versions?.map((v, i) => (
+            <button
+              key={v.hash}
+              className={`${styles.versionRow} ${v.hash === selected ? styles.versionRowActive : ""}`}
+              onClick={() => setSelected(v.hash)}
+            >
+              <span className={styles.versionMsg}>
+                {i === 0 ? "Latest · " : ""}{v.message || "(no message)"}
+              </span>
+              <span className={styles.versionMeta}>
+                {v.author} · {relTime(v.timestamp)}
+              </span>
+            </button>
+          ))}
+          {versions?.length === 1 && (
+            <p className={styles.muted}>Only one saved version so far. Each commit adds another.</p>
+          )}
+        </aside>
 
-          <section className={styles.detail}>
-            {selected && (
-              <div className={styles.detailBar}>
-                <span className={styles.diffLegend}>
-                  Changes from this version → current
-                </span>
-                <button
-                  className={styles.restoreBtn}
-                  onClick={handleRestore}
-                  disabled={restoring}
-                >
+        <section className={styles.detail}>
+          {selected && (
+            <div className={styles.detailBar}>
+              <span className={styles.diffLegend}>
+                {unchanged
+                  ? <>No changes since {savedLabel}.</>
+                  : <>From <strong>{savedLabel}</strong> to the <strong>current note</strong></>}
+              </span>
+              {/* Nothing to restore: a quiet statement of fact, not a
+                  disabled primary that still reads as the page's action. */}
+              {unchanged ? (
+                <span className={styles.current}><CheckIcon size={12} /> Current version</span>
+              ) : (
+                <button className={modal.primary} onClick={handleRestore} disabled={restoring}>
                   {restoring ? "Restoring…" : "Restore this version"}
                 </button>
-              </div>
-            )}
-            <div className={styles.diffScroll}>
-              {versionBody == null && selected && <p className={styles.muted}>Loading…</p>}
-              {diff && diff.length === 0 && <p className={styles.muted}>Empty file.</p>}
-              {diff && (
-                <pre className={styles.diff}>
-                  {diff.map((l, i) => (
-                    <span
-                      key={i}
-                      className={
-                        l.type === "add" ? styles.added :
-                        l.type === "del" ? styles.removed :
-                        styles.context
-                      }
-                    >
-                      {l.type === "add" ? "+ " : l.type === "del" ? "- " : "  "}
-                      {l.text}{"\n"}
-                    </span>
-                  ))}
-                </pre>
               )}
             </div>
-          </section>
-        </div>
+          )}
+          <div className={styles.diffScroll}>
+            {versionBody == null && selected && <p className={styles.muted}>Loading…</p>}
+            {diff && diff.length === 0 && <p className={styles.muted}>Empty file.</p>}
+            {diff && (
+              <pre className={styles.diff}>
+                {diff.map((l, i) => (
+                  <span
+                    key={i}
+                    className={
+                      l.type === "add" ? styles.added :
+                      l.type === "del" ? styles.removed :
+                      i <= fmEnd ? styles.meta :
+                      styles.context
+                    }
+                  >
+                    {l.type === "add" ? "+ " : l.type === "del" ? "- " : "  "}
+                    {l.text}{"\n"}
+                  </span>
+                ))}
+              </pre>
+            )}
+          </div>
+        </section>
       </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -156,6 +163,20 @@ function serializeNoteApprox(note: Note): string {
   }
   out += note.body;
   return out;
+}
+
+/** A saved file's frontmatter with its keys in the order the app writes them
+ *  (sorted), so a key that only moved isn't shown as removed and re-added.
+ *  Only flat frontmatter (one `key: value` per line) is reordered; anything
+ *  nested is left exactly as it was. */
+function sortFrontmatter(text: string): string {
+  const m = /^---\n([\s\S]*?)\n---(\n|$)/.exec(text);
+  if (!m) return text;
+  const lines = m[1].split("\n");
+  if (!lines.every((l) => /^[^\s:#-][^:]*:/.test(l))) return text;
+  const key = (l: string) => l.slice(0, l.indexOf(":"));
+  const sorted = [...lines].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
+  return `---\n${sorted.join("\n")}\n---${m[2]}${text.slice(m[0].length)}`;
 }
 
 function yamlScalar(v: unknown): string {

@@ -38,11 +38,28 @@
   align-self: stretch;
 }
 
+/* The phone's stand-in for the breadcrumb: the page's own name. */
+.phoneTitle { display: none; }
+
+/* Pushed to the right edge by its own margin, not by a spacer's share, so
+   the icons end on the edge whatever their count. */
 .actions {
   display: flex;
   align-items: center;
   gap: var(--space-1);
   flex-shrink: 0;
+  margin-left: auto;
+}
+
+.group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+/* A hairline between groups: create | find | panes. */
+.group + .group {
+  padding-left: var(--space-1);
+  border-left: 1px solid var(--border);
 }
 
 .action {
@@ -56,7 +73,7 @@
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
   cursor: pointer;
-  transition: background 0.1s, color 0.1s;
+  transition: background var(--motion-fast), color var(--motion-fast);
 }
 
 .action:hover:not(:disabled) {
@@ -65,7 +82,7 @@
 }
 
 .action:disabled {
-  opacity: 0.4;
+  opacity: var(--disabled-opacity);
   cursor: default;
 }
 
@@ -123,6 +140,86 @@
   display: none;
 }
 
+:root[data-viewport="phone"] .spacer { display: none; }
+:root[data-viewport="phone"] .phoneTitle {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  padding: 0 var(--space-1);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* The bar's icons are the whole of it — at phone size they carry the label's
    job too, so they are drawn nearer the size of a thumb than of a cursor. */
 :root[data-viewport="phone"] .action svg { width: 19px; height: 19px; }
+
+/* Settings' Done: only the phone bar carries it (the desktop page has its own ×). */
+.done { display: none; }
+:root[data-viewport="phone"] .done {
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 var(--space-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+:root[data-viewport="phone"] .done:hover { background: var(--bg-hover); }
+
+/* The phone's "…": the page-dependent actions, in a menu under it. */
+.more { position: relative; display: none; }
+:root[data-viewport="phone"] .more { display: block; }
+:root[data-viewport="phone"] .group + .group { padding-left: 0; border-left: none; }
+.moreBadge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.moreMenu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 70;
+  min-width: 220px;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+}
+.moreItem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--tap-target);
+  padding: 0 var(--space-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.moreItem:hover:not(:disabled) { background: var(--bg-hover); }
+.moreItem:disabled { opacity: var(--disabled-opacity); cursor: default; }
+.moreItemOn { background: var(--bg-active); }
+.moreIcon { display: inline-flex; color: var(--text-secondary); }
+.moreLabel { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

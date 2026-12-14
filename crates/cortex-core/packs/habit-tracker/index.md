@@ -35,10 +35,6 @@ views:
   columns: [title, category, frequency, target, start, archived]
 ---
 
-::: columns 1 2 1
-
-## Quick add
-
 ```cortex-button
 label: Log today
 action: add-row
@@ -46,16 +42,6 @@ collection: habit-log
 values: {date: "{{today}}"}
 open: true
 ```
-
-```cortex-button
-label: New habit
-action: add-row
-collection: habits
-values: {frequency: daily, start: "{{today}}"}
-open: true
-```
-
-## This month
 
 ```cortex-view
 source: collections/habit-log
@@ -66,35 +52,13 @@ stats:
   - {label: Logged this week, source: collections/habit-log, agg: count, filter: "date >= @monday"}
 ```
 
-:::
-
-## This week
-
-```cortex-view
-source: collections/habits
-type: tracker
-log: collections/habit-log
-date: date
-done: done
-range: week
-filter: archived != true
+```cortex-views
+collection: habits
 ```
 
-## Month
+::: columns 1 1
 
-```cortex-view
-source: collections/habits
-type: tracker
-log: collections/habit-log
-date: date
-done: done
-range: month
-filter: archived != true
-```
-
-:::
-
-## Habits
+## Your habits
 
 ```cortex-view
 source: collections/habits
@@ -104,6 +68,8 @@ size: small
 columns: [title, frequency, category]
 filter: archived != true
 ```
+
+:::
 
 ## Days logged per week
 
@@ -119,10 +85,6 @@ height: small
 ```
 
 ::: end
-
-```cortex-views
-collection: habits
-```
 
 Every habit is a row here, with its own page (open it for its history and
 your notes on why it matters). Every day is one file in `collections/habit-log/`

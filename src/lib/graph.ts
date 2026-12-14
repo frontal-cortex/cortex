@@ -11,6 +11,7 @@
 
 import type { NoteEntry } from "./commands";
 import { hasTag } from "./tags.ts";
+import { isTemplatePath, noteName } from "./results.ts";
 
 /** What drew an edge: a `[[wiki link]]` someone wrote, or a relation property
  *  pointing at another row (an expense's category, a transfer's accounts). */
@@ -50,6 +51,9 @@ export interface GraphOptions {
   showOrphans: boolean;
   /** Draw the edges relation properties make (default true). */
   showRelations?: boolean;
+  /** Include templates/ (default false): a template is a mould whose title
+   *  is `{{title}}`, not a note anyone links to. */
+  showTemplates?: boolean;
 }
 
 export interface GraphModel {
@@ -57,6 +61,8 @@ export interface GraphModel {
   links: GraphLink[];
   /** Nodes hidden only by the orphans toggle — for the toolbar count. */
   hiddenOrphans: number;
+  /** Notes the graph draws from (every note, less templates unless shown). */
+  total: number;
 }
 
 export const MIN_DEPTH = 1;
@@ -169,8 +175,10 @@ export function matchesFilter(note: NoteEntry, terms: Term[]): boolean {
 
 // ── Model ─────────────────────────────────────────────────────────────────────
 
+/** A node's name: the note's title, or words from its file name where the
+ *  title is a placeholder or a bare file name (`lib/results.ts`). */
 export function displayTitle(n: NoteEntry): string {
-  return n.title || stem(n.path);
+  return noteName(n);
 }
 
 export function folderOf(path: string): string {
@@ -182,7 +190,10 @@ export function folderOf(path: string): string {
  *  passing the filter; local mode walks `depth` hops out from the centre
  *  through notes passing the filter (the centre itself always shows). With
  *  orphans off, nodes with no edge in the shown graph are dropped. */
-export function buildGraph(notes: NoteEntry[], rawLinks: Array<[string, string] | [string, string, string]>, opts: GraphOptions): GraphModel {
+export function buildGraph(everyNote: NoteEntry[], rawLinks: Array<[string, string] | [string, string, string]>, opts: GraphOptions): GraphModel {
+  // Templates leave before links resolve, so a link to one is dropped like
+  // any link to a note that isn't drawn.
+  const notes = opts.showTemplates ? everyNote : everyNote.filter((n) => !isTemplatePath(n.path));
   const all = resolveLinks(notes, rawLinks);
   // Relations can be switched off: what a database relates is most of the
   // edges in a vault that keeps one, and sometimes you want only what you wrote.
@@ -247,14 +258,17 @@ export function buildGraph(notes: NoteEntry[], rawLinks: Array<[string, string] 
     }))
     .sort((a, b) => a.id.localeCompare(b.id));
 
-  return { nodes, links: shownLinks, hiddenOrphans };
+  return { nodes, links: shownLinks, hiddenOrphans, total: notes.length };
 }
 
 // ── Colouring ─────────────────────────────────────────────────────────────────
 
-/** The palette names from colors.ts that colour nodes; gray is reserved for
- *  "no key" so an untagged note reads as neutral. */
-export const NODE_COLORS = ["blue", "green", "orange", "purple", "pink", "red", "yellow", "brown"] as const;
+/** The hues legend keys take, biggest group first: eight chart colours that
+ *  stay apart at node size, neighbours in the ranking far apart in hue. Past
+ *  them a key is gray, like "no key" — twenty-six folders on a twelve-step
+ *  wheel gave several near-identical reds. Orange (the default accent, which
+ *  marks the open note's links) and red (danger) are not among them. */
+export const NODE_COLORS = ["blue", "green", "purple", "yellow", "cyan", "pink", "indigo", "lime"] as const;
 export type NodeColor = (typeof NODE_COLORS)[number] | "gray";
 
 export interface LegendEntry {
@@ -281,7 +295,7 @@ export function buildLegend(nodes: GraphNode[], by: ColorBy): LegendEntry[] {
   }
   return [...counts.entries()]
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .map(([key, count], i) => ({ key, count, color: NODE_COLORS[i % NODE_COLORS.length] }));
+    .map(([key, count], i) => ({ key, count, color: i < NODE_COLORS.length ? NODE_COLORS[i] : "gray" }));
 }
 
 export function colorOf(node: GraphNode, by: ColorBy, legend: LegendEntry[]): NodeColor {
@@ -289,22 +303,249 @@ export function colorOf(node: GraphNode, by: ColorBy, legend: LegendEntry[]): No
   return legend.find((e) => e.key === k)?.color ?? "gray";
 }
 
-/** Which nodes keep their name on screen. Three hundred labels at once are a
- *  grey smear; the best-connected ones say what a cluster is, and zooming in
- *  brings the rest back — at full zoom every node is named. `centre` (the
- *  local graph's middle) is always named.
- *
- *  Returns the smallest degree a node needs to be labelled, or 0 for all. */
-export function labelFloor(nodeCount: number, scale: number): number {
-  // Room for about forty labels at rest, and more as the view zooms in, since
-  // fewer nodes are on screen to crowd them.
-  const room = 40 * Math.pow(Math.max(0.2, scale), 1.5);
-  if (nodeCount <= room) return 0;
-  return Math.max(1, Math.ceil(Math.log2(nodeCount / room)) + 1);
+/** The chart series each node colour fills with: full-chroma hues that stay
+ *  apart in every theme, where the pastel tag chips blur into one another at
+ *  node size. Gray (no key) is the quiet text tone. */
+const NODE_FILL: Record<NodeColor, string> = {
+  blue: "var(--chart-1)", green: "var(--chart-3)", purple: "var(--chart-5)", yellow: "var(--chart-6)",
+  cyan: "var(--chart-7)", pink: "var(--chart-8)", lime: "var(--chart-11)", indigo: "var(--chart-12)",
+  gray: "var(--text-tertiary)",
+};
+export function nodeFill(color: NodeColor): string {
+  return NODE_FILL[color];
 }
 
-/** Node radius from its link count: 7px for a leaf, growing with the square
- *  root so a hub is visibly bigger without swallowing its neighbours. */
-export function nodeRadius(degree: number): number {
-  return Math.min(24, 7 + Math.sqrt(degree) * 3);
+/** A legend key as a reader names it: a folder by its last segment
+ *  (`food-log`, not `collections/food-log`), a tag with its `#`. */
+export function legendLabel(key: string, by: ColorBy): string {
+  if (by === "tag") return `#${key}`;
+  return key.split("/").pop() || key;
+}
+
+/** Which nodes may carry a name at this zoom. Three hundred labels at once
+ *  are a grey smear over specks; the hubs say what a cluster is. So: about as
+ *  many names as there is room for (forty at rest, more as the view zooms in
+ *  and fewer nodes crowd the screen), given to the best-connected nodes and
+ *  never to a leaf — plus `always`, the open note and its neighbours. A graph
+ *  that fits names every node, and so does full zoom. */
+export function labelEligible(nodes: Array<{ id: string; degree: number }>, scale: number, always: Set<string> = new Set()): Set<string> {
+  const room = Math.floor(40 * Math.pow(Math.max(0.2, scale), 1.5));
+  if (nodes.length <= room) return new Set(nodes.map((n) => n.id));
+  const out = new Set([...always].filter((id) => nodes.some((n) => n.id === id)));
+  const hubs = nodes
+    .filter((n) => n.degree >= 2 && !out.has(n.id))
+    .sort((a, b) => b.degree - a.degree || a.id.localeCompare(b.id))
+    .slice(0, room);
+  for (const n of hubs) out.add(n.id);
+  return out;
+}
+
+/** Node radius from its link count: 5px for an orphan, growing with the
+ *  square root so a hub is plainly bigger than its leaves without
+ *  swallowing them. `max` caps it lower where a few nodes are drawn large
+ *  (a local graph, where a 26px hub is a balloon beside its names). */
+export function nodeRadius(degree: number, max = 26): number {
+  return Math.min(max, 5 + Math.sqrt(degree) * 4);
+}
+/** The cap on a local graph's nodes: a dozen discs spread over the canvas
+ *  read as points with names, not balloons the edges and names run into. */
+export const LOCAL_MAX_RADIUS = 14;
+
+/** How many of the best-connected notes are named at any zoom: enough
+ *  landmarks to say what each region of a big graph is, few enough to
+ *  stay a map rather than a list. */
+export const LANDMARKS = 12;
+
+/** The `count` best-connected nodes (two links or more), best first. */
+export function landmarks(nodes: Array<{ id: string; degree: number }>, count = LANDMARKS): Set<string> {
+  return new Set(nodes
+    .filter((n) => n.degree >= 2)
+    .sort((a, b) => b.degree - a.degree || a.id.localeCompare(b.id))
+    .slice(0, count)
+    .map((n) => n.id));
+}
+
+/** The smallest on-screen radius at which a node's emoji is drawn: below it
+ *  the glyph is an illegible smudge and a plain dot says more. */
+export const ICON_MIN_PX = 9;
+export function showsIcon(radius: number, scale: number): boolean {
+  return radius * scale >= ICON_MIN_PX;
+}
+
+// ── Fit and labels ────────────────────────────────────────────────────────────
+// The view draws in graph units, centred on the origin, under one pan/zoom
+// transform; labels stay a constant size on screen, so their boxes in graph
+// units shrink as the view zooms in. Both helpers are plain geometry.
+
+export interface Bounds { minX: number; minY: number; maxX: number; maxY: number }
+export interface ViewTransform { x: number; y: number; scale: number }
+
+/** The box around every node's circle and the label hanging under it. */
+export function graphBounds(nodes: Array<{ x?: number; y?: number; r: number }>, below = 20): Bounds | null {
+  if (nodes.length === 0) return null;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const n of nodes) {
+    const x = n.x ?? 0, y = n.y ?? 0;
+    minX = Math.min(minX, x - n.r);
+    maxX = Math.max(maxX, x + n.r);
+    minY = Math.min(minY, y - n.r);
+    maxY = Math.max(maxY, y + n.r + below);
+  }
+  return { minX, minY, maxX, maxY };
+}
+
+export interface Insets { top: number; right: number; bottom: number; left: number }
+
+/** The transform that shows `bounds` whole inside a `width`×`height` view,
+ *  `padding` in from each edge (one number for all four, or per side — the
+ *  legend's corner is kept clear that way). The view's origin is its centre,
+ *  so the offset moves the middle of the bounds to the middle of the room
+ *  left. A tiny graph is not blown up past `maxScale`: nine notes at 4× read
+ *  as a diagram of circles, not a graph. */
+export function fitTransform(bounds: Bounds, width: number, height: number, padding: number | Insets, minScale = 0.2, maxScale = 1.6): ViewTransform {
+  const p = typeof padding === "number" ? { top: padding, right: padding, bottom: padding, left: padding } : padding;
+  const bw = Math.max(1, bounds.maxX - bounds.minX);
+  const bh = Math.max(1, bounds.maxY - bounds.minY);
+  const roomW = Math.max(1, width - p.left - p.right);
+  const roomH = Math.max(1, height - p.top - p.bottom);
+  const scale = Math.min(maxScale, Math.max(minScale, Math.min(roomW / bw, roomH / bh)));
+  const cx = (bounds.minX + bounds.maxX) / 2;
+  const cy = (bounds.minY + bounds.maxY) / 2;
+  return { x: -cx * scale + (p.left - p.right) / 2, y: -cy * scale + (p.top - p.bottom) / 2, scale };
+}
+
+/** A label clipped to what a graph label should ever need. */
+export function labelText(title: string, max = 28): string {
+  return title.length > max ? title.slice(0, max - 1).trimEnd() + "…" : title;
+}
+
+export interface LabelCandidate {
+  id: string;
+  x: number;
+  y: number;
+  /** Node radius, graph units. */
+  r: number;
+  text: string;
+  /** The label's width on screen in pixels, when the view has measured it;
+   *  otherwise estimated from the text's length. */
+  w?: number;
+  /** Higher keeps its label first (the centre, then hubs). */
+  priority: number;
+  /** False: the node's circle keeps labels off it, but it gets none. */
+  named?: boolean;
+  /** Always named (the open note): placed first, whatever it lands on, so
+   *  every other label keeps clear of it. */
+  force?: boolean;
+  /** A landmark (one of the best-connected): named whenever its label clears
+   *  every other label, even if every side lands on some small node's circle
+   *  — it is drawn on a plate, over the node. */
+  landmark?: boolean;
+}
+
+/** The most nodes a landmark's name may sit over: beyond that it would
+ *  hide the cluster it names, so it waits for a zoom. */
+const LANDMARK_COVERS = 2;
+
+/** Where a label hangs off its node. Below first (the reading position),
+ *  then above, then to either side, then off the four corners — every
+ *  side is tried before a name is dropped or allowed over a node. */
+export type LabelSide = "below" | "above" | "right" | "left" | "belowRight" | "belowLeft" | "aboveRight" | "aboveLeft";
+const SIDES: LabelSide[] = ["below", "above", "right", "left", "belowRight", "belowLeft", "aboveRight", "aboveLeft"];
+/** How far round the circle a corner label starts (cos 45°). */
+const CORNER = Math.SQRT1_2;
+
+/** Screen metrics of a label: an average glyph advance and a line height,
+ *  for the 12px UI face. Estimated, not measured — close enough to keep
+ *  boxes apart, and it runs without a DOM. */
+export const LABEL_PX = { char: 6.4, height: 14, gap: 3, plateX: 5, plateY: 2 };
+
+/** The top-left corner of a label's text box, in graph units, on `side` of
+ *  a node at (x, y) with radius r — for the view to draw it where it was
+ *  placed. `w` and `h` are the text's size in graph units; `plate` is how
+ *  far the plate behind it reaches past the text on each side, so `gap` is
+ *  kept between the node and the plate's edge, not the text's. */
+export function labelOrigin(
+  side: LabelSide, x: number, y: number, r: number, w: number, h: number, gap: number,
+  plate: { x: number; y: number } = { x: 0, y: 0 },
+): { x: number; y: number } {
+  const c = r * CORNER;
+  switch (side) {
+    case "belowRight": return { x: x + c + plate.x, y: y + c + gap + plate.y };
+    case "belowLeft": return { x: x - c - plate.x - w, y: y + c + gap + plate.y };
+    case "aboveRight": return { x: x + c + plate.x, y: y - c - gap - plate.y - h };
+    case "aboveLeft": return { x: x - c - plate.x - w, y: y - c - gap - plate.y - h };
+    case "above": return { x: x - w / 2, y: y - r - gap - plate.y - h };
+    case "right": return { x: x + r + gap + plate.x, y: y - h / 2 };
+    case "left": return { x: x - r - gap - plate.x - w, y: y - h / 2 };
+    default: return { x: x - w / 2, y: y + r + gap + plate.y };
+  }
+}
+
+/**
+ * An edge drawn between two circles' rims rather than their centres, so a
+ * line never runs under a disc, its ring or the open note's halo. Circles
+ * that touch or overlap get a zero-length edge at the midpoint.
+ */
+export function edgeEnds(
+  sx: number, sy: number, sr: number, tx: number, ty: number, tr: number,
+): { x1: number; y1: number; x2: number; y2: number } {
+  const dx = tx - sx, dy = ty - sy;
+  const d = Math.hypot(dx, dy);
+  if (d <= sr + tr) { const mx = (sx + tx) / 2, my = (sy + ty) / 2; return { x1: mx, y1: my, x2: mx, y2: my }; }
+  const ux = dx / d, uy = dy / d;
+  return { x1: sx + ux * sr, y1: sy + uy * sr, x2: tx - ux * tr, y2: ty - uy * tr };
+}
+
+/** Which labels to draw, and on which side of their node: greedily, forced
+ *  ones (the open note) first, then by priority — the view ranks the open
+ *  note's neighbours above everything else, then by degree — each label takes the first side
+ *  whose plate — padded by its halo — clears every label already kept and
+ *  every other node's circle. A forced label (the open note) tries every
+ *  side too, and only when none is clear takes the one over the fewest
+ *  nodes, rather than always hanging below into its own cluster. Hubs say
+ *  what a cluster is; the names that find no room wait for a zoom (or the
+ *  pointer). `w` is the text's width; the boxes tested are the plates drawn
+ *  behind it (LABEL_PX.plateX / plateY), so a label never clears on paper
+ *  and overlaps on screen. */
+export function placeLabels(
+  cands: LabelCandidate[], scale: number,
+  px: { char: number; height: number; gap: number; plateX?: number; plateY?: number } = LABEL_PX,
+): Map<string, LabelSide> {
+  const k = 1 / Math.max(0.05, scale);
+  type Box = { x0: number; y0: number; x1: number; y1: number };
+  const hit = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+  const circles = cands.map((c) => ({ id: c.id, box: { x0: c.x - c.r, y0: c.y - c.r, x1: c.x + c.r, y1: c.y + c.r } }));
+  const kept: Box[] = [];
+  const out = new Map<string, LabelSide>();
+  const order = cands
+    .filter((c) => c.named !== false || c.force)
+    .sort((a, b) => Number(!!b.force) - Number(!!a.force) || b.priority - a.priority || a.text.localeCompare(b.text));
+  const plate = { x: (px.plateX ?? 0) * k, y: (px.plateY ?? 0) * k };
+  // Two labels never touch: each keeps its halo's width clear on every side.
+  const pad = px.gap * k;
+  for (const c of order) {
+    const w = (c.w ?? c.text.length * px.char) * k;
+    const h = px.height * k;
+    const boxOn = (side: LabelSide): Box => {
+      const o = labelOrigin(side, c.x, c.y, c.r, w, h, px.gap * k, plate);
+      return { x0: o.x - plate.x - pad, y0: o.y - plate.y - pad, x1: o.x + w + plate.x + pad, y1: o.y + h + plate.y + pad };
+    };
+    const clearOfLabels = (b: Box) => !kept.some((o) => hit(o, b));
+    const nodesUnder = (b: Box) => circles.filter((o) => o.id !== c.id && hit(o.box, b)).length;
+    let side: LabelSide | undefined = SIDES.find((s) => { const b = boxOn(s); return clearOfLabels(b) && nodesUnder(b) === 0; });
+    // A landmark may cover a few specks, on the side that covers fewest.
+    if (!side && c.landmark) {
+      const open = SIDES.filter((s) => clearOfLabels(boxOn(s)) && nodesUnder(boxOn(s)) <= LANDMARK_COVERS);
+      side = open.sort((a, b) => nodesUnder(boxOn(a)) - nodesUnder(boxOn(b)))[0];
+    }
+    if (!side && c.force) {
+      // Fewest labels crossed first (two forced names stay apart), then fewest nodes.
+      const cost = (s: LabelSide) => { const b = boxOn(s); return kept.filter((o) => hit(o, b)).length * 1000 + nodesUnder(b); };
+      side = SIDES.reduce((best, s) => (cost(s) < cost(best) ? s : best), SIDES[0]);
+    }
+    if (!side) continue;
+    kept.push(boxOn(side));
+    out.set(c.id, side);
+  }
+  return out;
 }

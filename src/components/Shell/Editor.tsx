@@ -4,10 +4,11 @@ import {
   useCreateBlockNote, SuggestionMenuController, getDefaultReactSlashMenuItems,
   FormattingToolbar, FormattingToolbarController, getFormattingToolbarItems, useComponentsContext,
   LinkToolbar, LinkToolbarController, EditLinkButton, OpenLinkButton, DeleteLinkButton, type LinkToolbarProps,
+  SideMenu, SideMenuController, useBlockNoteEditor, useExtensionState, type SideMenuProps,
 } from "@blocknote/react";
-import { filterSuggestionItems } from "@blocknote/core/extensions";
+import { filterSuggestionItems, SideMenuExtension } from "@blocknote/core/extensions";
 import { BlockNoteView } from "@blocknote/mantine";
-import { useEffect, useRef, useCallback, useMemo, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useState } from "react";
 import Picker from "@emoji-mart/react";
 import data from "@emoji-mart/data";
 import { Extension } from "@tiptap/core";
@@ -21,12 +22,13 @@ import { parseWikiLink, WikiLink } from "../../lib/wikiLink";
 import { linkResolver } from "../../lib/graph";
 import { PropertiesPanel } from "./PropertiesPanel";
 import { isCollectionRow } from "../../lib/rows";
+import { isUntitled } from "../../lib/fileTree";
 import { isDesktop } from "../../lib/transport";
 import { BacklinksPanel } from "./BacklinksPanel";
 import { WikiLinkDropdown, SuggestItem } from "./WikiLinkDropdown";
 import { flattenTags } from "../../lib/tags";
 import { NoteHistoryModal } from "./NoteHistoryModal";
-import { PlusIcon, HistoryIcon, TrashIcon, TableIcon, CommentIcon, GlobeIcon } from "./icons";
+import { PlusIcon, HistoryIcon, TrashIcon, TableIcon, CommentIcon, GlobeIcon, ChevronDownIcon } from "./icons";
 import { cortexSchema } from "./schema";
 import { inflateViewBlocks, flattenViewBlocks, cortexSlashItems } from "./CortexViewBlock";
 import {
@@ -42,6 +44,7 @@ import { bookmarkSlashItem, turnLinkInto } from "./BookmarkBlock";
 import { webEmbedSlashItem } from "./WebEmbedBlock";
 import { extractEmbedLines, inflateWebBlocks, flattenWebBlocks, isWebUrl } from "../../lib/webBlocks";
 import { extractMath, inflateMath, flattenMath, restoreMath } from "../../lib/math";
+import { joinSoftBreaks, trimBreakIndent } from "../../lib/softBreaks";
 import { inflateRichFormats, flattenRichFormats } from "./richFormats";
 import { NotePathContext, NoteTitleContext, inflateButtons, flattenButtons, buttonSlashItem } from "./ButtonBlock";
 import { columnsSlashItems } from "./ColumnBlocks";
@@ -52,7 +55,9 @@ import { imageAlignments } from "../../lib/alignment";
 import { shortcutFor } from "../../lib/keymap";
 import { findInNoteExtension, setFindQuery, stepFind, clearFind, FindState } from "../../lib/findInNote";
 import { textStats, formatStats, outlineOf, blockOrder, activeHeading, OutlineEntry, TextStats } from "../../lib/textStats";
+import { aboutSection, sameSection, isBlankDocument, sectionAtLine, AboutSection, PageBlock } from "../../lib/pageSections";
 import { OutlinePane } from "./OutlinePane";
+import { Keys } from "./Kbd";
 import { FindBar } from "./FindBar";
 import { CommentsPanel, CommentDraft } from "./CommentsPanel";
 import { commentAnchorExtension, anchorForSelection, locateAnchor, setCommentHighlight } from "../../lib/commentAnchors";
@@ -104,6 +109,40 @@ async function loadAssetsForDisplay(body: string): Promise<string> {
   return assetsToDisplayUrls(body, urls);
 }
 
+/** A note body (assets already swapped for display URLs) as editor blocks. */
+function bodyToBlocks<E extends { tryParseMarkdownToBlocks(md: string): unknown[] }>(editor: E, displayBody: string): ReturnType<E["tryParseMarkdownToBlocks"]> {
+  // Soft-wrapped lines join first, so a hard-wrapped file reads as
+  // flowing paragraphs (src/lib/softBreaks.ts). Then `$…$` / `$$…$$`
+  // are lifted out so the Markdown parser never sees LaTeX
+  // (see src/lib/math.ts).
+  const math = extractMath(joinSoftBreaks(displayBody));
+  // Alignment is read off the markdown: BlockNote parses it back for
+  // text blocks but not for images (see lib/alignment.ts).
+  const aligns = imageAlignments(displayBody);
+  // An autolink alone on a line (`<https://…>`, a web embed) is
+  // handed to the parser as a link so its URL is read verbatim.
+  const blocks = trimBreakIndent(editor.tryParseMarkdownToBlocks(extractEmbedLines(math.md)) as never[]);
+  // Translate `cortex-view` / `cortex-views` fences, `![[embeds]]`,
+  // `[title](url)` bookmarks and `<url>` web embeds, `[!callout]`
+  // blockquotes, `==highlights==`, math and `[file](assets/…)` links
+  // into live blocks on load.
+  // Columns fold last so every other inflater sees a flat document;
+  // button fences become pills.
+  return inflateColumns(inflateMath(inflateRichFormats(inflateCallouts(inflateWebBlocks(inflateEmbeds(inflateCollectionViews(inflateButtons(inflateViewBlocks(inflateFileBlocks(blocks))))))), aligns), math.spans)) as ReturnType<E["tryParseMarkdownToBlocks"]>;
+}
+
+/** Folding a collection page's About section is the editor's drawing, not
+ *  the document's: rules keyed to its blocks' ids, so ProseMirror's DOM is
+ *  never touched. Unfolded, only the room for its label is kept. Folded, the
+ *  label alone is the disclosure: a one-line preview under it cut the
+ *  description mid-sentence into a fragment and an ellipsis. */
+function aboutRules(a: AboutSection, folded: boolean): string {
+  const outer = (id: string) => `[data-about] .bn-block-outer[data-id="${CSS.escape(id)}"]`;
+  const rules = [`${outer(a.afterId)} { padding-bottom: var(--about-head); }`];
+  if (folded) rules.push(`${outer(a.afterId)} ~ .bn-block-outer { display: none; }`);
+  return rules.join("\n");
+}
+
 interface Props {
   note: Note | null;
   saving: boolean;
@@ -120,6 +159,8 @@ interface Props {
   collab?: CollabConfig | null;
   /** Monk mode: just the page — no properties, backlinks, or action buttons. */
   monk?: boolean;
+  /** Shown in the side peek, whose header already carries version history. */
+  inPeek?: boolean;
   onSave: (note: Note) => void | Promise<void>;
   onDelete: (path: string) => void;
   onNavigate: (target: string) => void;
@@ -161,7 +202,7 @@ export interface EditorHandle {
 const OUTLINE_OPEN_KEY = "cortex.outlineOpen";
 
 export const Editor = forwardRef<EditorHandle, Props>(function Editor({
-  note, saving, allNotes, tags = [], onOpenTag, reloadToken = 0, collab = null, monk = false, onSave, onDelete, onNavigate, onApplyNote, onConvertToNote,
+  note, saving, allNotes, tags = [], onOpenTag, reloadToken = 0, collab = null, monk = false, inPeek = false, onSave, onDelete, onNavigate, onApplyNote, onConvertToNote,
   comments, commentsOpen, onToggleComments, onAddComment, onReplyComment, onResolveComment, onDeleteComment,
 }, ref) {
   const [showHistory, setShowHistory] = useState(false);
@@ -223,7 +264,7 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor({
         onSave={onSave}
         onDelete={onDelete}
         onNavigate={onNavigate}
-        onShowHistory={() => setShowHistory(true)}
+        onShowHistory={inPeek ? undefined : () => setShowHistory(true)}
         onConvertToNote={onConvertToNote}
         comments={comments}
         commentsOpen={commentsOpen}
@@ -346,7 +387,8 @@ function NoteEditor({
   onSave: (n: Note) => void | Promise<void>;
   onDelete: (path: string) => void;
   onNavigate: (target: string) => void;
-  onShowHistory: () => void;
+  /** Absent when something around the editor offers history instead (the peek). */
+  onShowHistory?: () => void;
   onConvertToNote?: (collection: string) => void;
   comments: CommentThread[];
   commentsOpen: boolean;
@@ -801,27 +843,119 @@ function NoteEditor({
   const [outline, setOutline] = useState<OutlineEntry[]>([]);
   const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null);
   const [stats, setStats] = useState<TextStats>({ words: 0, characters: 0, readingMinutes: 0 });
+  const [showsData, setShowsData] = useState(false);
+  // A note with nothing in it yet offers a few ways to start (see StarterRow).
+  const [blank, setBlank] = useState(false);
+
+  // About this database.
+  // On a collection's page the prose after its views is the database's
+  // description: a section under a hairline and a label, folded to a few
+  // lines until asked. Whether it is open is remembered per page; the file
+  // is never touched.
+  const aboutKey = `cortex.aboutOpen:${note.path}`;
+  const [aboutOpen, setAboutOpen] = useState<boolean>(() => {
+    try { return localStorage.getItem(aboutKey) === "1"; } catch { return false; }
+  });
+  const toggleAbout = useCallback(() => {
+    setAboutOpen((v) => {
+      try { if (v) localStorage.removeItem(aboutKey); else localStorage.setItem(aboutKey, "1"); } catch { /* fine */ }
+      return !v;
+    });
+  }, [aboutKey]);
+  const [about, setAbout] = useState<AboutSection | null>(null);
+  const aboutRef = useRef<AboutSection | null>(null);
+
   const outlineRef = useRef<OutlineEntry[]>([]);
   const orderRef = useRef<string[]>([]);
+  const docWrapRef = useRef<HTMLDivElement>(null);
   const cursorBlockId = useCallback((): string | null => {
     try { return editor.getTextCursorPosition().block.id; } catch { return null; }
   }, [editor]);
+  // The outline's current section: the caret's, while the caret is in sight
+  // in a focused editor; otherwise what is being read — the last heading to
+  // reach the top of the pane, none above the first. (Opened at the top, the
+  // outline used to mark the section of a caret parked at the end.)
+  const currentSection = useCallback((): string | null => {
+    const entries = outlineRef.current;
+    if (!entries.length) return null;
+    const cursor = cursorBlockId();
+    const wrap = docWrapRef.current;
+    const root = editor.domElement;
+    if (!wrap || !root) return activeHeading(entries, orderRef.current, cursor);
+    const rect = (id: string) => {
+      const r = root.querySelector(`[data-id="${CSS.escape(id)}"]`)?.getBoundingClientRect();
+      return r && r.height > 0 ? r : null;
+    };
+    const pane = wrap.getBoundingClientRect();
+    const caret = cursor && editor.isFocused() ? rect(cursor) : null;
+    if (caret && caret.bottom > pane.top && caret.top < pane.bottom) return activeHeading(entries, orderRef.current, cursor);
+    return sectionAtLine(entries.map((e) => ({ id: e.id, top: rect(e.id)?.top ?? null })), pane.top + 64);
+  }, [editor, cursorBlockId]);
+  // The caret in a folded About section (a click on its text, the arrow
+  // keys, typing the first line of one) unfolds it: it is being edited, not
+  // skimmed. Only for this visit; the remembered state is the toggle's.
+  const unfoldAtCaret = useCallback(() => {
+    const a = aboutRef.current;
+    const id = cursorBlockId();
+    if (a && id && editor.isFocused() && a.ids.includes(id)) setAboutOpen(true);
+  }, [editor, cursorBlockId]);
   const refreshDerived = useCallback(() => {
     const blocks = editor.document;
     outlineRef.current = outlineOf(blocks);
     orderRef.current = blockOrder(blocks);
     setOutline(outlineRef.current);
-    setActiveHeadingId(activeHeading(outlineRef.current, orderRef.current, cursorBlockId()));
+    setActiveHeadingId(currentSection());
     const doc = editor._tiptapEditor.state.doc;
     setStats(textStats(doc.textBetween(0, doc.content.size, "\n", " ")));
+    setShowsData(hasDataBlock(blocks));
+    setBlank(!hydrating.current && isBlankDocument(blocks as PageBlock[]));
+    const nextAbout = collection ? aboutSection(blocks as PageBlock[], collection) : null;
+    if (!sameSection(aboutRef.current, nextAbout)) { aboutRef.current = nextAbout; setAbout(nextAbout); }
+    unfoldAtCaret();
     setDocTick((n) => n + 1);
     // The palette lists this note's buttons by label while it is open.
     setNoteButtons(noteRef.current.path, collectButtons(blocks));
-  }, [editor, cursorBlockId]);
+  }, [editor, currentSection, collection, unfoldAtCaret]);
   useEffect(() => () => setNoteButtons("", []), []);
   useEffect(() => editor.onSelectionChange(() => {
-    setActiveHeadingId(activeHeading(outlineRef.current, orderRef.current, cursorBlockId()));
-  }), [editor, cursorBlockId]);
+    setActiveHeadingId(currentSection());
+    unfoldAtCaret();
+  }), [editor, currentSection, unfoldAtCaret]);
+  // While the outline is open it also follows reading, on scroll.
+  const scrollFrame = useRef(0);
+  const trackScroll = useCallback(() => {
+    if (!outlineOpen || scrollFrame.current) return;
+    scrollFrame.current = requestAnimationFrame(() => {
+      scrollFrame.current = 0;
+      setActiveHeadingId(currentSection());
+    });
+  }, [outlineOpen, currentSection]);
+
+  // ── About this database: where it is drawn ─────────────────────────────────
+  const editorWrapRef = useRef<HTMLDivElement>(null);
+  // Where the label sits: measured off the block the section follows, which
+  // lives in ProseMirror's DOM where this overlay cannot.
+  const [aboutAt, setAboutAt] = useState<number | null>(null);
+  // Folded unless opened — and never while finding, so no match is hidden.
+  const aboutFolded = !!about && !aboutOpen && !findOpen;
+  useLayoutEffect(() => {
+    const wrap = editorWrapRef.current;
+    const root = editor.domElement;
+    if (!about || !wrap || !root) { setAboutAt(null); return; }
+    const outer = (id: string) => root.querySelector(`.bn-block-outer[data-id="${CSS.escape(id)}"]`);
+    const measure = () => {
+      const anchor = outer(about.afterId);
+      if (!anchor) { setAboutAt(null); return; }
+      setAboutAt(Math.round(anchor.getBoundingClientRect().bottom - wrap.getBoundingClientRect().top));
+    };
+    measure();
+    // The views load after the page and grow; any change of height above the
+    // section moves it, and every one of them resizes the editor.
+    const ro = new ResizeObserver(measure);
+    ro.observe(root);
+    return () => ro.disconnect();
+  }, [about, aboutFolded, editor]);
+  useEffect(() => () => cancelAnimationFrame(scrollFrame.current), []);
   const jumpToHeading = useCallback((id: string) => {
     try { editor.setTextCursorPosition(id, "start"); } catch { return; }
     editor.focus();
@@ -929,23 +1063,7 @@ function NoteEditor({
       loadAssetsForDisplay(body)
         .then((displayBody) => {
           try {
-            // `$…$` / `$$…$$` are lifted out before parsing so the Markdown
-            // parser never sees LaTeX (see src/lib/math.ts).
-            const math = extractMath(displayBody);
-            // Alignment is read off the markdown: BlockNote parses it back for
-            // text blocks but not for images (see lib/alignment.ts).
-            const aligns = imageAlignments(displayBody);
-            // An autolink alone on a line (`<https://…>`, a web embed) is
-            // handed to the parser as a link so its URL is read verbatim.
-            const blocks = editor.tryParseMarkdownToBlocks(extractEmbedLines(math.md));
-            // Translate `cortex-view` / `cortex-views` fences, `![[embeds]]`,
-            // `[title](url)` bookmarks and `<url>` web embeds, `[!callout]`
-            // blockquotes, `==highlights==`, math and `[file](assets/…)` links
-            // into live blocks on load.
-            // Columns fold last so every other inflater sees a flat document;
-            // button fences become pills.
-            const inflated = inflateColumns(inflateMath(inflateRichFormats(inflateCallouts(inflateWebBlocks(inflateEmbeds(inflateCollectionViews(inflateButtons(inflateViewBlocks(inflateFileBlocks(blocks))))))), aligns), math.spans));
-            editor.replaceBlocks(editor.document, inflated as typeof blocks);
+            editor.replaceBlocks(editor.document, bodyToBlocks(editor, displayBody));
           } finally {
             // Always clear the guard, even if parsing throws — otherwise saves
             // would be suppressed forever for this note.
@@ -1050,6 +1168,33 @@ function NoteEditor({
   const handleFrontmatterChange = useCallback((updated: Record<string, unknown>) => {
     onSave({ ...noteRef.current, frontmatter: updated });
   }, [onSave]);
+
+  // ── Ways to start a blank note (StarterRow) ────────────────────────────────
+  // Each fills the page and puts the caret in it; the row goes with the
+  // first content, since it is only shown while the note is blank.
+  const startWith = useCallback((blocks: unknown[]) => {
+    editor.replaceBlocks(editor.document, blocks as never);
+    const first = editor.document[0];
+    try { if (first) editor.setTextCursorPosition(first, "end"); } catch { /* a block with no text */ }
+    editor.focus();
+  }, [editor]);
+  const startWithTable = useCallback(() => startWith([
+    { type: "table", content: { type: "tableContent", rows: [{ cells: ["", "", ""] }, { cells: ["", "", ""] }] } },
+    { type: "paragraph" },
+  ]), [startWith]);
+  const startWithChecklist = useCallback(() => startWith([{ type: "checkListItem" }]), [startWith]);
+  // A template's body, placeholders filled in, and any of its properties the
+  // note does not have yet — the same note "New from template" would make.
+  const startWithTemplate = useCallback(async (name: string) => {
+    const t = await commands.readNote(`templates/${name}`).catch(() => null);
+    if (!t) return;
+    const title = String(noteRef.current.frontmatter["title"] ?? "");
+    const body = expandPlaceholders(t.body ?? "").replace(/\{\{\s*title\s*\}\}/gi, title);
+    startWith(bodyToBlocks(editor, await loadAssetsForDisplay(body)));
+    const have = noteRef.current.frontmatter;
+    const missing = Object.keys(t.frontmatter).filter((k) => k !== "title" && !(k in have));
+    if (missing.length) handleFrontmatterChange({ ...Object.fromEntries(missing.map((k) => [k, t.frontmatter[k]])), ...have });
+  }, [editor, startWith, handleFrontmatterChange]);
   togglePublicRef.current = () => {
     const fm = { ...noteRef.current.frontmatter };
     if (fm["publish"] === true) delete fm["publish"]; else fm["publish"] = true;
@@ -1066,6 +1211,10 @@ function NoteEditor({
     typeof note.frontmatter["title"] === "string"
       ? note.frontmatter["title"]
       : pathToTitle(note.path);
+
+  // A note still titled "Untitled" shows that as the field's placeholder, so a
+  // new note opens on an empty title to type into rather than a selected word.
+  const untitled = typeof note.frontmatter["title"] === "string" && isUntitled(note.frontmatter["title"]);
 
   const icon = typeof note.frontmatter["icon"] === "string" ? note.frontmatter["icon"] : null;
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
@@ -1084,6 +1233,22 @@ function NoteEditor({
     return () => { alive = false; };
   }, [note.path]);
 
+  // Monk mode's way out is said on entry, then fades after a few seconds so
+  // nothing sits over the page; any move of the pointer says it again.
+  const [monkHint, setMonkHint] = useState(true);
+  useEffect(() => {
+    if (!monk) return;
+    let timer = 0;
+    const wake = () => {
+      setMonkHint(true);
+      clearTimeout(timer);
+      timer = window.setTimeout(() => setMonkHint(false), 3000);
+    };
+    wake();
+    window.addEventListener("mousemove", wake);
+    return () => { clearTimeout(timer); window.removeEventListener("mousemove", wake); };
+  }, [monk]);
+
   const handleIconSelect = useCallback((emoji: { native: string }) => {
     setShowEmojiPicker(false);
     handleFrontmatterChange({ ...noteRef.current.frontmatter, icon: emoji.native });
@@ -1093,14 +1258,15 @@ function NoteEditor({
     <CollectionPageContext.Provider value={page}>
     <NotePathContext.Provider value={note.path}>
     <NoteTitleContext.Provider value={String(note.frontmatter["title"] ?? "")}>
-    <div className={styles.root}>
+    <div className={`${styles.root} ${collection ? styles.wide : ""} ${fullWidth ? styles.full : ""} ${findOpen ? styles.finding : ""} ${monk ? styles.monk : ""}`}>
      <div className={styles.main}>
      <div className={styles.column}>
-      <div className={styles.docWrap}>
-        <div className={`${styles.docInner} ${fullWidth ? styles.docFull : ""}`}>
+      <div className={styles.docWrap} ref={docWrapRef} onScroll={trackScroll}>
+        <div className={styles.docInner}>
           {/* Everything above the body. Its affordances — add cover, history,
-              delete, add a property — show only while the pointer (or focus)
-              is here, so a note at rest is a title, one quiet line, and prose. */}
+              delete, add a property — show only while the pointer is here (or
+              one of them has keyboard focus), so a note at rest is a title,
+              one quiet line, and prose. */}
           <div className={styles.topZone}>
           {/* Cover image */}
           <CoverImage
@@ -1125,10 +1291,12 @@ function NoteEditor({
               key={note.path}
               ref={titleInputRef}
               className={styles.titleInput}
-              defaultValue={title}
+              defaultValue={untitled ? "" : title}
               placeholder="Untitled"
-              onFocus={(e) => { titleAtFocus.current = e.target.value; titleLatest.current = e.target.value; }}
-              onChange={(e) => { titleLatest.current = e.target.value; handleTitleChange(e.target.value); }}
+              // An empty field on an untitled note still means its stored title,
+              // so focusing it, or clearing what was typed, renames nothing.
+              onFocus={(e) => { const t = e.target.value || title; titleAtFocus.current = t; titleLatest.current = t; }}
+              onChange={(e) => { const t = e.target.value || (untitled ? title : ""); titleLatest.current = t; handleTitleChange(t); }}
               onBlur={finishTitleEdit}
             />
             {!monk && <div className={styles.headerActions}>
@@ -1143,9 +1311,9 @@ function NoteEditor({
                 </span>
               ))}
               {saving && <span className={styles.saving}>Saving…</span>}
-              <button className={styles.deleteBtn} onClick={onShowHistory} title="Version history">
+              {onShowHistory && <button className={styles.deleteBtn} onClick={onShowHistory} title="Version history">
                 <HistoryIcon />
-              </button>
+              </button>}
               <button className={styles.deleteBtn} onClick={() => onDelete(note.path)} title="Delete note">
                 <TrashIcon />
               </button>
@@ -1171,14 +1339,19 @@ function NoteEditor({
           </div>
 
           <div
+            ref={editorWrapRef}
             className={styles.editorWrap}
+            data-about={about ? "" : undefined}
             onPointerUp={(e) => {
               if (e.pointerType === "mouse" || !e.isPrimary) return;
               const target = (e.target as Element | null)?.closest?.("[data-wiki-target]")?.getAttribute("data-wiki-target");
               if (target) followWikiLink(target);
             }}
           >
-            <BlockNoteView editor={editor} slashMenu={false} formattingToolbar={false} linkToolbar={false} theme={colorScheme}>
+            <BlockNoteView editor={editor} slashMenu={false} formattingToolbar={false} linkToolbar={false} sideMenu={false} theme={colorScheme}>
+              {/* The `+` / drag handle, except beside a block that is wider
+                  than the column it would sit left of. */}
+              <SideMenuController sideMenu={GutterSideMenu} />
               {/* Default link toolbar plus "Bookmark" / "Embed" for web links. */}
               <LinkToolbarController linkToolbar={(props) => <CortexLinkToolbar {...props} editor={editor} />} />
               {/* Default formatting toolbar + our "Convert to collection" action. */}
@@ -1212,9 +1385,25 @@ function NoteEditor({
                 }
               />
             </BlockNoteView>
+            {about && <style>{aboutRules(about, aboutFolded)}</style>}
+            {about && aboutAt !== null && (
+              <div className={styles.aboutHead} style={{ top: `calc(${aboutAt}px - var(--about-head))` }}>
+                <button className={styles.aboutToggle} aria-expanded={!aboutFolded} onClick={toggleAbout} title={aboutFolded ? "Show the description" : "Fold the description"}>
+                  <span className={`${styles.aboutChevron} ${aboutFolded ? styles.aboutChevronFolded : ""}`}><ChevronDownIcon size={12} /></span>
+                  About this database
+                </button>
+              </div>
+            )}
           </div>
 
-          {!monk && <BacklinksPanel path={note.path} saving={saving} onNavigate={onNavigate} />}
+          {blank && !collection && !monk && (
+            <StarterRow onTemplate={startWithTemplate} onTable={startWithTable} onChecklist={startWithChecklist} />
+          )}
+
+          {/* A database's page is not a note anyone writes its name in
+              prose for: its "unlinked mentions" were rows and notes that use
+              the word, an offer nobody takes. */}
+          {!monk && <BacklinksPanel path={note.path} saving={saving} onNavigate={onNavigate} mentions={!collection} />}
         </div>
       </div>
 
@@ -1230,8 +1419,16 @@ function NoteEditor({
         />
       )}
 
-      {/* A quiet status line: how much is here, and how long it takes to read. */}
-      {!monk && <div className={styles.statusLine}>{formatStats(stats)}</div>}
+      {/* A quiet status line: how much is here, and how long it takes to read.
+          Not on a page of data (a collection's page, a dashboard), where it
+          counted the prose round the views and "min read" meant nothing, nor
+          on an empty note, where "0 words" is noise. Empty, it is not drawn. */}
+      {!monk && (
+        <div className={styles.statusLine}>
+          {!collection && !showsData && stats.words > 0 && <span className={styles.statusText}>{formatStats(stats)}</span>}
+        </div>
+      )}
+      {monk && <div className={`${styles.monkHint} ${monkHint ? "" : styles.monkHintAsleep} kbd-hint`} aria-hidden><Keys combo={shortcutFor("monk-mode")} hint={false} /> leaves monk mode</div>}
      </div>
 
      {outlineOpen && !monk && (
@@ -1282,8 +1479,103 @@ function NoteEditor({
 }
 
 
+/** Under a blank note's first line: a few ways to start, quiet enough to
+ *  ignore — typing is the first of them. Templates are listed on demand. */
+function StarterRow({ onTemplate, onTable, onChecklist }: {
+  onTemplate: (name: string) => void;
+  onTable: () => void;
+  onChecklist: () => void;
+}) {
+  const [templates, setTemplates] = useState<string[] | null>(null);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!templates) return;
+    const away = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setTemplates(null); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setTemplates(null); };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
+  }, [templates]);
+  const pickTemplate = () => {
+    if (templates) { setTemplates(null); return; }
+    commands.listTemplates().then(setTemplates).catch(() => setTemplates([]));
+  };
+  return (
+    <div className={styles.starters} ref={ref}>
+      <span>Start writing, or:</span>
+      <span className={styles.starterWrap}>
+        <button className={styles.starter} onClick={pickTemplate} aria-expanded={!!templates}>Use a template</button>
+        {templates && (
+          <div className={styles.starterMenu} role="menu">
+            {templates.map((t) => (
+              <button key={t} role="menuitem" className={styles.starterItem} onClick={() => { setTemplates(null); onTemplate(t); }}>
+                {t.replace(/\.md$/, "")}
+              </button>
+            ))}
+            {templates.length === 0 && <span className={styles.starterNone}>No templates yet</span>}
+            <button role="menuitem" className={styles.starterItem} onClick={() => { setTemplates(null); window.dispatchEvent(new CustomEvent("cortex:open-marketplace")); }}>
+              Browse templates…
+            </button>
+          </div>
+        )}
+      </span>
+      <span aria-hidden>·</span>
+      <button className={styles.starter} onClick={onTable}>Add a table</button>
+      <span aria-hidden>·</span>
+      <button className={styles.starter} onClick={onChecklist}>Insert a checklist</button>
+    </div>
+  );
+}
+
+/** Blocks that show a collection's data rather than text. */
+const DATA_BLOCKS = new Set(["collectionViews", "cortexView"]);
+
+/** Does the page show data anywhere — at the top level, in a column, nested? */
+function hasDataBlock(blocks: { type: string; children?: unknown[] }[]): boolean {
+  return blocks.some((b) => DATA_BLOCKS.has(b.type) || hasDataBlock((b.children ?? []) as typeof blocks));
+}
+
 function pathToTitle(path: string): string {
   return path.split("/").pop()?.replace(/\.md$/, "").replace(/-/g, " ") ?? "Untitled";
+}
+
+// ── Side menu ─────────────────────────────────────────────────────────────────
+
+/** Does the block draw past the column's left edge? The side menu sits in
+ *  the gutter left of the column, so over a block that reaches into that
+ *  gutter (a view or table bled wider than the text) it would land on top of
+ *  its content — a view's tabs. Measured rather than listed by type, so any
+ *  wide block is covered and a narrow one keeps its handle. */
+function overhangsColumn(root: Element | null | undefined, id: string): boolean {
+  const outer = root?.querySelector(`.bn-block-outer[data-id="${CSS.escape(id)}"]`);
+  const content = outer?.querySelector(":scope > .bn-block > .bn-block-content");
+  if (!outer || !content) return false;
+  const left = outer.getBoundingClientRect().left;
+  for (const el of content.querySelectorAll(":scope > *, :scope > * > *, :scope > * > * > *")) {
+    if (el.getBoundingClientRect().left < left - 4) return true;
+  }
+  return false;
+}
+
+/** BlockNote's side menu, left out for a block that overhangs its gutter:
+ *  there is no room left of it, and a handle drawn over its content hides
+ *  what it is for. The block still moves by keyboard and by cut and paste.
+ *  Nor is there one beside a collection page's own views: that block is the
+ *  page, and a `+ ⋮⋮` hanging off its tab row was noise on every database.
+ *  Keyed by block, so each block's handle fades in after a short pause
+ *  (Editor.module.css `.sideMenu`) rather than chasing the pointer down the
+ *  page. */
+function GutterSideMenu(props: SideMenuProps) {
+  const editor = useBlockNoteEditor();
+  const page = useContext(CollectionPageContext);
+  const block = useExtensionState(SideMenuExtension, { editor, selector: (s) => s?.block });
+  if (!block) return null;
+  if (page && block.type === "collectionViews") {
+    const own = String((block.props as { collection?: string }).collection ?? "").trim();
+    if (!own || own === page.collection) return null;
+  }
+  if (overhangsColumn(editor.domElement, block.id)) return null;
+  return <div key={block.id} className={styles.sideMenu}><SideMenu {...props} /></div>;
 }
 
 // ── "Convert selection to database" (formatting toolbar) ──────────────────────

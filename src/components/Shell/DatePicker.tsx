@@ -5,15 +5,18 @@
 // keyboard (arrows move a day / a week, PageUp/PageDown a month, Enter picks).
 //
 // Used by the data table's date cells, the properties panel and the calendar
-// view's "New row", so a date is entered the same way everywhere.
+// view's "New row", so a date is entered the same way everywhere. At rest it
+// reads the way every other date in the app does ("24 Nov"); the ISO text
+// to type over comes back the moment the field takes focus.
 
 import { useEffect, useRef, useState, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { CalendarIcon } from "./icons";
+import { formatMonth, formatWeekday, friendlyDate } from "../../lib/displayDate";
 import styles from "./DatePicker.module.css";
 
-const WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
-const MONTHS = ["January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December"];
+/** Monday to Sunday in the reader's language, two letters a day (1 Jan 2024
+ *  was a Monday). */
+const WEEKDAYS = Array.from({ length: 7 }, (_, i) => formatWeekday(new Date(2024, 0, 1 + i), "short").slice(0, 2));
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -58,6 +61,7 @@ export function DatePicker({ value, onChange, onCancel, autoFocus, placeholder =
   const [draft, setDraft] = useState(value);
   const [open, setOpen] = useState(!!autoFocus);
   const [invalid, setInvalid] = useState(false);
+  const [focused, setFocused] = useState(!!autoFocus);
   const wrapRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
@@ -149,6 +153,7 @@ export function DatePicker({ value, onChange, onCancel, autoFocus, placeholder =
   // away behaves like Enter; junk is dropped rather than written.
   const onBlur = (e: React.FocusEvent<HTMLDivElement>) => {
     if (wrapRef.current?.contains(e.relatedTarget as Node)) return;
+    setFocused(false);
     setOpen(false);
     const t = draft.trim();
     if (t !== "" && !normalizeDate(t)) { setDraft(value); setInvalid(false); onCancel?.(); return; }
@@ -172,7 +177,7 @@ export function DatePicker({ value, onChange, onCancel, autoFocus, placeholder =
         <input
           ref={inputRef}
           className={`${styles.input} ${inputClassName ?? ""}`}
-          value={draft}
+          value={focused || invalid || !normalizeDate(draft) ? draft : friendlyDate(draft)}
           placeholder={placeholder}
           spellCheck={false}
           autoFocus={autoFocus}
@@ -180,6 +185,7 @@ export function DatePicker({ value, onChange, onCancel, autoFocus, placeholder =
           aria-invalid={invalid || undefined}
           title={invalid ? "Not a date — use YYYY-MM-DD" : "Type a date, or ↓ for the calendar"}
           onChange={(e) => { setDraft(e.target.value); setInvalid(false); }}
+          onFocus={() => setFocused(true)}
           onKeyDown={onInputKey}
         />
         <button
@@ -198,11 +204,11 @@ export function DatePicker({ value, onChange, onCancel, autoFocus, placeholder =
         <div className={styles.popover}>
           <div className={styles.header}>
             <button type="button" className={styles.nav} tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => showMonth(new Date(year, month - 1, 1))} aria-label="Previous month">‹</button>
-            <span className={styles.title}>{MONTHS[month]} {year}</span>
+            <span className={styles.title}>{formatMonth(new Date(year, month, 1), "long")}</span>
             <button type="button" className={styles.nav} tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => showMonth(new Date(year, month + 1, 1))} aria-label="Next month">›</button>
           </div>
           <div className={styles.grid} ref={gridRef} onKeyDown={onGridKey} role="grid" aria-label="Calendar — arrows move, Enter picks, t for today">
-            {WEEKDAYS.map((w) => <span key={w} className={styles.weekday}>{w}</span>)}
+            {WEEKDAYS.map((w, i) => <span key={i} className={styles.weekday}>{w}</span>)}
             {cells.map((d, i) => {
               if (!d) return <span key={i} />;
               const key = ymd(d);

@@ -6,12 +6,14 @@ import { cortexSchema } from "../../src/components/Shell/schema";
 import { inflateRichFormats, flattenRichFormats } from "../../src/components/Shell/richFormats";
 import { inflateCallouts, flattenCallouts } from "../../src/components/Shell/CalloutBlock";
 import { extractEmbedLines, inflateWebBlocks, flattenWebBlocks } from "../../src/lib/webBlocks";
+import { joinSoftBreaks, trimBreakIndent } from "../../src/lib/softBreaks";
 
 const editor = BlockNoteEditor.create({ schema: cortexSchema });
 const out: string[] = [];
 const log = (s: string) => out.push(s);
 const strip = (b: any) => JSON.parse(JSON.stringify(b, (k, v) => (k === "id" ? undefined : v)));
-const load = (md: string) => inflateRichFormats(inflateCallouts(inflateWebBlocks(editor.tryParseMarkdownToBlocks(extractEmbedLines(md)))));
+// The same load path as Editor.tsx: soft breaks joined before parsing, hard-break indents trimmed after.
+const load = (md: string) => inflateRichFormats(inflateCallouts(inflateWebBlocks(trimBreakIndent(editor.tryParseMarkdownToBlocks(extractEmbedLines(joinSoftBreaks(md)))))));
 const save = (blocks: any[]) => editor.blocksToMarkdownLossy(flattenRichFormats(flattenCallouts(flattenWebBlocks(blocks))) as any);
 
 // 1. Canonical files: open, save without edits → byte-identical.

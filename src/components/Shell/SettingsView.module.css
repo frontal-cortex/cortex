@@ -1,8 +1,9 @@
 /* Settings — a full-window page, not a popup. Sits over the body (sidebar,
    editor, terminal stay mounted underneath so nothing loses state). Two
    columns: a nav with search on the left, one section at a time on the right.
-   Every row names its key in .cortex/settings.yaml, so the page doubles as
-   the file's documentation. */
+   Every row knows its key in .cortex/settings.yaml and shows it on hover,
+   focus or a matching search, so the page doubles as the file's
+   documentation without a chip on every line. */
 
 .page {
   position: absolute;
@@ -10,14 +11,16 @@
   z-index: 50;
   display: flex;
   background: var(--bg-app);
+  --surface: var(--bg-app);
   color: var(--text-primary);
   overflow: hidden;
 }
 
 /* ── Nav ─────────────────────────────────────────────────────────────────── */
 
+/* The app sidebar's width, so opening Settings doesn't shift the page edge. */
 .nav {
-  width: 232px;
+  width: var(--left-panel-width);
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -77,15 +80,7 @@
   color: var(--text-primary);
 }
 .searchInput::placeholder { color: var(--text-tertiary); }
-.searchKey {
-  font-size: var(--text-xs);
-  font-family: var(--font-mono);
-  color: var(--text-tertiary);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 0 4px;
-  line-height: 16px;
-}
+.searchKey { flex-shrink: 0; }
 
 .navList {
   flex: 1;
@@ -113,9 +108,10 @@
   cursor: pointer;
 }
 .navItem:hover { background: var(--bg-hover); color: var(--text-primary); }
-.navItem:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.navItemActive { background: var(--bg-active); color: var(--text-primary); font-weight: 500; }
-.navItemMuted { opacity: 0.45; }
+.navItem:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
+/* Where you are: the fill plus an accent edge, so it never reads as hover. */
+.navItemActive { background: var(--bg-active); color: var(--text-primary); font-weight: 500; box-shadow: inset 2px 0 0 var(--accent); }
+.navItemMuted { opacity: var(--disabled-opacity); }
 .navIcon { display: inline-flex; color: var(--text-tertiary); flex-shrink: 0; }
 .navItemActive .navIcon { color: var(--text-primary); }
 .navLabel { flex: 1; }
@@ -125,39 +121,109 @@
   font-variant-numeric: tabular-nums;
 }
 
-.navFoot {
-  border-top: 1px solid var(--border);
-  padding: var(--space-3);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: var(--text-xs);
-  color: var(--text-tertiary);
-  line-height: 1.45;
-}
-.navFoot code {
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  color: var(--text-secondary);
+/* The config files as a ruled two-column list: path (the part you click,
+   in the link colour and mono because it is a path, its open glyph after
+   it) and what it holds, in columns sized to the longest path rather than a
+   fixed track that left a gap between them. A hairline between rows, the
+   whole row the target. */
+.fileList {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
 }
 .fileLink {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  column-gap: var(--space-6);
+  width: 100%;
+  min-height: 34px;
+  padding: 8px var(--space-3);
   border: none;
+  border-bottom: 1px solid var(--border);
   background: none;
   font: inherit;
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  color: var(--text-secondary);
   cursor: pointer;
   text-align: left;
 }
-.fileLink:hover { color: var(--accent); }
+.fileLink:last-child { border-bottom: none; }
+.fileLink:hover { background: var(--bg-hover); }
+.fileLink:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
+.filePath {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--accent);
+  white-space: nowrap;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 2px;
+  transition: text-decoration-color var(--motion-fast);
+}
+.filePath svg { flex-shrink: 0; opacity: 0.7; }
+.fileLink:hover .filePath { text-decoration-color: currentColor; }
+.fileWhat {
+  min-width: 0;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+/* A row's state beside its label: a quiet word, with a dot when it is set. */
+.labelLine {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+.statusDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--git-clean);
+}
+.statusNone { color: var(--text-tertiary); }
+
+/* A command to run, with its Copy button beside it at the same height. */
+.commandRow {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-2);
+  max-width: 100%;
+}
+.command {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 0 8px;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-primary);
+  background: var(--bg-hover);
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.commandRow > .btn { flex-shrink: 0; }
 
 /* ── Content ─────────────────────────────────────────────────────────────── */
 
+/* One centred column: wide enough that a hint reads in a line or two
+   beside its control, and balanced in the pane rather than pinned to the
+   rail with a dead half on the right. */
 .content {
   flex: 1;
   min-width: 0;
@@ -197,12 +263,16 @@
   color: var(--text-secondary);
 }
 
-/* A row: label + hint + key on the left, the control on the right. */
+/* One row pattern everywhere: label, help and key on the left, the control
+   in a fixed right-hand track, top-aligned with the label. The help gets
+   the wide track, so it reads in a line or two instead of wrapping a
+   command in a narrow cell. A row whose control is itself wide (a path,
+   a list, a roster) puts it under the label, across the whole row. */
 .row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
-  gap: var(--space-4);
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
+  gap: var(--space-2) var(--space-6);
+  align-items: start;
   padding: var(--space-3) 0;
   border-bottom: 1px solid var(--border);
 }
@@ -210,7 +280,6 @@
 .rowWide {
   grid-template-columns: minmax(0, 1fr);
 }
-.rowWide .control { justify-content: flex-start; }
 
 .labelCol {
   display: flex;
@@ -228,30 +297,65 @@
   color: var(--text-secondary);
   line-height: 1.45;
 }
+/* The fold after a hint's first sentence: a quiet word, not a link. */
+.hintMore {
+  display: inline;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: var(--text-tertiary);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.hintMore:hover { color: var(--text-primary); }
+.hintMore:focus-visible { outline: var(--focus-ring); outline-offset: 1px; border-radius: 2px; }
+
+/* A row that does nothing under the current choices: it says why, and its
+   control steps back until you reach for it. */
+.inactiveNote {
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+.rowInactive .label { color: var(--text-secondary); }
+.rowInactive .control { opacity: 0.6; transition: opacity var(--motion-fast); }
+.rowInactive:is(:hover, :focus-within) .control { opacity: 1; }
+
+/* The key, after the label: hidden until the row is hovered or focused (or a
+   search matches it). It takes the rest of the label line from a zero basis,
+   so it never wraps to a line of its own; it elides instead. Its space is
+   held while hidden, so revealing it moves nothing. */
 .key {
-  display: inline-flex;
-  align-self: flex-start;
+  flex: 1 1 0;
+  min-width: 0;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   color: var(--text-tertiary);
-  background: var(--bg-hover);
-  border-radius: var(--radius-sm);
-  padding: 1px 5px;
-  margin-top: 2px;
   white-space: nowrap;
-  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity var(--motion-fast);
 }
-.keyOverridden { color: var(--accent); background: var(--accent-light); }
+.row:is(:hover, :focus-within) .key,
+.keyShown { visibility: visible; opacity: 1; }
+.keyOverridden { color: var(--accent); }
 
+/* The control track: controls end on the column's right edge, so values,
+   switches and buttons form one line down the page. */
 .control {
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  flex-wrap: wrap;
   gap: var(--space-2);
   min-width: 0;
+  min-height: 22px;
 }
+.rowWide .control { justify-content: flex-start; }
 .control > * { min-width: 0; }
 .stack {
   display: flex;
@@ -274,8 +378,69 @@
 }
 .input:focus { border-color: var(--border-focus); outline: none; }
 .inputMono { font-family: var(--font-mono); font-size: 12px; }
-.inputNarrow { width: 96px; text-align: right; }
 
+/* PathInput at rest: the value drawn over the field with the folders
+   elided and the file's name whole; the field's own text is hidden under
+   it (still there for selection and focus). */
+.pathInput {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+.pathInputHidden { color: transparent; }
+.pathInputShown {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 9px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  pointer-events: none;
+}
+.pathInputHead { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pathInputTail { flex-shrink: 0; }
+/* A number with its unit inside the box, as wide as every other control. */
+.numberField {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-app);
+  padding-right: 8px;
+}
+.numberField:focus-within { border-color: var(--border-focus); }
+.numberInput {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: none;
+  outline: none;
+  padding: 5px 8px;
+  font: inherit;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+.numberUnit { font-size: var(--text-sm); color: var(--text-tertiary); }
+:root[data-viewport="phone"] .numberField { min-height: var(--tap-target); }
+
+/* Two settings of one key (field and direction) side by side. */
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+/* A value you read, not edit: plain text with no box, so it is plainly not
+   a field; any way to change it is a button beside it. */
 .value {
   font-size: var(--text-sm);
   color: var(--text-primary);
@@ -284,16 +449,52 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.valueNone {
+  font-size: var(--text-sm);
+  color: var(--text-tertiary);
+}
 .valueMono {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   color: var(--text-secondary);
 }
-.valueWrap {
-  white-space: normal;
-  word-break: break-all;
-  text-align: right;
-  line-height: 1.4;
+.vaultName {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+.vaultName svg { color: var(--text-tertiary); }
+/* A path: its own line under the label, left-aligned, breaking after a
+   separator (PathValue puts a <wbr> after each), with Copy / Reveal beside. */
+.pathRow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  width: 100%;
+}
+.path {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--text-primary);
+  background: var(--bg-hover);
+  border-radius: var(--radius-sm);
+  padding: 5px 8px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+/* A phone keeps the path to one line, eliding its middle (PathValue). */
+.pathTail { white-space: nowrap; }
+.pathActions {
+  display: flex;
+  gap: var(--space-2);
+  flex-shrink: 0;
 }
 
 /* Toggle switch — a checkbox that reads as on/off at a glance. */
@@ -324,7 +525,7 @@
 }
 .toggle:checked { background: var(--accent); border-color: var(--accent); }
 .toggle:checked::after { transform: translateX(14px); background: var(--text-inverse); }
-.toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.toggle:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
 
 .btn {
   display: inline-flex;
@@ -341,7 +542,7 @@
   white-space: nowrap;
 }
 .btn:hover { background: var(--bg-hover); }
-.btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.btn:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
 .btnQuiet {
   border-color: transparent;
   background: none;
@@ -357,34 +558,61 @@
 
 .note {
   font-size: var(--text-xs);
-  color: var(--text-tertiary);
-  line-height: 1.45;
+  color: var(--text-secondary);
+  line-height: 1.5;
 }
 .note code, .hint code {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   color: var(--text-secondary);
+  padding: 0 3px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-hover);
 }
+
+/* A command is one unit: it moves to the next line whole, never split
+   (a phone's column is too narrow to promise that). */
+:root:not([data-viewport="phone"]) :is(.note, .hint) code { white-space: nowrap; }
+
+/* Reference that only some people want (terminal commands): folded. */
+.more { font-size: var(--text-xs); color: var(--text-secondary); }
+/* The app's own chevron, not the engine's disclosure triangle. */
+.more > summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: max-content;
+  min-height: 28px;
+  cursor: pointer;
+  color: var(--text-tertiary);
+  list-style: none;
+}
+.more > summary::-webkit-details-marker { display: none; }
+.more > summary:hover { color: var(--text-primary); }
+.moreChevron { display: inline-flex; transition: transform var(--motion-fast); }
+.more[open] .moreChevron { transform: rotate(90deg); }
 .warn { color: var(--git-dirty); }
 
 /* ── Keyboard shortcuts ──────────────────────────────────────────────────── */
 
+/* A binding is its keycaps, on a button that takes the new ones. */
 .keys {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-end;
   min-width: 120px;
-  font-family: var(--font-mono);
+  min-height: 30px;
+  font-family: var(--font-sans);
   font-size: var(--text-xs);
   color: var(--text-primary);
-  background: var(--bg-hover);
+  background: var(--bg-app);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  padding: 4px 10px;
+  padding: 2px 6px;
   cursor: pointer;
 }
-.keys:hover { border-color: var(--border-focus); }
-.keys:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.keys:hover { background: var(--bg-hover); border-color: var(--border-focus); }
+.keys:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
 .keysRecording {
   color: var(--accent);
   border-color: var(--accent);
@@ -470,26 +698,88 @@
 
 /* Narrow windows (compact and below, see lib/breakpoints.ts): controls drop
    under their labels instead of squeezing. */
-:root:not([data-viewport="wide"]) .row { grid-template-columns: minmax(0, 1fr); }
-:root:not([data-viewport="wide"]) .control { justify-content: flex-start; }
-:root:not([data-viewport="wide"]) .nav { width: 190px; }
+:root:not([data-viewport="wide"]) .row:not(.rowInline) { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+/* A short value or a switch still sits beside its label when narrow. */
+:root:not([data-viewport="wide"]) .rowInline { grid-template-columns: minmax(0, 1fr) auto; }
+:root:not([data-viewport="wide"]) .row:not(.rowInline) .control { justify-content: flex-start; }
+/* On a phone, an inline row whose control is a button (Leave vault) puts it
+   under the help, so the help keeps the full width instead of a sliver. */
+:root[data-viewport="phone"] .rowInline:has(.control .btn) { grid-template-columns: minmax(0, 1fr); }
+:root[data-viewport="phone"] .rowInline:has(.control .btn) .control { justify-content: flex-start; }
 
-/* Phone: the nav becomes a strip of section chips above the content. */
+/* The section picker is the phone's nav (see below). */
+.sectionPicker { display: none; }
+
+/* Phone: the nav becomes a strip of section chips above the content. The
+   top bar already says "Settings" and carries Done, so the rail's own title
+   and × go. */
 :root[data-viewport="phone"] .page { flex-direction: column; }
 :root[data-viewport="phone"] .nav {
   width: auto;
   border-right: none;
   border-bottom: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding-top: var(--space-2);
 }
-:root[data-viewport="phone"] .navList {
-  flex-direction: row;
-  gap: 4px;
-  padding: 0 var(--space-3) var(--space-2);
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
+:root[data-viewport="phone"] .navHead { display: contents; }
+:root[data-viewport="phone"] .navTitle { display: none; }
+:root[data-viewport="phone"] .search { grid-row: 1; }
+/* Twelve sections never fit a strip at 390px: the nav is one full-width
+   picker naming the section you are in, opening the system's own list. */
+:root[data-viewport="phone"] .navList { display: none; }
+:root[data-viewport="phone"] .sectionPicker {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin: 0 var(--space-3) var(--space-2);
+  min-height: var(--tap-target);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-app);
 }
-:root[data-viewport="phone"] .navItem { width: auto; flex-shrink: 0; white-space: nowrap; min-height: 36px; }
-:root[data-viewport="phone"] .navFoot { display: none; }
-:root[data-viewport="phone"] .closeBtn { padding: 10px; }
-:root[data-viewport="phone"] .content { padding: var(--space-4) var(--space-3) var(--space-6); }
+.sectionPicker .navIcon { position: absolute; left: 12px; pointer-events: none; color: var(--text-secondary); }
+.sectionPicker select {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: 1;
+  min-height: var(--tap-target);
+  padding: 0 36px 0 36px;
+  border: none;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-base);
+  font-weight: 500;
+  cursor: pointer;
+}
+.sectionPicker select:focus-visible { outline: var(--focus-ring); outline-offset: -1px; border-radius: var(--radius-md); }
+.pickerChevron { position: absolute; right: 12px; display: inline-flex; color: var(--text-tertiary); pointer-events: none; }
+/* The search takes the whole row: Done lives in the top bar. */
+:root[data-viewport="phone"] .search { grid-column: 1 / -1; height: var(--tap-target); margin-bottom: var(--space-2); margin-right: var(--space-3); }
+:root[data-viewport="phone"] .closeBtn { display: none; }
+/* One line with its middle elided, the same height as Copy beside it; a
+   tap (PathValue) shows it whole. */
+:root[data-viewport="phone"] .pathRow { align-items: stretch; }
+:root[data-viewport="phone"] .path { display: flex; align-items: center; overflow: hidden; white-space: nowrap; cursor: pointer; }
+:root[data-viewport="phone"] .pathWhole { display: block; white-space: normal; }
+:root[data-viewport="phone"] .pathWhole .pathHead { overflow: visible; }
+:root[data-viewport="phone"] .pathWhole .pathHead wbr { display: inline; }
+:root[data-viewport="phone"] .pathHead { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+:root[data-viewport="phone"] .pathHead wbr { display: none; }
+:root[data-viewport="phone"] .fileList { grid-template-columns: minmax(0, 1fr); }
+:root[data-viewport="phone"] .fileLink,
+:root[data-viewport="phone"] .more > summary { min-height: var(--tap-target); }
+:root[data-viewport="phone"] .fileLink { align-content: center; row-gap: 2px; }
+/* The phone has no hover to reveal a key by, and no room for one. */
+:root[data-viewport="phone"] .key { display: none; }
+/* Fields at the same touch height as the selects beside them. */
+:root[data-viewport="phone"] :is(.input, .memberInput) { min-height: var(--tap-target); }
+/* The picker above already names the section; its blurb stays. Search
+   results list several sections, so their titles stay there. */
+:root[data-viewport="phone"] .sectionSingle .sectionTitle { display: none; }
+/* The phone's page inset, as on every other screen. */
+:root[data-viewport="phone"] .content { padding: var(--space-4) var(--page-inset) var(--space-6); }

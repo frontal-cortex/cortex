@@ -1,124 +1,46 @@
-.overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.3);
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding-top: 15vh;
-  z-index: 1000;
-}
-
-.modal {
-  width: 560px;
-  max-width: calc(100vw - 32px);
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12), 0 24px 64px rgba(0, 0, 0, 0.16);
-  overflow: hidden;
-}
+/* The frame (scrim, panel, keycaps) is Modal; the rows are ResultRow. This is
+   only the input line and the list's own spacing. */
+.panel { max-height: min(560px, 76vh); }
 
 .inputRow {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
+  min-height: 52px;
+  padding: 0 var(--space-3) 0 var(--space-4);
   border-bottom: 1px solid var(--border);
   color: var(--text-tertiary);
+  flex-shrink: 0;
 }
 
+/* Glyph, input and clear button: one group. On a desktop it is just the
+   row; on a phone it is drawn as a field, with Cancel outside it. */
+.field {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* The header is the field: no second box inside it, and no ring — the caret
+   says where typing goes. */
 .input {
   flex: 1;
+  min-width: 0;
+  padding: var(--space-3) 0;
   font-size: var(--text-base);
   color: var(--text-primary);
   background: none;
   border: none;
   outline: none;
-  font-family: var(--font-sans);
 }
-
-.input::placeholder {
-  color: var(--text-tertiary);
-}
-
-.esc {
-  font-size: var(--text-xs);
-  color: var(--text-tertiary);
-  background: var(--bg-active);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 1px 5px;
-  font-family: var(--font-sans);
-}
-
-.list {
-  max-height: 360px;
-  overflow-y: auto;
-  padding: var(--space-1) 0;
-}
-
-.item {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-3);
-  width: 100%;
-  padding: var(--space-2) var(--space-4);
-  background: none;
-  border: none;
-  cursor: pointer;
-  text-align: left;
-}
-
-.item:hover {
-  background: var(--bg-hover);
-}
-
-.itemActive {
-  background: var(--accent-light);
-}
-
-.itemTitle {
-  font-size: var(--text-sm);
-  color: var(--text-primary);
-  font-weight: 500;
-  flex-shrink: 0;
-  max-width: 55%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.itemActive .itemTitle {
-  color: var(--accent);
-}
-
-.itemPath {
-  font-size: var(--text-xs);
-  color: var(--text-tertiary);
-  font-family: var(--font-mono);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* A body match from the full-text fallback, in place of the path. */
-.itemSnippet {
-  font-size: var(--text-xs);
-  color: var(--text-tertiary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-.itemSnippet mark {
-  background: var(--accent-light);
-  color: var(--text-primary);
-  border-radius: 2px;
-  padding: 0 1px;
-}
+.input:focus-visible { outline: none; }
+.input::placeholder { color: var(--text-tertiary); }
 
 .cmdPrefix {
+  width: 15px;
+  text-align: center;
   font-size: var(--text-base);
   font-weight: 600;
   color: var(--accent);
@@ -126,42 +48,144 @@
   flex-shrink: 0;
 }
 
-.itemIcon {
+.clear {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
   flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--bg-hover);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.clear:hover { background: var(--bg-active); color: var(--text-primary); }
+:root[data-viewport="phone"] .inputRow { padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); gap: var(--space-2); }
+:root[data-viewport="phone"] .field {
+  gap: var(--space-2);
+  padding: 0 0 0 var(--space-3);
+  background: var(--bg-hover);
+  border-radius: var(--radius-md);
+}
+:root[data-viewport="phone"] .input { padding: var(--space-2) 0; }
+:root[data-viewport="phone"] .clear { width: 40px; height: 40px; background: none; }
+
+/* The desktop's way out: a plain × past a hairline, so it never reads as
+   the field's clear (a filled disc inside the field). */
+.close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  height: 20px;
+  padding: 0 0 0 var(--space-3);
+  border: none;
+  border-left: 1px solid var(--border);
+  background: none;
   color: var(--text-tertiary);
-  font-size: 13px;
+  cursor: pointer;
+}
+.close:hover { color: var(--text-primary); }
+.close:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+:root[data-viewport="phone"] .close { display: none; }
+@media (hover: none) and (pointer: coarse) {
+  .close { display: none; }
 }
 
-.itemActive .itemIcon {
+/* Touch has no Escape key: a labelled way out, only where it is needed. */
+.cancel {
+  display: none;
+  flex-shrink: 0;
+  min-height: var(--tap-target);
+  padding: 0 var(--space-2);
+  border: none;
+  background: none;
   color: var(--accent);
+  font-size: var(--text-sm);
+  cursor: pointer;
 }
+:root[data-viewport="phone"] .cancel { display: inline-flex; align-items: center; }
+@media (hover: none) and (pointer: coarse) {
+  .cancel { display: inline-flex; align-items: center; }
+}
+
+/* The ::after is the list's bottom room. */
+.list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-2) 0 0;
+  /* A row brought into view by the keyboard clears the edge fade. */
+  scroll-padding-bottom: 24px;
+  scrollbar-width: thin;
+}
+.list::after {
+  content: "";
+  display: block;
+  height: var(--space-2);
+}
+/* While rows run on below, the list's last 24px fade out (a mask, so it
+   is the same on white and on dark, and no shadow band sits on the rows). */
+.list[data-more] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
+}
+
+/* A section label in a list that mixes kinds of match (titles, tags, body
+   text): small caps-height type, like the sidebar's section heads. */
+.group {
+  padding: var(--space-2) var(--space-4) var(--space-1) calc(var(--space-2) + var(--space-3));
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+.group:not(:first-child) { margin-top: var(--space-1); }
 
 .empty {
-  padding: var(--space-4);
+  padding: var(--space-5) var(--space-4);
   font-size: var(--text-sm);
   color: var(--text-tertiary);
   text-align: center;
   margin: 0;
 }
 
-.hint {
-  padding: var(--space-2) var(--space-4);
-  font-size: var(--text-xs);
-  color: var(--text-tertiary);
+/* Sized to its text: one line for most commands, two for the few long ones. */
+.about {
   margin: 0;
+  padding: var(--space-2) var(--space-4);
   border-top: 1px solid var(--border);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+.aboutName {
+  color: var(--text-primary);
+  font-weight: 600;
+  margin-right: var(--space-2);
 }
 
-.hintKbd {
-  font-size: var(--text-xs);
-  color: var(--text-secondary);
-  background: var(--bg-active);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 0 4px;
-  font-family: var(--font-sans);
+.keysEnd { margin-left: auto; }
+
+/* On a phone the sheet is the screen (to the keyboard, with dvh): full
+   bleed, edge to edge, with no desktop card edge, so results never stop
+   mid-page over the note behind. Doubled class: it must win over Modal's
+   own phone panel rule whatever order the sheets load in. */
+:root[data-viewport="phone"] .panel.panel {
+  /* Pinned to the screen's edges rather than sized and pulled out over the
+     scrim's padding, which left a strip of the page down one side. */
+  position: fixed;
+  inset: 0 0 auto;
+  width: auto;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  border: none;
+  border-radius: 0;
 }

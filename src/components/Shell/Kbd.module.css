@@ -1,0 +1,62 @@
+/* A keycap reads as a key: the page colour, a firm border with a deeper
+   bottom edge, the label in the UI face. One size everywhere. */
+.kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-app);
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  /* The 11px step read as a smudge beside the words a cap explains. */
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  font-variant-numeric: lining-nums;
+}
+
+/* Arrows and ↵ are drawn small in their em: 14px reads at the label's weight. */
+.glyph { font-size: 14px; }
+
+/* A shortcut: its caps a hair apart, alternatives split by a quiet slash. */
+.keys {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 3px;
+  flex-shrink: 0;
+}
+.chord {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.or {
+  margin: 0 2px;
+  font-size: var(--text-2xs);
+  color: var(--text-tertiary);
+}
+
+/* "or" between alternatives (and leading a stacked one): quiet sans, a
+   word rather than a cap. */
+.orWord {
+  margin: 0 3px;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+/* Alternatives stacked: each on its own line, right edges aligned. */
+.stacked {
+  flex-direction: column;
+  align-items: flex-end;
+  flex-wrap: nowrap;
+  gap: 4px;
+}

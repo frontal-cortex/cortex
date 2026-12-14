@@ -1,29 +1,25 @@
 .embed {
   border: 1px solid var(--border);
-  border-left: 3px solid var(--accent);
   border-radius: var(--radius-md);
-  background: var(--bg-panel);
-  padding: var(--space-2) var(--space-3);
+  --surface: var(--bg-panel);
+  background: var(--surface);
+  padding: 0 var(--space-3) var(--space-2);
   margin: var(--space-2) 0;
   user-select: none;
 }
 
+/* The source's header: a tinted strip across the frame, so the borrowed text
+   below reads as another note's, not more of this one. The frame, the strip
+   and the open-note arrow say "embed" without a label. */
 .bar {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  margin-bottom: var(--space-1);
-}
-
-.badge {
-  font-size: var(--text-xs);
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--accent);
-  background: var(--accent-light);
-  padding: 2px 7px;
-  border-radius: var(--radius-sm);
+  margin: 0 calc(-1 * var(--space-3)) var(--space-1);
+  padding: var(--space-1) var(--space-3);
+  background: var(--bg-hover);
+  border-bottom: 1px solid var(--border);
+  border-radius: calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0 0;
 }
 
 .titleLink {
@@ -35,13 +31,14 @@
   background: none;
   cursor: pointer;
   color: var(--text-primary);
-  font-size: var(--text-sm);
-  font-weight: 500;
+  font-family: var(--font-prose);
+  font-size: 1em;
+  font-weight: 600;
   text-align: left;
 }
 
 .titleLink:hover {
-  color: var(--accent);
+  color: var(--link);
 }
 
 .meta {
@@ -52,6 +49,7 @@
 
 .editBtn,
 .saveBtn {
+  font-family: var(--font-sans);
   font-size: var(--text-xs);
   font-weight: 500;
   padding: 2px 9px;
@@ -66,6 +64,11 @@
   background: var(--bg-active);
   color: var(--text-primary);
 }
+
+/* "Change" is for when you mean to: it shows while the pointer is on the
+   embed (always on a phone), not beside its title at rest. */
+.embed:not(:hover) .editBtn:not(:focus-visible) { opacity: 0; }
+:root[data-viewport="phone"] .embed .editBtn { opacity: 1; }
 
 .saveBtn {
   background: var(--accent);
@@ -83,21 +86,18 @@
   flex: 1;
   font-size: var(--text-sm);
   font-family: var(--font-sans);
-  border: 1px solid var(--border-focus);
+  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--bg-app);
   color: var(--text-primary);
   padding: 4px 8px;
 }
 
-.input:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-
+/* The borrowed note in the page's own face and size: it is text to read,
+   not a thumbnail of it. */
+/* The host's rhythm (BlockNote's 1.5), so the embed does not look zoomed. */
 .content {
-  font-size: var(--text-sm);
-  color: var(--text-primary);
+  color: var(--text-body);
   line-height: 1.5;
 }
 

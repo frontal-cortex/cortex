@@ -11,6 +11,8 @@ interface Props {
   /** Open a note by path — or, given a `[[link]]` target that names no note,
    *  create it (the shell's navigate handler does both). */
   onNavigate: (target: string) => void;
+  /** List unlinked mentions (default). Off on a database's page. */
+  mentions?: boolean;
 }
 
 /**
@@ -21,7 +23,7 @@ interface Props {
  * this one in plain text, with a Link action that turns those mentions into
  * links (rewriting the other note, never this one).
  */
-export function BacklinksPanel({ path, saving = false, onNavigate }: Props) {
+export function BacklinksPanel({ path, saving = false, onNavigate, mentions: showMentions = true }: Props) {
   const [backlinks, setBacklinks] = useState<Backlink[]>([]);
   const [outgoing, setOutgoing] = useState<Outlink[]>([]);
   const [mentions, setMentions] = useState<Backlink[]>([]);
@@ -33,9 +35,10 @@ export function BacklinksPanel({ path, saving = false, onNavigate }: Props) {
     let live = true;
     commands.getBacklinks(path).then((b) => live && setBacklinks(b)).catch(() => live && setBacklinks([]));
     commands.getOutgoingLinks(path).then((o) => live && setOutgoing(o)).catch(() => live && setOutgoing([]));
-    commands.getUnlinkedMentions(path).then((m) => live && setMentions(m)).catch(() => live && setMentions([]));
+    if (showMentions) commands.getUnlinkedMentions(path).then((m) => live && setMentions(m)).catch(() => live && setMentions([]));
+    else setMentions([]);
     return () => { live = false; };
-  }, [path]);
+  }, [path, showMentions]);
 
   useEffect(() => {
     setOutgoingOpen(false);
@@ -140,26 +143,45 @@ export function BacklinksPanel({ path, saving = false, onNavigate }: Props) {
   );
 }
 
+/** Lines shown under a referrer before "N more": the first says where the
+ *  link is; a wall of them buried the next note. */
+const CONTEXTS_SHOWN = 2;
+
+/** A referrer's kind is worth a pill only when it is not a plain note: on a
+ *  list of notes a "note" pill on every row is noise. */
+function kindLabel(type: string | null | undefined): string | null {
+  return type && type !== "note" ? type : null;
+}
+
 function Referrer({ note, onNavigate, action }: { note: Backlink; onNavigate: (path: string) => void; action?: React.ReactNode }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? note.contexts : note.contexts.slice(0, CONTEXTS_SHOWN);
+  const more = note.contexts.length - CONTEXTS_SHOWN;
   return (
     <div className={styles.entry}>
       <div className={styles.row}>
         <button className={styles.item} onClick={() => onNavigate(note.path)}>
           <LinkIcon />
           <span className={styles.title}>{note.title || "Untitled"}</span>
-          {note.note_type && (
-            <span className={styles.type}>{note.note_type}</span>
+          {kindLabel(note.note_type) && (
+            <span className={styles.type}>{kindLabel(note.note_type)}</span>
           )}
         </button>
         {action}
       </div>
       {note.contexts.length > 0 && (
         <div className={styles.contexts}>
-          {note.contexts.map((line, i) => (
+          {shown.map((line, i) => (
             <button key={i} className={styles.context} onClick={() => onNavigate(note.path)} title={note.path}>
               <Snippet text={line} />
             </button>
           ))}
+          {more > 0 && (
+            <button type="button" className={styles.more} aria-expanded={all} onClick={() => setAll((a) => !a)}>
+              <Chevron open={all} />
+              {all ? "Fewer mentions" : `${more} more ${more === 1 ? "mention" : "mentions"}`}
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -183,8 +205,8 @@ function Target({ link, onNavigate }: { link: Outlink; onNavigate: (target: stri
           <LinkIcon />
           <span className={styles.title}>{label || "Untitled"}</span>
           {link.count > 1 && <span className={styles.times}>×{link.count}</span>}
-          {found && link.note_type && (
-            <span className={styles.type}>{link.note_type}</span>
+          {found && kindLabel(link.note_type) && (
+            <span className={styles.type}>{kindLabel(link.note_type)}</span>
           )}
         </button>
         {!found && (

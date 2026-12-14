@@ -1,7 +1,18 @@
 // Line, area and bar charts — one series or several — drawn at the width they
 // actually have, so text is never stretched. What a chart is for is reading
 // it, so it answers questions without making you estimate:
-//   - every bar carries its total on top;
+//   - the plot fills its container, and its y axis is numbered up to the
+//     first round value past the data, under a caption naming the measure;
+//   - every bar carries its total on top, at most BAND_MAX wide and centred
+//     in its slot; an empty bucket is an empty slot (no stub that reads as a
+//     rendering artefact); a small count's axis runs to its peak in whole
+//     steps (countTicks);
+//   - a date-bucketed bar chart starts at its first period with a value and
+//     runs on to the current one, over at least four of them, its empty
+//     buckets as zero, so a sparse series reads as a stretch of time, not
+//     two blocks — nor two blocks at the end of an empty plot;
+//   - one series is drawn in one theme-derived colour (--chart-single); the
+//     categorical hues are for telling several series apart;
 //   - pointing at a segment names it — the category, its amount, its share of
 //     the bar — and dims the rest; pointing at a line chart's column lists the
 //     values there;
@@ -11,7 +22,10 @@
 
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChartResult } from "../../lib/commands";
-import { compactNumber, fullNumber, niceTicks, orderSeries, sortXs, toggleSelection, xLabel } from "../../lib/chartMath";
+import { allIntegers, barAxis, countTicks, compactNumber, fullNumber, localDay, measureLabel, niceTicks, orderSeries, plotLayout, sortXs, toggleSelection, xLabel } from "../../lib/chartMath";
+import { displayName } from "../../lib/displayName";
+import { EmptyState } from "./EmptyState";
+import { ChartIcon } from "./icons";
 import styles from "./XYChart.module.css";
 
 const PALETTE = Array.from({ length: 12 }, (_, i) => `var(--chart-${i + 1})`);
@@ -22,6 +36,9 @@ export function seriesColor(i: number): string {
   const base = PALETTE[i % PALETTE.length];
   return i < PALETTE.length ? base : `color-mix(in srgb, ${base} 62%, var(--text-primary))`;
 }
+
+/** A chart of one series: a colour derived from the theme's palette. */
+const SINGLE = "var(--chart-single, var(--chart-1))";
 
 const HEIGHT: Record<string, number> = { small: 160, medium: 260, large: 380 };
 
@@ -42,7 +59,14 @@ function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] 
 
 interface Tip { x: number; y: number; title: string; lines: { name: string; value: number; color: string; share?: number; on?: boolean }[]; total?: number }
 
-export function XYChart({ chart }: { chart: ChartResult }) {
+export function XYChart({ chart, measure, colorFor }: {
+  chart: ChartResult;
+  /** What y measures ("Count", "Total amount"); by default from the y field. */
+  measure?: string;
+  /** A series' own colour — a select option's, so a series split by area
+   *  is coloured as the area's pills and timeline bars are. */
+  colorFor?: (name: string) => string | undefined;
+}) {
   const [wrapRef, width] = useWidth<HTMLDivElement>();
   const [selected, setSelected] = useState<string[]>([]);
   const [hoverSeries, setHoverSeries] = useState<string | null>(null);
@@ -54,39 +78,62 @@ export function XYChart({ chart }: { chart: ChartResult }) {
     () => (multi ? orderSeries(chart.series) : [{ name: chart.yLabel || "value", points: chart.points }]),
     [chart, multi],
   );
-  const colorOf = useMemo(() => new Map(all.map((s, i) => [s.name, multi ? seriesColor(i) : "var(--accent)"])), [all, multi]);
+  // One series is the theme's series colour, not a categorical hue (which
+  // would claim a category's colour from a donut beside it) nor the accent
+  // (which marks what can be pressed).
+  const colorOf = useMemo(
+    () => new Map(all.map((s, i) => [s.name, multi ? colorFor?.(s.name) || seriesColor(i) : SINGLE])),
+    [all, multi, colorFor],
+  );
   const shown = selected.length ? all.filter((s) => selected.includes(s.name)) : all;
 
   const isBar = chart.chartType === "bar";
   const isArea = chart.chartType === "area";
   const stacked = multi && chart.stack && (isBar || isArea);
-  const xs = useMemo(() => sortXs(all.flatMap((s) => s.points.map((p) => p.x))), [all]);
+  // Bars along time keep their empty buckets as empty slots; a line would
+  // read a missing week as a zero, so it joins the points it has.
   const byX = useMemo(() => new Map(all.map((s) => [s.name, new Map(s.points.map((p) => [p.x, p.y]))])), [all]);
+  const xs = useMemo(() => {
+    const sorted = sortXs(all.flatMap((s) => s.points.map((p) => p.x)));
+    const hasValue = (x: string) => all.some((s) => (byX.get(s.name)?.get(x) ?? 0) !== 0);
+    return isBar ? barAxis(sorted, hasValue, localDay()) : sorted;
+  }, [all, byX, isBar]);
   const val = (name: string, x: string) => byX.get(name)?.get(x) ?? 0;
   const base = (si: number, x: string) => (stacked ? shown.slice(0, si).reduce((t, s) => t + Math.max(0, val(s.name, x)), 0) : 0);
   const top = (si: number, x: string) => base(si, x) + val(shown[si].name, x);
   const columnTotal = (x: string) => shown.reduce((t, s) => t + val(s.name, x), 0);
 
+  const n = xs.length;
+  const perSlot = isBar && !stacked ? shown.length : 1;
   const H = HEIGHT[chart.height] ?? HEIGHT.medium;
-  const W = Math.max(240, width);
   const barTotals = isBar && (stacked || !multi);
-  const padL = 48, padR = 12, padT = barTotals ? 22 : 12, padB = 26;
-  const innerW = W - padL - padR, innerH = H - padT - padB;
 
   const peaks = stacked ? xs.map(columnTotal) : shown.flatMap((s) => xs.map((x) => val(s.name, x)));
   // Bars and filled areas are read from zero; a line is read by its shape, and a
   // weight charted from zero is a flat line at the top of an empty picture.
   const baseline = isBar || isArea || stacked ? "zero" : "fit";
   const span = peaks.length ? peaks : [0];
-  const ticks = niceTicks(Math.min(...span), Math.max(...span), 4, baseline);
+  // A count of things has a whole-number axis: never 0 · 0.3 · 0.5 tasks.
+  const whole = allIntegers(all.flatMap((s) => s.points.map((p) => p.y)));
+  // …and a small count tops out at its peak (countTicks).
+  const peak = Math.max(...span);
+  const ticks = whole && baseline === "zero" ? countTicks(Math.min(...span), peak) : niceTicks(Math.min(...span), peak, 4, baseline, whole);
   const lo = ticks[0], hi = ticks[ticks.length - 1];
-  const yAt = (v: number) => padT + innerH - ((v - lo) / (hi - lo || 1)) * innerH;
+  const allZero = peaks.every((v) => v === 0);
 
-  const n = xs.length;
-  const slot = innerW / Math.max(1, n);
+  // The axis numbers take the room their longest label needs (12px tabular
+  // digits are about 7px), and the plot every pixel after that.
+  const padL = 10 + Math.max(...ticks.map((t) => compactNumber(t).length)) * 7;
+  const padR = 12, padT = barTotals ? 22 : 12, padB = 26;
+  const avail = Math.max(240, width) - padR - padL;
+  // Only bars sit in slots: a line is read by its shape, edge to edge.
+  const { plotW, slot, bw } = isBar ? plotLayout(avail, n, perSlot) : { plotW: avail, slot: avail / Math.max(1, n), bw: 0 };
+  const innerW = plotW, innerH = H - padT - padB;
+  const W = padL + plotW + padR;
+  const yAt = (v: number) => padT + innerH - ((v - lo) / (hi - lo || 1)) * innerH;
+  const caption = measureLabel(chart.yLabel, measure);
+
   const xMid = (i: number) => (isBar ? padL + slot * i + slot / 2 : padL + (n <= 1 ? innerW / 2 : (i / (n - 1)) * innerW));
-  const perSlot = isBar && !stacked ? shown.length : 1;
-  const bw = Math.max(2, Math.min(96, (slot * 0.62) / perSlot));
   const labelEvery = Math.max(1, Math.ceil(n / Math.max(1, Math.floor(innerW / 72))));
 
   const place = (e: React.MouseEvent) => {
@@ -116,12 +163,13 @@ export function XYChart({ chart }: { chart: ChartResult }) {
     return { ...place(e), title: xLabel(x), lines: multi ? lines : [], total: stacked || !multi ? columnTotal(x) : undefined };
   };
 
-  if (n === 0) return <div className={styles.empty}>No data points yet.</div>;
+  if (n === 0) return <EmptyState size="block" icon={<ChartIcon size={18} />} title="Nothing to chart yet" hint="No rows match this chart's filter." minHeight={H} />;
 
   return (
     <div className={`${styles.wrap}`} ref={wrapRef} onMouseLeave={() => { setTip(null); setHoverSeries(null); }}>
+      {caption && <div className={styles.measure}>{caption}</div>}
       <svg className={styles.svg} width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img"
-        aria-label={`${chart.yLabel} by ${chart.xLabel}${selected.length ? `, showing ${selected.join(", ")}` : ""}`}>
+        aria-label={`${displayName(chart.yLabel)} by ${displayName(chart.xLabel)}${selected.length ? `, showing ${selected.join(", ")}` : ""}`}>
         {ticks.map((t) => (
           <g key={t}>
             <line x1={padL} x2={W - padR} y1={yAt(t)} y2={yAt(t)} className={t === 0 ? styles.zero : styles.grid} />
@@ -171,10 +219,14 @@ export function XYChart({ chart }: { chart: ChartResult }) {
         {xs.map((x, i) => i % labelEvery === 0 && (
           <text key={`x${x}`} x={xMid(i)} y={H - 8} textAnchor="middle" className={styles.axis}>{xLabel(x)}</text>
         ))}
+
+        {allZero && (
+          <text x={padL + innerW / 2} y={padT + innerH / 2} textAnchor="middle" className={styles.axis}>Every value is 0 so far</text>
+        )}
       </svg>
 
       {tip && (
-        <div className={styles.tip} style={{ left: Math.min(tip.x + 14, W - 220), top: Math.max(0, tip.y - 12) }}>
+        <div className={styles.tip} style={{ left: Math.max(0, Math.min(tip.x + 14, Math.max(240, width) - 220)), top: Math.max(0, tip.y - 12) }}>
           <div className={styles.tipTitle}>
             <span>{tip.title}</span>
             {tip.total !== undefined && <span className={styles.tipTotal}>{fullNumber(tip.total)}</span>}
@@ -214,10 +266,11 @@ export function XYChart({ chart }: { chart: ChartResult }) {
           )}
         </div>
       )}
-      <div className={styles.caption}>
-        {chart.yLabel} by {chart.xLabel}
-        {selected.length > 0 ? ` · showing ${selected.length} of ${all.length}` : multi ? ` · ${all.length} series` : ` · ${n} point${n === 1 ? "" : "s"}`}
-      </div>
+      {/* The block's heading names the chart; a caption only says what the
+          reader changed, so a narrowed chart is never mistaken for the whole. */}
+      {selected.length > 0 && (
+        <div className={styles.caption}>Showing {selected.length} of {all.length}</div>
+      )}
     </div>
   );
 }

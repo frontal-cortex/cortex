@@ -65,31 +65,6 @@
   color: var(--text-tertiary);
 }
 
-.mode {
-  display: inline-flex;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-}
-
-.modeBtn {
-  border: 0;
-  background: var(--bg-app);
-  color: var(--text-secondary);
-  font-size: var(--text-xs);
-  padding: 3px 8px;
-  cursor: pointer;
-}
-
-.modeBtn + .modeBtn {
-  border-left: 1px solid var(--border);
-}
-
-.modeOn {
-  color: var(--accent);
-  background: var(--accent-light);
-}
-
 .iconBtn {
   display: inline-flex;
   align-items: center;
@@ -186,7 +161,6 @@
   min-height: 36px;
 }
 
-:root[data-viewport="phone"] .modeBtn,
 :root[data-viewport="phone"] .iconBtn {
   min-width: 34px;
   min-height: 34px;

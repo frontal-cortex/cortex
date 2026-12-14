@@ -1,7 +1,11 @@
+/* The rule and the rows keep to the text column (the page's inset), not the
+   page's full width with its gutters. They follow the page's last block at
+   a fixed gap: pinned to the foot of the pane, a short page (a database with
+   a one-row view) ended in a void with the links stranded under it. */
 .root {
-  padding: var(--space-4) var(--page-inset) var(--space-5);
+  margin: var(--space-6) var(--page-inset) 0;
+  padding: var(--space-4) 0 var(--space-5);
   border-top: 1px solid var(--border);
-  margin-top: auto;
 }
 
 .label {
@@ -45,6 +49,9 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+  /* Rows pad their hover fill; pull them out by it so the icons sit on the
+     column's edge, under the label. */
+  margin-inline: calc(-1 * var(--space-2));
 }
 
 .entry {
@@ -70,16 +77,18 @@
   border-radius: var(--radius-sm);
   cursor: pointer;
   text-align: left;
-  color: var(--text-secondary);
+  color: var(--text-primary);
 }
 
 .item:hover {
   background: var(--bg-hover);
-  color: var(--accent);
+  color: var(--link);
 }
+.item svg { color: var(--text-tertiary); flex-shrink: 0; }
 
 .title {
   font-size: var(--text-sm);
+  font-weight: 500;
   flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -113,9 +122,9 @@
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   cursor: pointer;
   text-align: left;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   line-height: 1.5;
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -125,11 +134,35 @@
   color: var(--text-secondary);
   border-left-color: var(--accent);
 }
+/* "3 more mentions": the rest of a referrer's lines, on request — a
+   disclosure, so it wears a chevron and the secondary tone rather than
+   passing for one more line of grey metadata. */
+.more {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  background: none;
+  border: none;
+  padding: 2px var(--space-2) 2px calc(var(--space-2) + 2px);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--text-secondary);
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+.more:hover { color: var(--accent); background: var(--bg-hover); }
+
+/* The linking words wear the editor's link look (Editor.module.css
+   `.wiki-link`), not a third style of their own; a filled block behind them
+   read as a stray selection. */
 .context mark {
-  background: var(--accent-light);
-  color: var(--text-primary);
-  border-radius: 2px;
-  padding: 0 1px;
+  background: none;
+  color: var(--link);
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, var(--link) 45%, transparent);
+  text-underline-offset: 0.22em;
 }
 
 /* "2 not yet notes" beside the "Links to" count. */
@@ -149,7 +182,7 @@
   color: var(--text-tertiary);
   font-style: italic;
 }
-.missing:hover .title { color: var(--accent); }
+.missing:hover .title { color: var(--link); }
 
 /* How many times the note links to the same place. */
 .times {
@@ -171,4 +204,4 @@
   cursor: pointer;
 }
 .link:hover:not(:disabled) { background: var(--accent-light); }
-.link:disabled { opacity: 0.5; cursor: default; }
+.link:disabled { opacity: var(--disabled-opacity); cursor: default; }

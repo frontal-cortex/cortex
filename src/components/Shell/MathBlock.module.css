@@ -1,8 +1,15 @@
-/* Block equation */
+/* Block equation: centred across the column, like display maths on paper,
+   with a paragraph's spacing round it — KaTeX's own 1em display margins on
+   top of ours left a gap above the equation twice a paragraph's. */
 .block {
-  margin: var(--space-2) 0;
+  width: 100%;
+  margin: var(--space-1) 0;
   border-radius: var(--radius-md);
   user-select: none;
+}
+
+.preview :global(.katex-display) {
+  margin: 0;
 }
 
 .block[data-editing] {
@@ -11,7 +18,7 @@
 }
 
 .preview {
-  padding: var(--space-2) 0;
+  padding: var(--space-1) 0;
   overflow-x: auto;
   cursor: pointer;
   color: var(--text-primary);
@@ -66,6 +73,13 @@
   padding: 0 1px;
 }
 
+/* KaTeX sets itself at 1.21em, which in a line of prose read as a heading
+   fragment and pushed the line apart. Its x-height is close to the page
+   faces', so at 1em it sits in the text. */
+.inlinePreview :global(.katex) {
+  font-size: 1em;
+}
+
 .inlinePreview:hover {
   background: var(--bg-hover);
 }
@@ -110,7 +124,7 @@
 }
 
 .error {
-  color: var(--danger);
+  color: var(--danger-text);
   font-family: var(--font-mono);
   font-size: var(--text-sm);
 }

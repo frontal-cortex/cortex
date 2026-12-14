@@ -3,8 +3,26 @@
 
 .heading {
   font-weight: 600;
-  margin: var(--space-2) 0 var(--space-1);
+  line-height: 1.3;
+  margin: var(--space-3) 0 var(--space-1);
+  color: var(--text-primary);
 }
+/* A modest scale, so a heading still stands apart from its text inside an
+   embed or a preview — not the browser's 2em, nor body size. */
+h1.heading { font-size: 1.3em; }
+h2.heading { font-size: 1.18em; }
+h3.heading { font-size: 1.06em; }
+h4.heading, h5.heading, h6.heading { font-size: 1em; }
+
+/* Inside the editor (an embedded note) BlockNote resets every h1–h6
+   (`.bn-default-styles h2`: inherited size, no margin) at the same
+   specificity as the rules above, and won: the embed's headings fell to
+   body size and ran into their paragraphs. */
+:global(.bn-default-styles) .heading { margin: var(--space-4) 0 var(--space-1); }
+:global(.bn-default-styles) .heading:first-child { margin-top: var(--space-1); }
+:global(.bn-default-styles) h1.heading { font-size: 1.3em; }
+:global(.bn-default-styles) h2.heading { font-size: 1.18em; }
+:global(.bn-default-styles) h3.heading { font-size: 1.06em; }
 
 .list {
   margin: var(--space-1) 0;
@@ -22,10 +40,10 @@
 .checkbox {
   display: inline-block;
   flex-shrink: 0;
-  width: 12px;
-  height: 12px;
-  border-radius: 3px;
-  border: 1.5px solid var(--border-focus);
+  width: 14px;
+  height: 14px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--text-tertiary);
   transform: translateY(1px);
 }
 
@@ -61,12 +79,17 @@
   vertical-align: baseline;
 }
 
+/* The editor's link look (Editor.module.css `.wiki-link`): the link tone
+   over a quiet underline that firms up on hover. */
 .wikiLink {
-  color: var(--accent);
+  color: var(--link);
   cursor: pointer;
-  text-decoration: none;
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, var(--link) 45%, transparent);
+  text-underline-offset: 0.22em;
 }
 
 .wikiLink:hover {
-  text-decoration: underline;
+  text-decoration-color: currentColor;
 }

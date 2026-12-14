@@ -1,4 +1,14 @@
+/* As wide as the column, like a code block, whatever its text's length.
+   The kind's tag colour (`--callout-tint`, set inline) is a wash: a full tag
+   fill is the loudest thing on a page of text, so the box is mostly page with
+   the tint on its edge. */
 .callout {
+  box-sizing: border-box;
+  width: 100%;
+  /* Also what a table inside it pins its columns on (tokens.css --surface). */
+  --surface: color-mix(in srgb, var(--callout-tint) 55%, var(--bg-panel));
+  background: var(--surface);
+  border: 1px solid var(--callout-tint);
   display: flex;
   gap: var(--space-2);
   align-items: flex-start;
@@ -21,6 +31,15 @@
 .body {
   flex: 1;
   min-width: 0;
-  color: var(--text-primary);
+  color: var(--text-body);
   line-height: 1.5;
+}
+
+/* A callout whose first line ends in a hard break ("Callouts⏎A callout
+   is…") has a head: that line is set a step stronger than the text under
+   it. (ProseMirror's own placeholder break carries a class; a typed one
+   does not.) */
+.body:has(br:not([class]))::first-line {
+  font-weight: 600;
+  color: var(--text-primary);
 }

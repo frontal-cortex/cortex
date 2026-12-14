@@ -1,0 +1,190 @@
+/* ── Buttons ──────────────────────────────────────────────────────────────────
+   The app's one button system. A button is `btn` plus one variant, and
+   optionally a size:
+
+     <button class="btn btn-primary">Save</button>
+     <button class="btn btn-ghost">Cancel</button>
+     <button class="btn btn-secondary btn-lg"><PlusIcon/> New expense</button>
+
+   Three variants, one per role:
+     btn-primary    the accent fill: the one main action of a dialog or page
+                    (Save, Import, + New). At most one per surface.
+     btn-secondary  a neutral outline on --border with the primary label (an
+                    icon in it may take the accent): every other action — an
+                    alternative beside a primary, a toolbar control (Filter),
+                    a dashboard's quick actions, Install on a card.
+     btn-ghost      text only until hovered: the way out (Cancel, Close) and
+                    low-weight inline actions (+ New row).
+
+   Sizes: 28px by default, `btn-lg` 32px (dialog footers, a page's main
+   action), `btn-icon` a square of the same height for an icon alone. On a
+   phone every size is --tap-target tall. One radius (--btn-radius).
+
+   Disabled (`:disabled` or `aria-disabled="true"`), whatever the variant: no
+   fill, a neutral --border edge (none on a ghost, which never had one), the
+   tertiary label and a not-allowed cursor. Never a dimmed accent: a faded
+   orange reads as another colour, not as "not yet" — the Capture before
+   anything is typed, the Import before a file is chosen.
+
+   A component keeps layout (width, flex, margins) in its own module and
+   takes the look from here; Modal.tsx's `modal.primary/secondary/ghost`
+   already resolve to these classes.
+
+   ── Segmented control ──
+   One idiom for "pick one of a few" (a range, a source, a mode):
+
+     <div class="seg" role="group" aria-label="Range">
+       <button class="seg-item" aria-pressed="true">Week</button>
+       <button class="seg-item" aria-pressed="false">Month</button>
+     </div>
+
+     .seg          the track: a bordered box on the page colour, items
+                   side by side
+     .seg-item     one option; an icon before the label is fine
+     active        `aria-pressed="true"` (toggle buttons), `aria-selected=
+                   "true"` (role="tab"), `aria-checked="true"` (role=
+                   "radio") or the class `is-active` — the --bg-active
+                   fill and the primary label, never the accent
+     .seg-sm       optional: the toolbar's 24px size
+
+   28px tall (--btn-height, so --tap-target on a phone), the same on every
+   surface. The component keeps the container's placement (align-self,
+   margins); the look comes from here. */
+
+:root {
+  --btn-height: 28px;
+  --btn-height-lg: 32px;
+  --btn-pad-x: 10px;
+  --btn-pad-x-lg: 14px;
+  --btn-radius: var(--radius-md);
+  --btn-gap: 6px;
+}
+:root[data-viewport="phone"] {
+  --btn-height: var(--tap-target);
+  --btn-height-lg: var(--tap-target);
+  --btn-pad-x: 14px;
+  --btn-pad-x-lg: 16px;
+}
+
+.btn {
+  /* Each variant sets these four; the base draws them. */
+  --btn-bg: transparent;
+  --btn-fg: var(--text-primary);
+  --btn-border: transparent;
+  --btn-hover-bg: var(--bg-hover);
+
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--btn-gap);
+  min-height: var(--btn-height);
+  padding: 0 var(--btn-pad-x);
+  border: 1px solid var(--btn-border);
+  border-radius: var(--btn-radius);
+  background: var(--btn-bg);
+  color: var(--btn-fg);
+  font: inherit;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  user-select: none;
+  transition: background var(--motion-fast), border-color var(--motion-fast), color var(--motion-fast);
+}
+.btn > svg { flex: none; }
+.btn:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--btn-hover-bg); }
+
+.btn-lg { min-height: var(--btn-height-lg); padding: 0 var(--btn-pad-x-lg); }
+.btn-icon { padding: 0; width: var(--btn-height); }
+.btn-lg.btn-icon { width: var(--btn-height-lg); }
+
+.btn-primary {
+  --btn-bg: var(--accent);
+  --btn-fg: var(--text-inverse);
+  --btn-border: var(--accent);
+  --btn-hover-bg: color-mix(in srgb, var(--accent) 88%, var(--text-primary));
+}
+/* `btn-tonal` is the retired fourth variant's name, kept as an alias of
+   secondary until its last user (TrackerView's Log today) is renamed. */
+.btn-secondary,
+.btn-tonal {
+  --btn-border: var(--border);
+  --btn-fg: var(--text-primary);
+}
+.btn-secondary:hover:not(:disabled):not([aria-disabled="true"]),
+.btn-tonal:hover:not(:disabled):not([aria-disabled="true"]) { border-color: var(--border-focus); }
+.btn-ghost {
+  --btn-fg: var(--text-secondary);
+}
+.btn-ghost:hover:not(:disabled):not([aria-disabled="true"]) { color: var(--text-primary); }
+
+/* Beats index.css's `button:disabled { opacity }` (a class and a pseudo
+   outrank an element and a pseudo): a disabled button is drawn, not faded,
+   and one way for every variant (the header). The ghost keeps its
+   transparent border, so no size moves when a button enables. */
+.btn:disabled,
+.btn[aria-disabled="true"] {
+  background: transparent;
+  border-color: var(--border);
+  color: var(--text-tertiary);
+  box-shadow: none;
+  opacity: 1;
+  cursor: not-allowed;
+}
+.btn-ghost:disabled,
+.btn-ghost[aria-disabled="true"] { border-color: transparent; }
+
+/* ── Segmented control (API in the header) ───────────────────────────────── */
+.seg {
+  --seg-height: var(--btn-height);
+  display: inline-flex;
+  align-items: stretch;
+  gap: 2px;
+  height: var(--seg-height);
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-app);
+  font-family: var(--font-sans);
+  vertical-align: middle;
+}
+.seg-sm { --seg-height: 24px; }
+:root[data-viewport="phone"] .seg-sm { --seg-height: var(--tap-target); }
+
+.seg-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--btn-gap);
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: background var(--motion-fast), color var(--motion-fast);
+}
+.seg-sm .seg-item { padding: 0 10px; font-size: var(--text-xs); }
+.seg-item > svg { flex: none; }
+.seg-item:hover { background: var(--bg-hover); color: var(--text-primary); }
+.seg-item:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
+/* The chosen part: the active fill and the primary label — the calendar's
+   Month / Week / Day, and clearly on without an accent that reads as a
+   filter or an action. */
+.seg-item[aria-pressed="true"],
+.seg-item[aria-selected="true"],
+.seg-item[aria-checked="true"],
+.seg-item.is-active {
+  background: var(--bg-active);
+  color: var(--text-primary);
+}
+.seg-item:disabled { color: var(--text-disabled); opacity: 1; cursor: not-allowed; }

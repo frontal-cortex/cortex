@@ -47,10 +47,17 @@
   white-space: nowrap;
 }
 
+/* A drawn chevron, not a text glyph: "▾" at the small size came out a few
+   pixels wide and a select read as a text field. */
 .caret {
-  color: var(--text-tertiary);
-  font-size: var(--text-xs);
+  display: inline-flex;
+  color: var(--text-secondary);
   flex-shrink: 0;
+  margin-right: -2px;
+}
+
+.button[aria-expanded="true"] .caret {
+  color: var(--text-primary);
 }
 
 .menu {
@@ -71,6 +78,8 @@
   display: flex;
   flex-direction: column;
   gap: 1px;
+  font-family: var(--font-sans);
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 .icon {

@@ -1,49 +1,119 @@
-/* A button block: an accent pill, a small edit affordance on hover, and an
-   inline settings panel. Consecutive button blocks flow in one row — see the
-   `.bn-block-outer:has(… cortexButton)` rule in index.css. */
+/* A button block: a secondary button from the shared system
+   (styles/buttons.css `btn btn-secondary` — a neutral outline, the primary
+   label, its action icon in the accent). The one solid accent on a page
+   stays with that page's own main action. This module only lays it out.
+   Its edit affordance is a small badge on its corner, out of the flow.
+
+   Consecutive button blocks sit side by side at their own width, wrapping
+   (the `.bn-block-outer:has(… cortexButton)` inline-block rule in
+   index.css), in a column as anywhere else. The root carries `data-run`
+   (how many buttons share the row) and, for one that adds rows,
+   `data-creates` (the collection). */
 
 .wrap {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
   margin: 2px 0;
   user-select: none;
+  font-family: var(--font-sans);
 }
 
-.pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 14px;
-  font: inherit;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--text-inverse);
-  background: var(--accent);
-  border: 1px solid color-mix(in srgb, var(--accent) 75%, var(--text-primary));
-  border-radius: 999px;
-  cursor: pointer;
-  transition: filter 0.12s ease, transform 0.12s ease;
+.pill { max-width: 100%; }
+.pill > svg { color: var(--accent); }
+.pill > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.pill:hover:not(:disabled) { filter: brightness(1.06); transform: translateY(-1px); }
-.pill:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
-.pill:disabled { opacity: 0.6; cursor: default; }
-.pillBroken { background: var(--bg-hover); color: var(--text-secondary); border-style: dashed; border-color: var(--danger); }
+/* An action the app doesn't know: neutral, with the danger hairline. */
+.pillBroken {
+  --btn-bg: var(--bg-hover);
+  --btn-fg: var(--text-secondary);
+  border-style: dashed;
+  border-color: var(--danger);
+}
+.pillBroken > svg { color: inherit; }
+
+/* ── A run of buttons on a phone ─────────────────────────────────────────────
+   Two or three consecutive buttons share one line in equal parts, never one
+   per line (three 44px slabs push the page's data below the fold); a longer
+   run fills lines of three. A share is narrow, so its icon sits over its
+   label, like the home screen's quick actions. A button alone keeps its own
+   width. The row is a wrapping flex row in which every other block takes a
+   whole line (BlockNote spaces blocks with padding, not margins, so nothing
+   that used to collapse is doubled). */
+:root[data-viewport="phone"] :global(.bn-block-group:has(> .bn-block-outer > .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="cortexButton"])) {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-2);
+}
+:root[data-viewport="phone"] :global(.bn-block-group:has(> .bn-block-outer > .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="cortexButton"]) > .bn-block-outer:not(:has(> .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="cortexButton"]))) {
+  flex: 0 0 100%;
+  min-width: 0;
+}
+:root[data-viewport="phone"] :global(.bn-block-group > .bn-block-outer:has(> .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="cortexButton"])) {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  margin-right: 0;
+}
+:root[data-viewport="phone"] :global(.bn-block-group > .bn-block-outer:has(> .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="cortexButton"]):has([data-run="2"])) {
+  flex: 0 0 calc((100% - var(--space-2)) / 2);
+}
+:root[data-viewport="phone"] :global(.bn-block-group > .bn-block-outer:has(> .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="cortexButton"]):not(:has([data-run="1"])):not(:has([data-run="2"]))) {
+  flex: 0 0 calc((100% - 2 * var(--space-2)) / 3);
+}
+/* The block content is a flex row (BlockNote's), so a share's frame has to
+   grow into it as well, or it hugs its label. */
+:root[data-viewport="phone"] .wrap:not([data-run="1"]) {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+:root[data-viewport="phone"] .wrap:not([data-run="1"]) .pill {
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 6px;
+}
+:root[data-viewport="phone"] .wrap:not([data-run="1"]) .pill > span { max-width: 100%; }
 
 .edit {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  z-index: 2;
   display: inline-flex;
-  padding: 4px;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-tertiary);
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-panel);
+  color: var(--text-secondary);
+  box-shadow: var(--shadow-sm);
   cursor: pointer;
   opacity: 0;
-  transition: opacity 0.12s ease;
+  pointer-events: none;
+  transition: opacity var(--motion-fast) ease;
 }
-.wrap:hover .edit, .wrap:focus-within .edit { opacity: 1; }
-.edit:hover { background: var(--bg-hover); color: var(--text-primary); }
+.wrap:focus-within .edit { opacity: 1; pointer-events: auto; }
+@media (pointer: fine) {
+  .wrap:hover .edit { opacity: 1; pointer-events: auto; }
+}
+.edit:hover { color: var(--text-primary); border-color: var(--border-focus); }
+
+/* Touch has no hover, and a "…" beside every button is clutter: a button's
+   settings are edited where there is a pointer (or in the Markdown). */
+@media (pointer: coarse) {
+  .edit { display: none; }
+}
+:root[data-viewport="phone"] .edit { display: none; }
 
 .editor {
   position: absolute;
@@ -88,19 +158,8 @@
 .check input { accent-color: var(--accent); }
 
 .actions { display: flex; align-items: center; gap: 8px; padding-top: 4px; }
-.save, .cancel {
-  font: inherit;
-  font-size: var(--text-sm);
-  padding: 4px 12px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
-.save { background: var(--accent); color: var(--text-inverse); border: 1px solid var(--accent); }
-.cancel { background: transparent; color: var(--text-secondary); border: 1px solid var(--border); }
 .hint { color: var(--text-tertiary); font-size: var(--text-xs); }
 
-/* A phone cannot hover: the edit button stays put. */
-:root[data-viewport="phone"] .edit { opacity: 1; min-width: 36px; min-height: 36px; }
 
 /* The values a button writes: property, value, remove — one row each. */
 .values { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -130,4 +189,4 @@
   border-radius: var(--radius-sm); font-size: var(--text-xs); padding: 3px 9px; cursor: pointer;
 }
 .addValue:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); }
-.addValue:disabled { opacity: 0.5; cursor: default; }
+.addValue:disabled { opacity: var(--disabled-opacity); cursor: not-allowed; }

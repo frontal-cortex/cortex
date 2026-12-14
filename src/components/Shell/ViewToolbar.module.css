@@ -1,21 +1,35 @@
+/* The toolbar is UI, in the UI's face and at the size of the rows it shapes;
+   its popovers inherit both. */
 .bar {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
   padding: 6px 0 2px;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 .control {
   position: relative;
 }
 
+/* A control's outline holds 3:1 against the page in every theme (the plain
+   border is a divider's, too faint around something to press). */
 .chip {
-  border: 1px solid var(--border);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid color-mix(in srgb, var(--border-focus) 70%, var(--border));
   background: var(--bg-app);
   color: var(--text-secondary);
   border-radius: var(--radius-sm);
-  font-size: var(--text-xs);
-  padding: 3px 9px;
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 1.35;
+  padding: 3px 10px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -24,10 +38,33 @@
 }
 
 
+/* A control in use stays neutral — the accent belongs to the view's one
+   primary button — and says so in full-strength text, a firmer outline and
+   an accent count. */
 .chipActive {
-  color: var(--accent);
-  border-color: var(--accent);
+  color: var(--text-primary);
+  border-color: var(--border-focus);
+  font-weight: 500;
+}
+
+/* On the tint the accent alone can fall under 4.5:1; pulled toward the text
+   colour it holds in every theme and still reads as the accent. */
+.chipCount {
+  min-width: 16px;
+  padding: 0 5px;
+  border-radius: 8px;
   background: var(--accent-light);
+  color: color-mix(in srgb, var(--accent) 65%, var(--text-primary));
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+}
+
+/* The phone's search, folded to its icon. */
+.searchIcon {
+  padding: 0 10px;
+  color: var(--text-secondary);
 }
 
 .popover {
@@ -85,7 +122,7 @@
 }
 
 .select {
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-family: var(--font-sans);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
@@ -98,7 +135,7 @@
 .valueInput {
   flex: 1;
   min-width: 60px;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-family: var(--font-sans);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
@@ -114,7 +151,7 @@
 }
 
 .dirToggle {
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   border: 1px solid var(--border);
   background: var(--bg-app);
   color: var(--text-secondary);
@@ -139,12 +176,12 @@
 }
 
 .rowDel:hover {
-  color: var(--danger);
+  color: var(--danger-text, var(--danger));
 }
 
 .addBtn,
 .optionBtn {
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   border: none;
   background: transparent;
   color: var(--accent);
@@ -212,12 +249,12 @@
 }
 
 .searchInput {
-  width: 130px;
+  width: 140px;
   border: none;
   background: transparent;
   color: var(--text-primary);
-  font-size: var(--text-xs);
-  font-family: var(--font-sans);
+  font: inherit;
+  font-size: var(--text-sm);
   padding: 3px 0;
 }
 
@@ -243,10 +280,53 @@
   color: var(--text-primary);
 }
 
+/* A narrow view on a wide screen (a side peek beside it, a dashboard column):
+   the phone's set of controls at the desktop's size — Filter and View
+   options on the left, the search as an icon on the right until opened. */
+.compact .searchIcon {
+  margin-left: auto;
+  align-self: stretch;
+}
+.compact .search {
+  flex: 1 1 0;
+  min-width: 8em;
+}
+.compact .searchInput {
+  width: 100%;
+  min-width: 0;
+}
+
 /* ── Phone ──────────────────────────────────────────────────────────────────
-   Chips you can hit with a thumb; popovers never run past the viewport. */
-:root[data-viewport="phone"] .chip { padding: 9px 12px; font-size: var(--text-sm); }
-:root[data-viewport="phone"] .popover { min-width: 0; width: max-content; max-width: calc(100vw - 32px); }
+   One row that scrolls sideways, not two rows of pills and a search box on
+   its own line pushing the rows down. Chips stay thumb-high. A popover is
+   fixed so the scrolling row does not cut it off: it opens under its chip
+   (its static place) and spans the view, never past the screen. */
+:root[data-viewport="phone"] .bar {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+:root[data-viewport="phone"] .bar::-webkit-scrollbar { display: none; }
+:root[data-viewport="phone"] .control,
+:root[data-viewport="phone"] .search { flex: none; }
+/* One control height on a phone's toolbar: the chips, the search, the view
+   picker and "+ New" above them are all a thumb tall. */
+:root[data-viewport="phone"] .chip {
+  min-height: var(--tap-target);
+  padding: 0 11px;
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+:root[data-viewport="phone"] .search { min-height: var(--tap-target); margin-left: 0; }
+:root[data-viewport="phone"] .searchInput { width: 9em; }
+:root[data-viewport="phone"] .popover {
+  position: fixed;
+  left: var(--space-4);
+  right: var(--space-4);
+  min-width: 0;
+  width: auto;
+  max-width: none;
+}
 
 /* A specific date in a filter, with a way back to the relative choices. */
 .dateValue {
@@ -256,3 +336,34 @@
   gap: 4px;
   min-width: 0;
 }
+
+/* A phone's "View options": Sort, Group and Properties stacked in one sheet
+   under the bar, each under its own heading; long lists scroll inside it. */
+.sheet {
+  max-height: min(70vh, 520px);
+  overflow-y: auto;
+  gap: 4px;
+}
+
+.sheetHeading {
+  padding: 8px 2px 2px;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.sheetHeading:first-child {
+  padding-top: 2px;
+}
+
+:root[data-viewport="phone"] .sheet .optionBtn,
+:root[data-viewport="phone"] .sheet .addBtn,
+:root[data-viewport="phone"] .sheet .checkRow {
+  min-height: 40px;
+  padding-inline: 6px;
+}
+
+/* An open search takes what the row has left, rather than pushing it wider
+   than the screen. */
+:root[data-viewport="phone"] .search { flex: 1 1 0; min-width: 6em; }
+:root[data-viewport="phone"] .searchInput { width: 100%; min-width: 0; }

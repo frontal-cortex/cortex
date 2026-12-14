@@ -1,0 +1,119 @@
+/* ── Scrim ──────────────────────────────────────────────────────────────── */
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 12vh var(--space-4) var(--space-4);
+  background: var(--scrim);
+  backdrop-filter: blur(var(--scrim-blur));
+  -webkit-backdrop-filter: blur(var(--scrim-blur));
+  animation: fadeIn var(--motion-fast) ease-out;
+}
+.scrim[data-placement="center"] {
+  align-items: center;
+  padding-top: var(--space-4);
+}
+
+/* ── Panel ──────────────────────────────────────────────────────────────── */
+.panel {
+  width: var(--modal-width, 560px);
+  max-width: 100%;
+  max-height: min(84vh, 100%);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-overlay);
+  animation: rise var(--motion-slow) cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes fadeIn { from { opacity: 0; } }
+@keyframes rise { from { opacity: 0; transform: translateY(6px) scale(0.99); } }
+
+/* ── Header ─────────────────────────────────────────────────────────────── */
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 48px;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.headIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--text-secondary);
+}
+.title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.meta {
+  flex-shrink: 0;
+  /* Air before the ×, so the destination doesn't read as its label. */
+  margin-right: var(--space-2);
+  font-size: var(--text-xs);
+  /* Where the dialog writes (Quick capture's "to today's note"): read before
+     submitting, so a step above the hint tone. */
+  color: var(--text-secondary);
+}
+.close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  background: none;
+  border-radius: var(--radius-md);
+  color: var(--text-tertiary);
+  cursor: pointer;
+}
+.close:hover { color: var(--text-primary); background: var(--bg-hover); }
+
+/* ── Footer ─────────────────────────────────────────────────────────────── */
+.foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.footHint {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+
+/* ── Phone ──────────────────────────────────────────────────────────────── */
+/* A sheet from the top edge: the keyboard takes the bottom half. */
+:root[data-viewport="phone"] .scrim {
+  padding: var(--space-2);
+  align-items: flex-start;
+}
+:root[data-viewport="phone"] .panel {
+  width: 100%;
+  max-height: calc(100dvh - var(--space-4));
+}
+:root[data-viewport="phone"] .close {
+  width: var(--tap-target);
+  height: var(--tap-target);
+}

@@ -45,7 +45,7 @@ function Callout({ block, editor, contentRef }: { block: any; editor: any; conte
   };
 
   return (
-    <div className={styles.callout} style={{ background: `var(--tag-${kind.color}-bg)` }}>
+    <div className={styles.callout} style={{ "--callout-tint": `var(--tag-${kind.color}-bg)` } as React.CSSProperties}>
       <button
         className={styles.icon}
         contentEditable={false}

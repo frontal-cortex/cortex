@@ -1,42 +1,4 @@
-.overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding-top: 8vh;
-  background: rgba(0, 0, 0, 0.35);
-}
-
-.modal {
-  width: 720px;
-  max-width: calc(100vw - 32px);
-  max-height: 84vh;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12), 0 24px 64px rgba(0, 0, 0, 0.16);
-  overflow: hidden;
-}
-
-.header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--border);
-}
-.headIcon { display: inline-flex; color: var(--text-tertiary); }
-.title { flex: 1; font-size: var(--text-base); font-weight: 600; }
-.closeBtn {
-  display: inline-flex; padding: 4px; border: none; background: none;
-  color: var(--text-tertiary); border-radius: var(--radius-sm); cursor: pointer;
-}
-.closeBtn:hover { color: var(--text-primary); background: var(--bg-hover); }
-
+/* The frame (scrim, header, footer, buttons) is Modal. */
 .body {
   padding: var(--space-4);
   overflow-y: auto;
@@ -46,19 +8,12 @@
   min-height: 0;
 }
 
-.kinds { display: flex; gap: var(--space-2); }
-.kind {
-  display: inline-flex; align-items: center; gap: 6px;
-  padding: 6px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-app);
-  color: var(--text-secondary);
-  font: inherit; font-size: var(--text-sm);
-  cursor: pointer;
-}
-.kind:hover { background: var(--bg-hover); color: var(--text-primary); }
-.kindOn { border-color: var(--accent); background: var(--accent-light); color: var(--text-primary); }
+/* The source picker is the shared segmented control (styles/buttons.css
+   `.seg`); this only places it. */
+.kinds { align-self: flex-start; max-width: 100%; }
+/* A phone: the track spans the sheet and the options share it. */
+:root[data-viewport="phone"] .kinds { align-self: stretch; }
+:root[data-viewport="phone"] .kinds > :global(.seg-item) { flex: 1 1 auto; padding: 0 8px; }
 
 .lead, .hint {
   margin: 0;
@@ -81,9 +36,8 @@
 .fieldLabel { font-size: var(--text-sm); color: var(--text-secondary); }
 .fieldRow { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .path {
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .prefix { font-family: var(--font-mono); font-size: var(--text-sm); color: var(--text-tertiary); }
@@ -94,20 +48,6 @@
   border-radius: 999px;
   padding: 1px 8px;
 }
-
-.pick, .cancel, .primary {
-  font-size: var(--text-sm);
-  font-family: var(--font-sans);
-  padding: 6px 12px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  white-space: nowrap;
-}
-.pick, .cancel { border: 1px solid var(--border); background: var(--bg-app); color: var(--text-primary); }
-.pick:hover, .cancel:hover { background: var(--bg-hover); }
-.primary { border: 1px solid var(--accent); background: var(--accent); color: var(--text-inverse); font-weight: 500; }
-.primary:hover { filter: brightness(1.08); }
-.primary:disabled { opacity: 0.5; cursor: default; filter: none; }
 
 .input, .select {
   font: inherit;
@@ -120,8 +60,17 @@
   min-width: 0;
 }
 .input { flex: 1; }
+.combo { position: relative; flex: 1; display: flex; min-width: 0; }
+.combo .input { padding-right: 28px; }
+.comboChevron {
+  position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+  display: inline-flex; color: var(--text-tertiary); pointer-events: none;
+}
+/* Hide the engine's own datalist arrow: the chevron above is the one cue. */
+.combo .input::-webkit-calendar-picker-indicator { opacity: 0; }
+.input::placeholder { color: var(--text-tertiary); }
 .input:focus, .select:focus { border-color: var(--border-focus); outline: none; }
-.input:disabled, .select:disabled { opacity: 0.6; }
+.input:disabled, .select:disabled { opacity: var(--disabled-opacity); }
 .inputCell { width: 100%; padding: 3px 6px; }
 
 .section { display: flex; flex-direction: column; gap: var(--space-2); }
@@ -164,11 +113,4 @@
 }
 .link:hover { text-decoration: underline; }
 
-.footer {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
-  border-top: 1px solid var(--border);
-}
-.footHint { flex: 1; font-size: var(--text-xs); color: var(--text-tertiary); }
+

@@ -1,7 +1,9 @@
 .overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.6);
+  background: var(--scrim);
+  backdrop-filter: blur(var(--scrim-blur, 3px));
+  -webkit-backdrop-filter: blur(var(--scrim-blur, 3px));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -11,12 +13,15 @@
 
 .modal {
   width: 100%;
-  max-width: 1100px;
-  height: 78vh;
+  /* A graph wants room: nearly the whole window, short of a margin that
+     keeps it reading as something laid over the page. */
+  max-width: 1360px;
+  height: min(860px, calc(100vh - 64px));
   background: var(--bg-panel);
+  --surface: var(--bg-panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.3);
+  box-shadow: var(--shadow-overlay);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -69,44 +74,38 @@
   color: var(--text-secondary);
 }
 
-.segment {
-  display: inline-flex;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-}
-
-.segBtn {
-  font: inherit;
-  font-size: var(--text-xs);
-  padding: 4px 10px;
-  border: none;
-  background: none;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-
-.segBtn + .segBtn { border-left: 1px solid var(--border); }
-.segBtn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); }
-.segBtn:disabled { opacity: 0.5; cursor: default; }
-.segBtnActive, .segBtnActive:hover:not(:disabled) {
-  background: var(--accent-light);
-  color: var(--accent);
-}
-
-.filter {
-  flex: 1;
+/* The filter opens focused, so focus is drawn quietly — a firmer neutral
+   border, never the accent: an accent box across the toolbar reads as an
+   error before anything is typed. */
+.filterBox {
+  flex: 1 1 240px;
+  max-width: 420px;
   min-width: 160px;
-  font: inherit;
-  font-size: var(--text-sm);
-  padding: 4px 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--btn-height);
+  padding: 0 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--bg-app);
+  color: var(--text-tertiary);
+  cursor: text;
+}
+.filterBox:focus-within { border-color: var(--border-focus); }
+
+.filter {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: var(--text-sm);
+  padding: 0;
+  border: none;
+  background: none;
   color: var(--text-primary);
 }
-
-.filter:focus { border-color: var(--border-focus); outline: none; }
+.filter:focus,
+.filter:focus-visible { outline: none; box-shadow: none; }
 .filter::placeholder { color: var(--text-tertiary); }
 
 .control {
@@ -116,20 +115,29 @@
   white-space: nowrap;
 }
 
-.select {
-  font: inherit;
-  font-size: var(--text-xs);
-  padding: 3px 6px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-app);
-  color: var(--text-primary);
+.controlLabel { color: var(--text-tertiary); }
+
+/* Checkboxes in the theme's accent, sized to the text beside them. */
+.check { cursor: pointer; }
+.check input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
 }
 
+/* Every toolbar control is one height: the segments, the filter, the button. */
+.controls :global(.seg-sm) { --seg-height: var(--btn-height); }
+
 .playBtn {
+  display: inline-flex;
+  align-items: center;
+  height: var(--btn-height);
+  box-sizing: border-box;
   font: inherit;
   font-size: var(--text-xs);
-  padding: 4px 10px;
+  padding: 0 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: none;
@@ -174,25 +182,35 @@
   color: var(--text-tertiary);
 }
 
+/* Edges keep one hairline weight on screen at any zoom: solid, quiet, so
+   the nodes and names carry the picture and a dense cluster reads as a
+   cluster rather than a scribble. */
 .edge {
-  stroke: var(--border);
-  stroke-width: 1.5;
-  opacity: 0.6;
+  stroke: var(--text-tertiary);
+  stroke-opacity: 0.6;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
 }
 
 .nodeGroup {
   cursor: pointer;
 }
 
+/* The open note: its own disc, ringed in the accent, in a soft accent halo
+   a fixed size on screen — found at a glance whatever its degree. */
 .nodeCentre .nodeCircle {
   stroke: var(--accent);
   stroke-width: 3;
 }
-
-.nodeCentre .nodeLabel {
-  fill: var(--text-primary);
-  font-weight: 600;
+.nodeHalo {
+  fill: color-mix(in srgb, var(--accent) 22%, transparent);
+  stroke: color-mix(in srgb, var(--accent) 55%, transparent);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
 }
+
+/* A note with no links: still there, a step back from the connected ones. */
+.nodeOrphan { opacity: 0.6; }
 
 .empty {
   position: absolute;
@@ -205,21 +223,37 @@
   color: var(--text-tertiary);
 }
 
-.legend {
+/* The keys, bottom left: the colour legend and, in a box of its own, the
+   edge key. The fit keeps nodes above them (GraphView measures them). */
+.keys {
   position: absolute;
   left: var(--space-3);
   bottom: var(--space-3);
-  max-width: 60%;
+  max-width: min(60%, 640px);
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 6px;
-  padding: 6px 8px;
+  align-items: flex-end;
+  gap: var(--space-2);
+  pointer-events: none;
+}
+.keys > * { pointer-events: auto; }
+.legend {
+  min-width: 0;
+  max-height: 30vh;
+  display: flex;
+  flex-wrap: wrap;
+  /* Each swatch, name and count is one pair; pairs stand well apart so a
+     count never reads as the next name's. */
+  gap: 4px var(--space-4);
+  padding: 6px 10px;
   background: var(--bg-panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   font-size: var(--text-xs);
   color: var(--text-secondary);
+  overflow-y: auto;
 }
+.edgeKey { flex-shrink: 0; }
 
 .legendItem {
   display: inline-flex;
@@ -232,57 +266,119 @@
 }
 
 .swatch {
-  width: 10px;
-  height: 10px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
-  border: 1.5px solid;
+  flex-shrink: 0;
+}
+.legendEdge { color: var(--text-tertiary); }
+.edgeSwatch {
+  width: 14px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
   flex-shrink: 0;
 }
 
 .legendCount { color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
-.legendMore { color: var(--text-tertiary); }
+/* The keys past the first eight, one press away; open, the legend scrolls
+   rather than climbing over the graph. */
+.legendMore {
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: none;
+  font: inherit;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.legendMore:hover { background: var(--bg-hover); color: var(--text-primary); }
 
 .nodeGroup:hover .nodeCircle {
-  fill: var(--accent-light);
   stroke: var(--accent);
+  stroke-width: 2.5;
 }
 
-.nodeGroup:hover .nodeLabel {
-  fill: var(--text-primary);
-}
-
+/* A node is a plain disc in its colour (GraphView sets --node-fill), edged
+   in the canvas colour so neighbours that touch stay two. A node showing
+   its emoji is a tint ringed in the colour instead. */
 .nodeCircle {
-  fill: var(--bg-hover);
-  stroke: var(--border);
+  fill: var(--node-fill, var(--text-tertiary));
+  stroke: var(--node-stroke, var(--bg-panel));
   stroke-width: 1.5;
-  transition: fill 0.15s, stroke 0.15s;
+  vector-effect: non-scaling-stroke;
+  transition: stroke 0.15s;
 }
 
-.nodeDot {
-  fill: var(--text-tertiary);
-}
+.labels { pointer-events: none; }
 
+/* Font size and halo width are set per zoom from the view, so a name keeps
+   its size on screen. The halo is a stroke in the canvas colour drawn under
+   the fill: edges stop at the glyphs' edge, specks nearby stay visible. */
 .nodeLabel {
-  font-size: var(--text-xs);
   fill: var(--text-secondary);
   font-family: var(--font-sans);
-  pointer-events: none;
+  font-weight: 500;
+  stroke: var(--bg-panel);
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+.nodeLabelOpen { fill: var(--text-primary); font-weight: 600; }
+.nodeLabelPlated { fill: var(--text-primary); }
+/* The open note's name and the one under the pointer sit on an outlined
+   plate of the canvas colour. */
+.labelPlate {
+  fill: var(--bg-panel);
+  stroke: var(--border);
 }
 
-/* A relation edge: the same line, quieter, so what someone wrote as a link
+/* A relation edge: the same line, fainter, so what someone wrote as a link
    still reads as the stronger connection. */
 .edgeRelation {
-  opacity: 0.45;
-  stroke-dasharray: 3 3;
+  stroke-opacity: 0.38;
 }
 
-/* A name the graph has no room for: there, but only while the pointer is on
-   its node. Hiding it outright keeps three hundred labels off the screen and
-   out of the layout. */
-.nodeLabelQuiet {
-  display: none;
+/* The open note's own edges: where you can go from here. */
+.edgeFocus {
+  stroke: var(--accent);
+  stroke-opacity: 0.85;
+  stroke-width: 1.5;
 }
 
-.nodeGroup:hover .nodeLabelQuiet {
-  display: block;
+/* A fit or a zoom button glides the view; a pan follows the pointer. */
+.glide { transition: transform var(--motion-slow) ease-out; }
+
+/* ── Zoom ──────────────────────────────────────────────────────────────── */
+.zoom {
+  position: absolute;
+  right: var(--space-3);
+  bottom: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
 }
+
+.zoomBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: none;
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.zoomBtn + .zoomBtn { border-top: 1px solid var(--border); }
+.zoomBtn:hover { background: var(--bg-hover); color: var(--text-primary); }
+.zoomBtn:focus-visible { outline-offset: -2px; }
+
+:root[data-viewport="phone"] .zoomBtn { width: var(--tap-target); height: var(--tap-target); }
+:root[data-viewport="phone"] .keys { max-width: calc(100% - var(--tap-target) - var(--space-3) * 3); }
+

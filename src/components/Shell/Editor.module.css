@@ -1,10 +1,29 @@
 .root {
+  /* The page's type: its size, and a measure of about 75 characters of the
+     page face. `--prose-char` is the face's average advance in em, set with
+     the face (lib/fonts.ts; the fallback is the default face, Ysabeau). The
+     column never grows past 740px, nor shrinks below a readable width. */
+  --prose-size: 17px;
+  --prose-measure: clamp(480px, calc(75 * var(--prose-char, 0.398) * var(--prose-size)), 632px);
+  --page-width: calc(var(--prose-measure) + 2 * var(--page-inset));
+  /* The page column's width, read by the page and by the status line under
+     it, so the two always share their edges (see .wide and .full). */
+  --page-max: var(--page-width);
+  /* The fade over the scroller's foot, above the status line: a few pixels,
+     enough to soften a line the edge cuts through. Taller, it dimmed whole
+     headings and backlinks that were in plain view. */
+  --status-fade: 4px;
+  /* The status line's own height (its padding and one line of its type). */
+  --status-height: calc(15px + 1.5 * var(--text-xs));
+  /* What the page paints, for what sits on it and must match it: a table's
+     pinned columns, a summary row (tokens.css --surface). */
+  --surface: var(--bg-panel);
   flex: 1;
   height: 100%;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--bg-panel);
+  background: var(--surface);
 }
 
 .empty {
@@ -50,19 +69,14 @@
   margin-right: var(--space-2);
 }
 
-/* No icon: collapse the slot so the title is flush-left. Hovering the header
-   opens space (title shifts right) and reveals the "add icon" affordance. */
+/* No icon: the "add icon" button waits in the gutter left of the title, so
+   the title stays flush with the text under it whether or not it shows. */
 .iconBtnGroupEmpty {
-  width: 0;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--page-inset) - 34px);
   margin-right: 0;
-  overflow: hidden;
-  transition: width 0.12s ease, margin-right 0.12s ease;
-}
-
-.topZone:hover .iconBtnGroupEmpty,
-.topZone:focus-within .iconBtnGroupEmpty {
-  width: 34px;
-  margin-right: var(--space-2);
 }
 
 .iconBtn {
@@ -83,8 +97,11 @@
   opacity: 0;
   transition: opacity 0.15s;
 }
+/* Page chrome shows for the pointer, or for the control that has keyboard
+   focus — not because the title does: a new note is a title being typed,
+   not a form with buttons around it. */
 .topZone:hover .iconBtnEmpty,
-.topZone:focus-within .iconBtnEmpty { opacity: 1; }
+.iconBtnEmpty:focus-visible { opacity: 1; }
 
 .iconEmoji {
   font-size: 28px;
@@ -127,18 +144,55 @@
   scrollbar-color: var(--bg-active) transparent;
 }
 
-/* `width: full` in frontmatter: the page column stretches to the pane. */
-.docFull { max-width: none !important; padding-left: 24px; padding-right: 24px; }
+/* A page whose main content is data (a collection's own page): one wider
+   centred column for title, properties, views and description alike. */
+.wide { --page-max: var(--page-width-wide); }
+
+/* `width: full` in frontmatter: the page column stretches to the pane. (A
+   length, not `none`, so the find bar can measure from it.) */
+.full { --page-max: 100%; }
+
+/* On a wide page prose keeps a reading measure, a roomier one than a note's
+   (72 characters still reads as one line at a glance), but on the page's
+   one grid: flush with the title, the tabs and the view at the page inset.
+   Centred, it started on a second left edge of its own under a full-width
+   view. The measure is set on the top-level block, in the body's own ch, so
+   a heading (set larger) keeps the paragraphs' edges and nested blocks
+   indent inside it; views, columns and other data blocks keep the full
+   width. */
+.wide .editorWrap :global(.bn-editor > .bn-block-group > .bn-block-outer:is(
+  :has(> .bn-block > .bn-block-content:is(
+  [data-content-type="paragraph"], [data-content-type="heading"],
+  [data-content-type="bulletListItem"], [data-content-type="numberedListItem"],
+  [data-content-type="checkListItem"], [data-content-type="toggleListItem"],
+  [data-content-type="quote"], [data-content-type="codeBlock"]
+  )),
+  :has(> .bn-block > .bn-react-node-view-renderer > .bn-block-content:is(
+  [data-content-type="callout"], [data-content-type="mathBlock"],
+  [data-content-type="noteEmbed"], [data-content-type="bookmark"]
+  ))
+)) {
+  max-width: max(var(--prose-measure), 72ch);
+}
 
 .docInner {
   width: 100%;
-  max-width: 740px;
+  max-width: var(--page-max);
   margin: 0 auto;
-  padding: 32px 0 var(--space-6);
+  /* Above the title, room for the find bar to float clear of it (34px tall,
+     4px down: FindBar.module.css). Under the last block, a status line's
+     height and a gap under that, so the end of the page — the last heading,
+     the backlinks — comes to rest whole, well clear of the fade and the
+     count. */
+  padding: 44px 0 calc(var(--status-height) + var(--space-6));
   display: flex;
   flex-direction: column;
   flex: 1;
 }
+
+/* Monk mode: no chrome above the page, so the title is given the air the
+   top bar and the page's own margin gave it, and clears the way-out hint. */
+.monk .docInner { padding-top: 64px; }
 
 /* ── Header (icon left of title + actions) ─────────────────────── */
 /* The cover slot, title row, and property line — one hover zone. */
@@ -148,6 +202,7 @@
 }
 
 .header {
+  position: relative;
   display: flex;
   /* The icon sits on the title's baseline, so an emoji or image reads as part
      of the title rather than floating above it; the actions keep to the top. */
@@ -168,12 +223,23 @@
   outline: none;
   padding: 0;
   font-family: var(--font-prose);
+  /* Ysabeau's default figures are old-style: a dated title ("Mon 14 Dec
+     2026") bobbed up and down. Titles and headings take lining figures. */
+  font-variant-numeric: lining-nums;
   letter-spacing: -0.02em;
   line-height: 1.2;
 }
 
+/* "Untitled" is a prompt, not a title: the tertiary tone, a step under the
+   text but still a field to type in — the disabled tone made it look shut. */
 .titleInput::placeholder {
   color: var(--text-tertiary);
+}
+
+/* The title is the page, not a field on it: the caret is its focus cue, and
+   no ring is drawn round it (index.css rings every keyboard-focused input). */
+.header .titleInput:focus-visible {
+  outline: none;
 }
 
 .headerActions {
@@ -206,7 +272,7 @@
 }
 
 .topZone:hover .deleteBtn,
-.topZone:focus-within .deleteBtn {
+.deleteBtn:focus-visible {
   opacity: 1;
 }
 
@@ -215,34 +281,49 @@
   background: color-mix(in srgb, var(--danger) 10%, transparent);
 }
 
-/* Wiki link styles injected into BlockNote's DOM */
-:global(.wiki-link) {
-  color: var(--accent);
-  background: var(--accent-light);
-  border-radius: 3px;
-  padding: 1px 3px;
+/* Links (wiki links — decorations from lib/wikiLinkExtension.ts — and web
+   links alike): the note's name in the link tone (tokens.css --link, not
+   the accent, which is for actions) over a quiet underline that firms up on
+   hover — a link, not a chip. The `[[ ]]` around a wiki link shows only
+   while the caret is inside. */
+:global(.wiki-link),
+.editorWrap :global(.bn-inline-content a) {
+  color: var(--link);
   cursor: pointer;
-  text-decoration: none;
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, var(--link) 45%, transparent);
+  text-underline-offset: 0.22em;
+  transition: text-decoration-color 0.12s;
 }
 
-:global(.wiki-link:hover) {
-  text-decoration: underline;
+:global(.wiki-link:hover),
+.editorWrap :global(.bn-inline-content a:hover) {
+  text-decoration-color: currentColor;
 }
 
-/* A link to a note that does not exist yet: faded, dashed, and a click creates it */
+/* A link to a note that does not exist yet: dimmer, dashed, and a click creates it */
 :global(.wiki-link-missing) {
-  background: transparent;
-  opacity: 0.7;
-  text-decoration: underline dashed;
-  text-underline-offset: 3px;
+  color: color-mix(in srgb, var(--link) 62%, var(--text-secondary));
+  text-decoration-style: dashed;
+  text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
 }
 
-:global(.wiki-link-missing:hover) {
-  opacity: 1;
-  text-decoration: underline dashed;
+/* The caret is in the link: it is source again, brackets and all. */
+:global(.wiki-link-editing) {
+  text-decoration-color: transparent;
+  background: color-mix(in srgb, var(--link) 14%, transparent);
+  border-radius: 2px;
 }
 
-/* The `[[Note|` and `]]` around an alias; shown again while the cursor is in the link */
+/* `Note › Section`: the separator is drawn, not part of the text. */
+:global(.wiki-link-section) {
+  color: var(--text-tertiary);
+  text-decoration: none;
+  user-select: none;
+}
+
+/* The `[[`, `]]`, `Note|` and `#` a reader does not need; shown again while the caret is in the link */
 :global(.wiki-link-syntax) {
   display: none;
 }
@@ -270,7 +351,7 @@
 }
 
 .topZone:hover .coverAddBtn,
-.topZone:focus-within .coverAddBtn { opacity: 1; }
+.coverAddBtn:focus-visible { opacity: 1; }
 .coverAddBtn:hover { background: var(--bg-hover); color: var(--text-secondary); }
 
 .cover {
@@ -314,16 +395,146 @@
 }
 .coverBtn:hover { background: rgba(0, 0, 0, 0.75); }
 
+/* As tall as its blocks and no taller: what follows the page — the starter
+   row under a blank note's first line, the About label's room, the links —
+   follows its last block rather than the foot of the pane. */
 .editorWrap {
-  flex: 1;
-  min-height: 0;
+  /* The About section's label is drawn over room kept for it under the
+     views (Editor.tsx aboutRules). */
+  position: relative;
+  --about-head: 60px;
 }
 
+/* ── About this database ─────────────────────────────────────────────────
+   A collection page's description, after its views: a hairline across the
+   view's width, then a quiet label that folds it. On the page's grid, at
+   the page inset, like the view above it. */
+.aboutHead {
+  position: absolute;
+  left: var(--page-inset);
+  right: var(--page-inset);
+  display: flex;
+  align-items: flex-end;
+  padding-bottom: var(--space-1);
+  border-top: 1px solid var(--border);
+  /* The hairline sits clear of the view's footer above it. */
+  margin-top: var(--space-4);
+  height: calc(var(--about-head) - var(--space-4));
+  font-family: var(--font-sans);
+}
+.aboutToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: calc(-1 * var(--space-1));
+  padding: 2px var(--space-1);
+  background: none;
+  border: none;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+.aboutToggle:hover { background: var(--bg-hover); color: var(--text-secondary); }
+.aboutChevron {
+  display: inline-flex;
+  transition: transform var(--motion-fast) ease;
+}
+.aboutChevronFolded { transform: rotate(-90deg); }
+
+/* ── Starters ─────────────────────────────────────────────────────────────
+   Under a blank note's first line: the page's own hint tone, small, on the
+   text's edge. Gone with the first character typed. */
+.starters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--space-1);
+  padding: var(--space-2) var(--page-inset) 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  color: var(--text-tertiary);
+}
+.starters > span:first-child { margin-right: 2px; }
+.starterWrap { position: relative; }
+.starter {
+  padding: 2px var(--space-1);
+  background: none;
+  border: none;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  color: var(--text-secondary);
+}
+.starter:hover,
+.starter[aria-expanded="true"] { background: var(--bg-hover); color: var(--text-primary); }
+.starterMenu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 20;
+  min-width: 200px;
+  max-height: 280px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+}
+.starterItem {
+  padding: 6px 10px;
+  text-align: left;
+  background: none;
+  border: none;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  color: var(--text-primary);
+}
+.starterItem:hover { background: var(--bg-hover); }
+.starterItem:last-child { color: var(--text-secondary); }
+.starterNone { padding: 6px 10px; color: var(--text-tertiary); }
+
 /* Body headings sit under the page title, so they scale from it rather than
-   above it: BlockNote's defaults (h1 = 3em) would out-shout a 34px title. */
-.editorWrap :global([data-content-type="heading"]) { --level: 1.75em; padding-top: 14px; }
-.editorWrap :global([data-content-type="heading"][data-level="2"]) { --level: 1.4em; }
-.editorWrap :global([data-content-type="heading"][data-level="3"]) { --level: 1.15em; }
+   above it: BlockNote's defaults (h1 = 3em) would out-shout a 34px title.
+   A clear step between levels, more air above a heading than below it so it
+   belongs to the text it introduces. The space is in em of the heading. */
+.editorWrap :global([data-content-type="heading"]) {
+  --level: 1.6em;
+  font-variant-numeric: lining-nums;
+  padding-top: 0.95em;
+  padding-bottom: 0.1em;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+.editorWrap :global([data-content-type="heading"][data-level="2"]) { --level: 1.32em; padding-top: 1em; }
+.editorWrap :global([data-content-type="heading"][data-level="3"]) { --level: 1.12em; padding-top: 0.9em; letter-spacing: 0; }
+.editorWrap :global(.bn-block-group > .bn-block-outer:first-child > .bn-block > [data-content-type="heading"]) { padding-top: 3px; }
+
+/* A page of data speaks the chrome's voice in its headings: "Quick add",
+   "At a glance" label the tiles, tables and charts under them, which are all
+   set in the sans, so a prose-face heading read as a line from another
+   document. Ordinary notes keep their prose headings. */
+.wide .editorWrap :global([data-content-type="heading"]),
+.wide .editorWrap :global([data-content-type="heading"][data-level="2"]) {
+  --level: 16px;
+  font-family: var(--font-sans);
+  font-weight: 600;
+  letter-spacing: 0;
+  padding-top: var(--space-5);
+  padding-bottom: 0;
+}
+.wide .editorWrap :global([data-content-type="heading"][data-level="1"]) { --level: 18px; }
+.wide .editorWrap :global([data-content-type="heading"][data-level="3"]) { --level: 15px; padding-top: var(--space-4); }
+.wide .editorWrap :global([data-content-type="heading"] :is(h1, h2, h3)) { font-weight: 600; }
+.wide .editorWrap :global(.bn-block-group > .bn-block-outer:first-child > .bn-block > [data-content-type="heading"]) { padding-top: 3px; }
+
+/* Paragraphs get a little air between them; list items stay a tight run. */
+.editorWrap :global(.bn-block-content[data-content-type="paragraph"]) { padding-block: 0.3em; }
 
 /* Block drag-and-drop drop indicator */
 :global(.ProseMirror-dropcursor) {
@@ -341,19 +552,20 @@
   --bn-colors-menu-background: var(--bg-panel);
   /* Mantine ships its own blue for buttons, links, focus and selection; the
      editor follows the app's accent instead, so a desktop palette (or the
-     Accent setting) reaches the toolbar, menus, links and checkboxes. */
+     Accent setting) reaches the toolbar, menus and checkboxes; links take
+     the link tone. */
   --mantine-primary-color-filled: var(--accent);
   --mantine-primary-color-filled-hover: color-mix(in srgb, var(--accent) 85%, var(--text-primary));
   --mantine-primary-color-light: var(--accent-light);
   --mantine-primary-color-light-hover: color-mix(in srgb, var(--accent) 28%, var(--bg-panel));
   --mantine-primary-color-light-color: var(--accent);
   --mantine-primary-color-contrast: var(--text-inverse);
-  --mantine-color-anchor: var(--accent);
+  --mantine-color-anchor: var(--link);
   --mantine-color-blue-filled: var(--accent);
   --mantine-color-blue-light: var(--accent-light);
   --mantine-color-blue-light-color: var(--accent);
   --mantine-color-blue-outline: var(--accent);
-  --bn-colors-editor-text: var(--text-primary);
+  --bn-colors-editor-text: var(--text-body);
   --bn-colors-menu-text: var(--text-primary);
   --bn-colors-hovered-background: var(--bg-hover);
   --bn-colors-hovered-text: var(--text-primary);
@@ -367,9 +579,23 @@
   --bn-colors-highlights-blue-background: var(--accent-light);
   --bn-colors-highlights-blue-text: var(--accent);
   font-family: var(--font-prose);
-  font-size: 16px;
-  color: var(--text-primary);
+  font-size: var(--prose-size);
+  color: var(--text-body);
   background: var(--bg-panel);
+}
+
+/* Headings and bold take the top text step; running text stays at the body
+   tone (the two differ on a desktop palette, see tokens.css --text-body). */
+.editorWrap :global([data-content-type="heading"]),
+.editorWrap :global(.bn-inline-content strong) {
+  color: var(--text-primary);
+}
+
+/* The empty-line hint: the body's own style, a step quieter — not an italic
+   that reads as a different voice. */
+.editorWrap :global(.bn-block-content:has(.ProseMirror-trailingBreak:only-child)::after) {
+  font-style: normal;
+  color: var(--text-tertiary);
 }
 
 /* The body aligns on the same inset as the title and properties (BlockNote's
@@ -386,8 +612,22 @@
   font-variation-settings: var(--prose-variation, normal);
   line-height: 1.6;
 }
+/* Inline code: a token in the line, not a shout. Desktop monospaces stand
+   much taller than the prose faces (JetBrains Mono's x-height is 0.55 against
+   Ysabeau's 0.42), so the size steps down and `font-size-adjust` pins the
+   x-height near the text's whichever mono the desktop has. */
 .editorWrap :global(.bn-inline-content code) {
   font-family: var(--font-mono);
+  font-size: 0.875em;
+  font-size-adjust: 0.5;
+  padding: 0.12em 0.32em;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  /* A hairline as well as the tint: on white paper the tint alone was too
+     faint to mark where the token starts. Inset, so the line does not grow. */
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border) 80%, transparent);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
 /* Code blocks: the app's surface and mono face instead of BlockNote's fixed
@@ -403,20 +643,19 @@
   font-family: var(--font-mono);
   font-size: 0.875em;
   line-height: 1.55;
-  padding: 26px 16px 14px;
+  /* Room under the language caption, so it heads the code, not touches it. */
+  padding: 32px 16px 14px;
 }
-/* The language picker: always legible, brighter on hover / focus. */
-.editorWrap :global(.bn-block-content[data-content-type="codeBlock"] > div > select) {
+/* The language picker: a readable caption in the secondary tone at all
+   times (BlockNote hides it until hover, then shows it at half strength). */
+.editorWrap :global(.bn-block-content[data-content-type="codeBlock"] > div > select),
+.editorWrap :global(.bn-block-content[data-content-type="codeBlock"]:hover > div > select),
+.editorWrap :global(.bn-block-content[data-content-type="codeBlock"] > div > select:focus) {
   top: 6px;
   left: 12px;
   font-family: var(--font-sans);
   font-size: var(--text-xs);
   color: var(--text-secondary);
-  opacity: 0.7;
-  transition-delay: 0s;
-}
-.editorWrap :global(.bn-block-content[data-content-type="codeBlock"]:hover > div > select),
-.editorWrap :global(.bn-block-content[data-content-type="codeBlock"] > div > select:focus) {
   opacity: 1;
   transition-delay: 0s;
 }
@@ -457,31 +696,71 @@
   flex-direction: column;
 }
 
-/* Word count and reading time — one quiet line under the page. */
+/* Word count and reading time — one quiet line under the page, on the page's
+   own width (wide and full pages included). It is its own opaque strip of
+   the page colour below the scroller, never over it, under a hairline at
+   the text's edges. A line the scroller's edge cuts through fades out just
+   above the strip (::after) and the rule sits a few pixels inside it, so no
+   sliced glyphs rest on the rule and the count never sits on faded text. */
 .statusLine {
+  position: relative;
   flex-shrink: 0;
   width: 100%;
-  max-width: 740px;
+  max-width: var(--page-max);
   margin: 0 auto;
-  padding: 3px var(--page-inset) 6px;
+  padding: 9px var(--page-inset) 6px;
+  height: var(--status-height);
+  background: var(--surface);
   font-size: var(--text-xs);
   color: var(--text-tertiary);
   text-align: right;
   font-variant-numeric: tabular-nums;
   user-select: none;
+}
+.statusLine::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: var(--page-inset);
+  right: var(--page-inset);
+  height: 1px;
+  background: var(--border);
+}
+.statusLine::after {
+  content: "";
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  right: 0;
+  height: var(--status-fade);
+  background: linear-gradient(to bottom, transparent, var(--surface));
+  pointer-events: none;
+}
+.statusText {
+  display: block;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* No count to show (a page of data, an empty note): no strip at all. */
+.statusLine:empty { display: none; }
+/* One count on screen: a row opened in the side peek (an editor in an aside
+   beside this one) does not show its own. */
+.root ~ :global(aside) .statusLine { display: none; }
 
 /* Find-in-note highlights (ProseMirror decorations, see lib/findInNote.ts) */
+/* Every match is tinted; the current one is filled stronger, with the top
+   text tone on it so it stays legible inside a code chip too, and a bar
+   under it — a bar, not a ring: a ring boxed inside a code chip's own box
+   read as a third frame. Colours: tokens.css, find in note. */
 :global(.cortex-find-match) {
-  background: color-mix(in srgb, var(--git-dirty) 28%, transparent);
+  background: var(--find-match);
   border-radius: 2px;
 }
 :global(.cortex-find-match-active) {
-  background: color-mix(in srgb, var(--git-dirty) 60%, transparent);
-  outline: 1px solid var(--git-dirty);
+  background: var(--find-current);
+  box-shadow: inset 0 -2px 0 var(--find-current-bar);
+  color: var(--text-primary);
 }
 /* The passage a selected comment thread quotes. */
 :global(.cortex-comment-anchor) {
@@ -490,13 +769,65 @@
   border-radius: 2px;
 }
 
+/* The block handle (`+ ⋮⋮`): a block's own, shown after a short pause on it,
+   so passing over the page does not strobe handles down the gutter. Keyed
+   per block in Editor.tsx, so the pause restarts on each block. */
+.sideMenu {
+  animation: sideMenuIn var(--motion-fast) ease-out 150ms both;
+}
+@keyframes sideMenuIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Monk mode hides every control: the way out is said on entry and fades
+   after a few seconds; moving the pointer says it again (Editor.tsx). */
+.monkHint {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4) var(--space-2);
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  pointer-events: none;
+  transition: opacity var(--motion-slow) ease-in-out;
+}
+.monkHintAsleep { opacity: 0; }
+
 /* ── Phone ──────────────────────────────────────────────────────────────────
    Full-bleed page: a smaller title, less air above it, a shorter cover, and
    the hover-only header actions always shown. */
 :root[data-viewport="phone"] .docInner { padding-top: var(--space-4); }
 :root[data-viewport="phone"] .titleInput { font-size: 28px; }
+/* Stacked, a dashboard's columns put each section heading straight under
+   the last section's tiles or buttons: a column's first heading takes the
+   full gap above it, as any other does. Only the very first block on the
+   page (or of the first column of a first row) stays snug under the title. */
+:root[data-viewport="phone"] .wide .editorWrap :global([data-content-type="heading"]),
+:root[data-viewport="phone"] .wide .editorWrap :global(.bn-block-group > .bn-block-outer:first-child > .bn-block > [data-content-type="heading"]) { padding-top: var(--space-6); }
+:root[data-viewport="phone"] .wide .editorWrap :global(.bn-editor > .bn-block-group > .bn-block-outer:first-child > .bn-block > [data-content-type="heading"]),
+:root[data-viewport="phone"] .wide .editorWrap :global(.bn-editor > .bn-block-group > .bn-block-outer:first-child > .bn-block > .bn-block-group > .bn-block-outer:first-child > .bn-block > .bn-block-group > .bn-block-outer:first-child > .bn-block > [data-content-type="heading"]) { padding-top: 3px; }
+/* No gutter for the "add icon" button on a phone: it takes a slot before the
+   title while the title area is in use. */
+:root[data-viewport="phone"] .iconBtnGroupEmpty { position: static; width: 0; overflow: hidden; }
+:root[data-viewport="phone"] .topZone:focus-within .iconBtnGroupEmpty { width: 34px; margin-right: var(--space-2); }
+:root[data-viewport="phone"] .topZone:focus-within .iconBtnEmpty { opacity: 1; }
 :root[data-viewport="phone"] .iconEmoji { font-size: 26px; }
 :root[data-viewport="phone"] .cover { height: 140px; }
+/* The word count is desk furniture: on a phone it only took a line from the
+   text, and sat against the last visible line of it. */
+:root[data-viewport="phone"] .statusLine { display: none; }
+/* No gutter for the side menu on a phone: beside a view it hung off the
+   screen's edge over the tabs. Text blocks keep theirs. */
+:root[data-viewport="phone"] :global(.bn-side-menu[data-block-type="collectionViews"]),
+:root[data-viewport="phone"] :global(.bn-side-menu[data-block-type="cortexView"]) { display: none; }
 :root[data-viewport="phone"] .deleteBtn,
 :root[data-viewport="phone"] .coverActions { opacity: 1; }
 :root[data-viewport="phone"] .deleteBtn { padding: 10px; }
@@ -505,3 +836,10 @@
    chrome on a desktop and permanent on a phone: tap-sized, then. */
 :root[data-viewport="phone"] .iconBtn { min-height: 36px; padding-right: 6px; }
 :root[data-viewport="phone"] .coverAddBtn { min-height: 34px; }
+:root[data-viewport="phone"] .starter,
+:root[data-viewport="phone"] .aboutToggle { min-height: 36px; }
+
+/* The find bar floats over the page's top margin (FindBar.module.css), clear
+   of the title on a desktop, so opening it moves nothing. A phone's margin
+   is too short for it: there the page's top clears it instead. */
+:root[data-viewport="phone"] .root.finding .docInner { padding-top: calc(var(--space-2) + 36px); }
