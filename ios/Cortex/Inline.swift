@@ -3,26 +3,33 @@ import Foundation
 
 enum Markdown {
     static func inline(_ line: String) -> AttributedString {
+        let parsed = (try? AttributedString(markdown: line, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+            ?? AttributedString(line)
+        guard line.contains("[[") else { return parsed }
         var result = AttributedString()
-        var rest = line[...]
-        func markdown(_ s: Substring) -> AttributedString {
-            (try? AttributedString(markdown: String(s), options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-                ?? AttributedString(String(s))
+        for run in parsed.runs {
+            let span = parsed[run.range]
+            if run.inlinePresentationIntent?.contains(.code) == true || run.link != nil {
+                result += AttributedString(span)
+                continue
+            }
+            var rest = String(span.characters)[...]
+            while let start = rest.range(of: "[["), let end = rest[start.upperBound...].range(of: "]]") {
+                result += AttributedString(String(rest[..<start.lowerBound]), attributes: run.attributes)
+                let parts = rest[start.upperBound..<end.lowerBound].split(separator: "|", maxSplits: 1)
+                var link = AttributedString(String(parts.last ?? ""), attributes: run.attributes)
+                var url = URLComponents()
+                url.scheme = "cortex"
+                url.host = "note"
+                url.queryItems = [URLQueryItem(name: "target", value: String(parts.first ?? ""))]
+                link.link = url.url
+                link.underlineStyle = .single
+                result += link
+                rest = rest[end.upperBound...]
+            }
+            result += AttributedString(String(rest), attributes: run.attributes)
         }
-        while let start = rest.range(of: "[["), let end = rest[start.upperBound...].range(of: "]]") {
-            result += markdown(rest[..<start.lowerBound])
-            let parts = rest[start.upperBound..<end.lowerBound].split(separator: "|", maxSplits: 1)
-            var link = AttributedString(String(parts.last ?? ""))
-            var url = URLComponents()
-            url.scheme = "cortex"
-            url.host = "note"
-            url.queryItems = [URLQueryItem(name: "target", value: String(parts.first ?? ""))]
-            link.link = url.url
-            link.underlineStyle = .single
-            result += link
-            rest = rest[end.upperBound...]
-        }
-        return result + markdown(rest)
+        return result
     }
 }
 
@@ -49,7 +56,11 @@ extension Markdown {
                 let fence = line.prefix(while: { $0 == line.first })
                 let start = i + 1
                 i = start
-                while i < lines.count && !lines[i].trimmed.hasPrefix(fence) { i += 1 }
+                while i < lines.count {
+                    let close = lines[i].trimmed
+                    if close.hasPrefix(fence) && close.allSatisfy({ $0 == fence.first }) { break }
+                    i += 1
+                }
                 result.append(.code(start - 1, String(line.dropFirst(fence.count)).trimmed, lines[start..<i].joined(separator: "\n")))
             } else if line.hasPrefix("> [!"), let end = line.firstIndex(of: "]") {
                 let start = i

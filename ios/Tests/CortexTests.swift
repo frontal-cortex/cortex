@@ -60,6 +60,22 @@ final class CortexTests: XCTestCase {
         XCTAssertEqual(draft.note(copy: true).path, draft.note(copy: true).path)
     }
 
+    func testCodeExamplesStayLiteral() {
+        let rendered = Markdown.inline("See `[[Welcome]]` and ``[[API]]`` then [[Welcome|home]].")
+        XCTAssertEqual(String(rendered.characters), "See [[Welcome]] and [[API]] then home.")
+        XCTAssertEqual(rendered.runs.compactMap(\.link).count, 1)
+        let blocks = Markdown.blocks(["```md", "```example", "- [ ] code", "```` ", "- [ ] real"])
+        XCTAssertEqual(blocks, [.code(0, "md", "```example\n- [ ] code"), .line(4)])
+    }
+
+    func testBodyOnlyEditPreservesTitle() {
+        let draft = Draft(Note.new(" Plan "))
+        draft.content = "Changed"
+        XCTAssertEqual(draft.note(copy: false).title, " Plan ")
+        draft.title = " New title "
+        XCTAssertEqual(draft.note(copy: false).title, "New title")
+    }
+
     func testAddress() throws {
         let c = try Connection(address: "  my-mac.example.ts.net  ", code: "  example ")
         XCTAssertEqual(c.base.absoluteString, "https://my-mac.example.ts.net")
@@ -99,6 +115,10 @@ final class CortexTests: XCTestCase {
         note.body += "!"
         let saved = try JSONDecoder().decode(Note.self, from: JSONEncoder().encode(note))
         XCTAssertEqual(saved.frontmatter, original)
+        XCTAssertEqual(saved.frontmatter["date"], .map(["start": .text("2026-06-08"), "end": .null]))
+        XCTAssertEqual(saved.frontmatter["links"], .list([.text("x"), .number(4), .flag(true)]))
+        XCTAssertEqual(saved.frontmatter["count"], .number(12.5))
+        XCTAssertEqual(saved.frontmatter["hidden"], .flag(false))
         XCTAssertEqual(saved.tags, ["B"])
         XCTAssertEqual(saved.title, "A")
         XCTAssertEqual(saved.body, "abc!")
@@ -114,29 +134,57 @@ final class CortexTests: XCTestCase {
 
     #if SWIFT_PACKAGE
     // Only the disposable loopback fixture in test-server.sh opts in.
+    @MainActor
     func testCortexServe() async throws {
         guard let port = ProcessInfo.processInfo.environment["CORTEX_TEST_PORT"], Int(port) != nil,
               let code = ProcessInfo.processInfo.environment["CORTEX_TEST_CODE"] else {
             throw XCTSkip("Set CORTEX_TEST_PORT using test-server.sh to exercise a disposable Cortex server.")
         }
         let address = "http://127.0.0.1:" + port
-        let host = try Server(connection: Connection(address: address, code: code))
+        let connection = try Connection(address: address, code: code)
         let refused = try Server(connection: Connection(address: address, code: "wrong"))
         do {
-            _ = try await refused.vault()
+            _ = try await refused.activeVault()
             XCTFail("An invalid pairing code was accepted")
         } catch is Problem {}
-        let vault = try await host.vault()
+        let (host, vault) = try await Server(connection: connection).activeVault()
         guard vault == "Fieldnotes" else { XCTFail("Unexpected test vault"); return }
+        let workspace = Workspace()
+        try await workspace.restore(connection)
+        XCTAssertEqual(workspace.name, vault)
+        XCTAssertTrue(workspace.entries.contains { $0.path == "notes/broken.md" })
+        XCTAssertTrue(workspace.error?.contains("broken") == true)
+        XCTAssertNil(workspace.selected)
+        XCTAssertFalse(workspace.reading)
+        try await workspace.open("notes/welcome.md")
+        XCTAssertEqual(workspace.selected?.path, "notes/welcome.md")
+        let revision = workspace.revision
+        try await workspace.refresh()
+        XCTAssertGreaterThan(workspace.revision, revision)
+
+        let stale = Server(connection: connection, vaultID: "previous-vault")
+        do {
+            try await stale.send("set_favorites", ["paths": ["notes/other.md"]])
+            XCTFail("Accepted a mutation from a previous vault")
+        } catch let problem as Problem {
+            XCTAssertTrue(problem.message.contains("switched vaults"))
+        }
         let entries: [Entry] = try await host.call("list_notes")
         XCTAssertFalse(entries.isEmpty)
         let (journal, _) = try await host.configuration()
         XCTAssertTrue(journal.path("2026-04-15").hasSuffix("/2026-04-15.md"))
         let date = Journal.day()
-        let today = try await host.createDay(journal, date: date)
-        XCTAssertEqual(today.path, journal.path(date))
+        let today = try await host.openDay(journal, date: date)
+        XCTAssertEqual(today.note.path, journal.path(date))
+        try await workspace.today()
+        XCTAssertEqual(workspace.selected?.path, today.note.path)
+        XCTAssertNil(workspace.draft)
+        let existing = try await host.openDay(journal, date: date)
+        XCTAssertFalse(existing.created)
+        XCTAssertEqual(existing.note, today.note)
         let welcome = try await host.read("notes/welcome.md")
         var note = Note.new("Duo test", body: "mountains and lakes [[Welcome]]", tags: ["travel"])
+        note.frontmatter["metadata"] = .map(["large": .floating(1e200)])
         try await host.save(note, original: nil)
         let links: [Entry] = try await host.call("get_backlinks", ["path": welcome.path])
         XCTAssertTrue(links.contains { $0.path == note.path })
@@ -147,8 +195,12 @@ final class CortexTests: XCTestCase {
         XCTAssertEqual(original, note)
         let matches: [Entry] = try await host.call("search_notes", ["query": "mountains"])
         XCTAssertTrue(matches.contains { $0.path == note.path })
-        note.body = "Updated on desktop"
+        note.body = "    indented code"
         try await host.save(note, original: original)
+        try await host.save(note, original: original) // Simulate retrying after a lost response.
+        let reread = try await host.read(note.path)
+        XCTAssertEqual(reread.body, "    indented code")
+        XCTAssertEqual(reread.frontmatter["metadata"], .map(["large": .floating(1e200)]))
         do {
             try await host.save(original, original: original)
             XCTFail("A stale write should have failed")
@@ -157,7 +209,11 @@ final class CortexTests: XCTestCase {
         }
         let saved = try await host.read(note.path)
         XCTAssertEqual(saved, note)
-        try await host.send("delete_note", ["path": note.path])
+        try await workspace.refresh()
+        try await workspace.trash(saved)
+        XCTAssertNil(workspace.selected)
+        XCTAssertFalse(workspace.reading)
+        XCTAssertTrue(workspace.error?.contains("Note removed") == true)
         let updated: [Entry] = try await host.call("list_notes")
         XCTAssertFalse(updated.contains { $0.path == note.path })
     }

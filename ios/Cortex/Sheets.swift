@@ -37,7 +37,7 @@ struct Connect: View {
                     if book.server != nil {
                         Button("Disconnect and open sample vault", role: .destructive) {
                             run { try book.useSample() }
-                        }.frame(maxWidth: .infinity)
+                        }.frame(maxWidth: .infinity).disabled(working)
                     } else {
                         Text("The sample vault stays on this iPhone. Connecting won’t upload it.").font(.footnote).foregroundStyle(theme.muted)
                     }
@@ -54,6 +54,7 @@ struct Connect: View {
     }
 
     private func run(_ action: @escaping () async throws -> Void) {
+        guard !working else { return }
         working = true
         failure = nil
         Task {

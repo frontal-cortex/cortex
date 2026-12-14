@@ -62,7 +62,7 @@ final class Draft {
         let name = title.trimmed.isEmpty ? String(content.trimmed.prefix(50).prefix(while: { !$0.isNewline })) : title.trimmed
         var note = (copy ? nil : original) ?? newNote ?? Note.new(name)
         if copy || original == nil { newNote = note }
-        if name != note.title { note.title = name }
+        if (copy || title != original?.title) && name != note.title { note.title = name }
         note.body = content
         return note
     }
@@ -82,7 +82,13 @@ enum Panel: Identifiable {
 final class Workspace {
     private(set) var server: Server?
     private(set) var name = ""
-    private(set) var entries: [Entry] = [] { didSet { outline = Outline(entries) } }
+    private(set) var revision = 0
+    private(set) var entries: [Entry] = [] {
+        didSet {
+            outline = Outline(entries)
+            revision += 1
+        }
+    }
     private(set) var outline = Outline([])
     private(set) var favorites: [String] = []
     private(set) var selected: Note?
@@ -140,12 +146,17 @@ final class Workspace {
     func start() async {
         await run {
             if let connection = try Connection.saved() {
-                server = Server(connection: connection)
-                try await refresh()
+                try await restore(connection)
             } else {
                 try useSample()
             }
         }
+    }
+
+    func restore(_ connection: Connection) async throws {
+        // Keep the address available for foreground retries after an offline launch.
+        server = Server(connection: connection)
+        try await refresh()
     }
 
     func useSample() throws {
@@ -179,16 +190,15 @@ final class Workspace {
     }
 
     func connect(_ connection: Connection) async throws {
-        let host = Server(connection: connection)
-        let vault = try await host.vault()
+        let (host, vault) = try await Server(connection: connection).activeVault()
         try await load(host, vault: vault, connecting: true)
     }
 
     func refresh() async throws {
         day = Journal.day()
         guard let server else { return }
-        let vault = try await server.vault()
-        try await load(server, vault: vault, connecting: false)
+        let (host, vault) = try await server.activeVault()
+        try await load(host, vault: vault, connecting: false)
     }
 
     private func load(_ host: Server, vault: String, connecting: Bool) async throws {
@@ -196,12 +206,20 @@ final class Workspace {
         async let stars: [String] = host.call("get_favorites")
         async let settings = host.configuration()
         let (notes, paths, (daily, prefs)) = try await (list, stars, settings)
-        let switching = connecting || name != vault
+        let switching = connecting || server?.vaultID != host.vaultID
         let path = switching ? nil : selected?.path
         let next = notes.first { $0.path == path } ?? notes.first { $0.path == daily.path(day) }
             ?? notes.max { $0.modified < $1.modified }
         var detail: Note?
-        if let next { detail = try await host.read(next.path) }
+        var readFailure: String?
+        if let next {
+            do { detail = try await host.read(next.path) }
+            catch {
+                try Task.checkCancellation()
+                readFailure = "Couldn’t open “\(next.title)”. " + error.localizedDescription
+            }
+        }
+        try Task.checkCancellation()
         if connecting { try host.connection.remember() }
         if switching { reset() }
         server = host
@@ -212,8 +230,10 @@ final class Workspace {
         preferences = prefs
         journal = daily
         selected = detail
-        if switching { reading = detail != nil; revealSelection() }
-        if detail == nil { reading = false }
+        if switching { reading = detail != nil }
+        if switching || path != detail?.path { revealSelection() }
+        if detail == nil { reading = false; hideSidebar = false }
+        if let readFailure { error = readFailure }
     }
 
     private func revealSelection() {
@@ -270,19 +290,18 @@ final class Workspace {
         return ordered.filter { sample?.notes[$0.path]?.body.contains("[[\(note.title)]]") == true }
     }
 
-    private func checkVault() async throws {
-        if let server, try await server.vault() != name {
-            throw Problem("The desktop switched vaults. Refresh before making changes.")
-        }
-    }
-
     func today() async throws {
         day = Journal.day()
         if entries.contains(where: { $0.path == todayPath }) { return try await open(todayPath) }
-        try await checkVault()
         let note: Note
         if let server {
-            note = try await server.createDay(journal, date: day)
+            let result = try await server.openDay(journal, date: day)
+            note = result.note
+            if !result.created {
+                showSaved(note)
+                history = []
+                return
+            }
         } else {
             var daily = Note.new(day, body: "## Today’s focus\n\n- [ ] ", tags: ["journal"])
             daily.path = todayPath
@@ -302,7 +321,6 @@ final class Workspace {
     }
 
     func favorite(_ path: String) async throws {
-        try await checkVault()
         var paths: [String] = favorites
         if let server { paths = try await server.call("get_favorites") }
         if paths.contains(path) { paths.removeAll { $0 == path } } else { paths.append(path) }
@@ -312,7 +330,6 @@ final class Workspace {
     }
 
     func save(_ note: Note, original: Note?) async throws {
-        try await checkVault()
         if let server {
             try await server.save(note, original: original)
             if let original, original.title != note.title {
@@ -337,7 +354,6 @@ final class Workspace {
     }
 
     func trash(_ note: Note) async throws {
-        try await checkVault()
         if let server {
             guard try await server.read(note.path) == note else {
                 throw Problem("This note changed on the desktop. Refresh and review it first.")
@@ -356,6 +372,14 @@ final class Workspace {
         reading = false
         selected = nil
         recent.removeAll { $0 == note.path }
-        if let next = ordered.first { selected = try await read(next.path); revealSelection() }
+        if let next = ordered.first {
+            do {
+                selected = try await read(next.path)
+                revealSelection()
+            } catch {
+                hideSidebar = false
+                self.error = "Note removed. Couldn’t open “\(next.title)”. " + error.localizedDescription
+            }
+        } else { hideSidebar = false }
     }
 }

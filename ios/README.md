@@ -16,14 +16,14 @@ The [iPhone Duo design guidelines](https://developer.apple.com/design/human-inte
 
 ## Connect a real vault
 
-1. Open the desired vault on the desktop and enable **Settings → Serve to my devices**. Follow the Tailscale command shown there. For an always-on host, use [the CLI instructions](../docs/SERVE.md#without-a-desktop-session) instead. Run only one host for a vault.
+1. Use a desktop build that supports vault IDs in Cortex Serve. Open the desired vault on the desktop and enable **Settings → Serve to my devices**. Follow the Tailscale command shown there. For an always-on host, use [the CLI instructions](../docs/SERVE.md#without-a-desktop-session) instead. Run only one host for a vault.
 2. With both devices on the same tailnet, tap the vault name or **Connect to desktop** and enter the HTTPS address from the host. Enter a pairing code only if the host requires it. The app uses Serve’s existing Tailscale identity and optional token header. The simulator also accepts HTTP on 127.0.0.1 for local testing.
 3. The address and code are stored together in this device’s Keychain. **Server → Disconnect and open sample vault** removes the saved connection. Pull down to refresh the library or reader. The app also refreshes on return to the foreground when neither the editor nor the connection sheet is open.
 
 ## What to expect
 
 - The desktop must be reachable for hosted notes. Save is explicit. If a save fails, the editor stays open so you can retry or copy your text. Unsaved drafts are in memory and do not survive app termination.
-- Editing preserves the note’s other frontmatter. Before saving, the client checks the vault name and re-reads the original note. It can detect an edit already on the host. The server has no atomic compare-and-swap, so avoid simultaneous editing of the same note. Two vaults with identical folder names are indistinguishable to the capabilities endpoint.
+- Editing preserves the note’s other frontmatter. Serve checks the vault ID on each note operation. Switching or reopening a vault invalidates the previous ID, even when two folders share a name. The client re-reads the original note before saving. It can detect an edit already on the host. The server has no atomic compare-and-swap, so avoid simultaneous editing of the same note.
 - Search, journal templates, favorites, wiki links, backlinks, and Trash use the desktop commands. Restore deleted hosted notes on the desktop. Git commits and sync remain host operations.
 - The reader supports common inline Markdown, headings, lists, quotes, callouts, fenced code and checkboxes. Use the desktop for full block rendering, database views, attachments, proposals and other advanced features.
 

@@ -3,7 +3,7 @@ import Foundation
 // Cortex frontmatter can include nested collection properties. Keep every
 // field when editing Markdown, even when the phone has no UI for it.
 enum Value: Codable, Equatable {
-    case text(String), number(Decimal), flag(Bool), list([Value]), map([String: Value]), null
+    case text(String), number(Decimal), floating(Double), flag(Bool), list([Value]), map([String: Value]), null
 
     init(from decoder: Decoder) throws {
         let c = try decoder.singleValueContainer()
@@ -11,6 +11,7 @@ enum Value: Codable, Equatable {
         else if let s = try? c.decode(String.self) { self = .text(s) }
         else if let b = try? c.decode(Bool.self) { self = .flag(b) }
         else if let n = try? c.decode(Decimal.self) { self = .number(n) }
+        else if let n = try? c.decode(Double.self), n.isFinite { self = .floating(n) }
         else if let a = try? c.decode([Value].self) { self = .list(a) }
         else { self = .map(try c.decode([String: Value].self)) }
     }
@@ -22,6 +23,7 @@ enum Value: Codable, Equatable {
         case .text(let s): try c.encode(s)
         case .flag(let b): try c.encode(b)
         case .number(let n): try c.encode(n)
+        case .floating(let n): try c.encode(n)
         case .list(let a): try c.encode(a)
         case .map(let m): try c.encode(m)
         }

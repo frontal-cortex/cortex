@@ -36,7 +36,7 @@ struct CortexApp: App {
                 .preferredColorScheme(scheme)
                 .task { await book.start() }
                 .onChange(of: phase) { _, next in
-                    if next == .active, !book.name.isEmpty, book.panel == nil {
+                    if next == .active, book.server != nil || !book.name.isEmpty, book.panel == nil {
                         Task { await book.run { try await book.refresh() } }
                     }
                 }

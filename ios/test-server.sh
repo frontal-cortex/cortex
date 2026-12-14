@@ -11,7 +11,15 @@ pid=
 cleanup() {
     if [[ -n "$pid" ]]; then
         kill -INT "$pid" 2>/dev/null || true
-        wait "$pid" || true
+        # Serve can still be starting up and ignoring SIGINT.
+        for ((attempt=0; attempt<20; attempt++)); do
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 0.1
+        done
+        if kill -0 "$pid" 2>/dev/null; then
+            kill -KILL "$pid" 2>/dev/null || true
+        fi
+        wait "$pid" 2>/dev/null || true
     fi
     rm -rf "$root"
 }
@@ -29,4 +37,8 @@ if [[ -z "$port" || -z "$code" ]]; then
     echo "The temporary Cortex server did not start." >&2
     exit 1
 fi
+# Force the initial detail read to fail while other library entries remain valid.
+broken="$root/Fieldnotes/notes/broken.md"
+printf '%s\n' '---' 'title: [unclosed' '---' 'Body' >"$broken"
+touch -t "$(date -v+1H +%Y%m%d%H%M.%S)" "$broken"
 CORTEX_TEST_PORT="$port" CORTEX_TEST_CODE="$code" swift test --package-path ios

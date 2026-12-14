@@ -134,7 +134,7 @@ struct Library: View {
         .onChange(of: book.searchRequested, initial: true) {
             if book.searchRequested { focus = true; book.searchRequested = false }
         }
-        .task(id: SearchKey(query: book.query, vault: book.name, version: book.entries.first?.modified)) {
+        .task(id: SearchKey(query: book.query, vault: book.name, version: book.revision)) {
             let text = book.query.trimmed
             matches = []
             searchError = nil
@@ -153,7 +153,7 @@ struct Library: View {
         }
     }
 
-    private struct SearchKey: Equatable { let query, vault: String; let version: TimeInterval? }
+    private struct SearchKey: Equatable { let query, vault: String; let version: Int }
     private var rule: some View { theme.border.frame(height: 1) }
 
     private func forPath(_ paths: [String], group: String) -> some View {

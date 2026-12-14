@@ -3,7 +3,8 @@ import Security
 
 struct Problem: LocalizedError {
     let message: String
-    init(_ message: String) { self.message = message }
+    let status: Int?
+    init(_ message: String, status: Int? = nil) { self.message = message; self.status = status }
     var errorDescription: String? { message }
 }
 
@@ -112,6 +113,12 @@ struct Preferences: Decodable, Equatable {
 
 struct Server {
     let connection: Connection
+    let vaultID: String?
+
+    init(connection: Connection, vaultID: String? = nil) {
+        self.connection = connection
+        self.vaultID = vaultID
+    }
     private static let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 15
@@ -126,6 +133,8 @@ struct Server {
             req.setValue(connection.token, forHTTPHeaderField: "X-Cortex-Token")
         }
         if let body {
+            guard let vaultID else { throw Problem("Refresh to load the desktop vault first.") }
+            req.setValue(vaultID, forHTTPHeaderField: "X-Cortex-Vault")
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -133,15 +142,16 @@ struct Server {
         let (data, response) = try await Self.session.data(for: req)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             let message = try? JSONDecoder().decode(String.self, from: data)
-            throw Problem(message ?? "Check your Cortex address and sign-in, then try again.")
+            throw Problem(message ?? "Check your Cortex address and sign-in, then try again.",
+                          status: (response as? HTTPURLResponse)?.statusCode)
         }
         return data
     }
 
-    func vault() async throws -> String {
+    func activeVault() async throws -> (server: Server, name: String) {
         struct Capabilities: Decodable {
             let authenticated, needsToken: Bool
-            let vault: String?
+            let vault, vaultId: String?
         }
         let data = try await request("capabilities")
         guard let info = try? JSONDecoder().decode(Capabilities.self, from: data) else {
@@ -152,7 +162,10 @@ struct Server {
                           : "Connect to Tailscale with an account allowed by the desktop.")
         }
         guard let name = info.vault else { throw Problem("Open a vault on the desktop first.") }
-        return name
+        guard let id = info.vaultId, !id.isEmpty else {
+            throw Problem("Update Cortex on the desktop to connect this iPhone to a specific vault.")
+        }
+        return (Server(connection: connection, vaultID: id), name)
     }
 
     func call<T: Decodable>(_ name: String, _ args: [String: Any] = [:]) async throws -> T {
@@ -189,7 +202,21 @@ struct Server {
         return try await (Journal(template: settings.journal_template, user: user.name), settings)
     }
 
-    func createDay(_ journal: Journal, date: String) async throws -> Note {
+    func openDay(_ journal: Journal, date: String) async throws -> (note: Note, created: Bool) {
+        let path = journal.path(date)
+        do { return (try await read(path), false) }
+        catch let problem as Problem where problem.status == 404 {
+            // Only a missing file permits creation. A malformed note must never be replaced.
+        }
+        do { return (try await createDay(journal, date: date), true) }
+        catch {
+            // Another device may have created it, or the response may have been lost.
+            if let existing = try? await read(path) { return (existing, false) }
+            throw error
+        }
+    }
+
+    private func createDay(_ journal: Journal, date: String) async throws -> Note {
         let path = journal.path(date)
         if journal.isCollection {
             let created: String = try await call("ensure_row", ["source": journal.folder, "id": date,

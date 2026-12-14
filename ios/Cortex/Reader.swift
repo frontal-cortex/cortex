@@ -71,7 +71,11 @@ struct Reader: View {
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .background(theme.panel)
-        .task(id: note.body) { links = (try? await book.links(to: note)) ?? [] }
+        .task(id: book.revision) {
+            let result = (try? await book.links(to: note)) ?? []
+            guard !Task.isCancelled else { return }
+            links = result
+        }
         .environment(\.openURL, OpenURLAction { url in
             if url.scheme == "cortex", let target = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value {
                 Task { await book.run { try await book.follow(target) } }
