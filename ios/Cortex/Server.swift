@@ -1,0 +1,208 @@
+import Foundation
+import Security
+
+struct Problem: LocalizedError {
+    let message: String
+    init(_ message: String) { self.message = message }
+    var errorDescription: String? { message }
+}
+
+struct Connection: Codable, Equatable {
+    let base: URL
+    let token: String
+
+    init(address: String, code: String) throws {
+        let input = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        let url = URLComponents(string: input.contains("://") ? input : "https://" + input)
+        guard let url, let host = url.host, !host.isEmpty, url.user == nil, url.password == nil,
+              url.query == nil, url.fragment == nil, ["", "/"].contains(url.path),
+              let base = url.url else {
+            throw Problem("Enter the server address without a path, for example https://mac.example.ts.net.")
+        }
+        var allowed = url.scheme == "https"
+        #if targetEnvironment(simulator) || SWIFT_PACKAGE
+        allowed = allowed || (url.scheme == "http" && host == "127.0.0.1")
+        #endif
+        guard allowed else { throw Problem("Use the HTTPS address shown in Serve to my devices.") }
+        self.base = base
+        token = code.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static let key: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: "com.cortex.duo",
+        kSecAttrAccount as String: "server"
+    ]
+
+    static func saved() throws -> Self? {
+        var query = key
+        query[kSecReturnData as String] = true
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = item as? Data else {
+            throw Problem("Unlock your phone to access the saved connection.")
+        }
+        return try JSONDecoder().decode(Self.self, from: data)
+    }
+
+    func remember() throws {
+        let values: [String: Any] = [
+            kSecValueData as String: try JSONEncoder().encode(self),
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        ]
+        var status = SecItemUpdate(Self.key as CFDictionary, values as CFDictionary)
+        if status == errSecItemNotFound {
+            status = SecItemAdd(Self.key.merging(values) { _, v in v } as CFDictionary, nil)
+        }
+        guard status == errSecSuccess else { throw Problem("Unable to save the connection in Keychain.") }
+    }
+
+    static func forget() throws {
+        let status = SecItemDelete(key as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw Problem("Unable to remove the connection from Keychain.")
+        }
+    }
+}
+
+// A pairing code belongs only to the exact server the user chose.
+private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+struct VaultPalette: Decodable, Equatable {
+    let mode: String
+    let name: String?
+    let colors: [String: String]
+}
+
+struct Preferences: Decodable, Equatable {
+    var journal_template = "daily.md"
+    var theme: String?
+    var accent: String?
+    var animations: Bool?
+    var prose_font: String?
+    var palette: VaultPalette?
+
+    // Sample the same Gruvbox palette as docs/screenshots/editor.png.
+    static let sample = Preferences(palette: VaultPalette(mode: "dark", name: "gruvbox", colors: [
+        "background": "#282828", "foreground": "#d5c4a1", "orange": "#e78a4e",
+        "green": "#a9b665", "blue": "#7daea3", "accent": "#89b482"
+    ]))
+
+    var accentHex: String? {
+        let choice = accent?.trimmed.lowercased() ?? ""
+        if choice.hasPrefix("#") { return choice }
+        let colors = palette?.colors ?? [:]
+        if !choice.isEmpty {
+            return colors[choice] ?? colors["bright_" + choice] ?? [
+                "blue": "#1f66c1", "orange": "#ba571a", "purple": "#8555ab",
+                "red": "#b42318", "green": "#23845a", "yellow": "#ad7819"
+            ][choice]
+        }
+        if palette?.name?.lowercased().hasPrefix("gruvbox") == true, let orange = colors["orange"] { return orange }
+        return colors["accent"] ?? colors["blue"]
+    }
+}
+
+struct Server {
+    let connection: Connection
+    private static let session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 15
+        config.httpShouldSetCookies = false
+        config.urlCache = nil
+        return URLSession(configuration: config, delegate: NoRedirects(), delegateQueue: nil)
+    }()
+
+    private func request(_ path: String, _ body: [String: Any]? = nil) async throws -> Data {
+        var req = URLRequest(url: connection.base.appending(path: "api/" + path))
+        if !connection.token.isEmpty {
+            req.setValue(connection.token, forHTTPHeaderField: "X-Cortex-Token")
+        }
+        if let body {
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        let (data, response) = try await Self.session.data(for: req)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            let message = try? JSONDecoder().decode(String.self, from: data)
+            throw Problem(message ?? "Check your Cortex address and sign-in, then try again.")
+        }
+        return data
+    }
+
+    func vault() async throws -> String {
+        struct Capabilities: Decodable {
+            let authenticated, needsToken: Bool
+            let vault: String?
+        }
+        let data = try await request("capabilities")
+        guard let info = try? JSONDecoder().decode(Capabilities.self, from: data) else {
+            throw Problem("This address didn’t return a Cortex server. Check Serve to my devices.")
+        }
+        guard info.authenticated else {
+            throw Problem(info.needsToken ? "Check the pairing code and your access to this server."
+                          : "Connect to Tailscale with an account allowed by the desktop.")
+        }
+        guard let name = info.vault else { throw Problem("Open a vault on the desktop first.") }
+        return name
+    }
+
+    func call<T: Decodable>(_ name: String, _ args: [String: Any] = [:]) async throws -> T {
+        let data = try await request("invoke/" + name, args)
+        return try JSONDecoder().decode(T.self, from: data)
+    }
+
+    func send(_ name: String, _ args: [String: Any]) async throws {
+        _ = try await request("invoke/" + name, args)
+    }
+
+    func read(_ path: String) async throws -> Note {
+        try await call("read_note", ["path": path])
+    }
+
+    func save(_ note: Note, original: Note?) async throws {
+        if let original {
+            let current = try await read(original.path)
+            if current == note { return } // A previous response may have been lost.
+            guard current == original else {
+                throw Problem("This note changed on the desktop. Copy your draft or save it as a new note, then refresh.")
+            }
+        }
+        let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(note))
+        try await send("write_note", ["path": note.path, "note": object])
+    }
+
+    func configuration() async throws -> (Journal, Preferences) {
+        struct User: Decodable { let name: String }
+        async let user: User = call("current_user")
+        async let palette: VaultPalette? = try? call("watch_theme_file", ["path": ""])
+        var settings: Preferences = try await call("get_settings")
+        settings.palette = await palette
+        return try await (Journal(template: settings.journal_template, user: user.name), settings)
+    }
+
+    func createDay(_ journal: Journal, date: String) async throws -> Note {
+        let path = journal.path(date)
+        if journal.isCollection {
+            let created: String = try await call("ensure_row", ["source": journal.folder, "id": date,
+                "fields": ["title": date, "date": date, "created": date]])
+            return try await read(created)
+        }
+        let templates: [String] = try await call("list_templates")
+        if templates.contains(journal.template) {
+            let parts = Calendar.current.dateComponents([.hour, .minute], from: .now)
+            let time = String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+            let vars = ["date": date, "title": date, "time": time, "uuid": UUID().uuidString]
+            return try await call("create_note_from_template", ["path": path, "template": journal.template, "vars": vars])
+        }
+        return try await call("create_note", ["path": path, "title": date, "created": date])
+    }
+}

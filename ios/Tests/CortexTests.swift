@@ -1,0 +1,165 @@
+import XCTest
+@testable import Cortex
+
+final class CortexTests: XCTestCase {
+    func testOutlineSeparatesSameNamedSubfolders() {
+        let notes = ["notes/a/trips/one.md", "notes/b/trips/two.md", "notes/plain.md"].map {
+            Entry(path: $0, title: $0, modified: 1, tags: [])
+        }
+        let tree = Outline(notes)
+        XCTAssertEqual(tree.count["notes/a/trips"], 1)
+        XCTAssertEqual(tree.rows(expanded: []).count, 3)
+        let rows = tree.rows(expanded: ["notes/a", "notes/a/trips"])
+        XCTAssertTrue(rows.contains { $0.id == "note-notes/a/trips/one.md" })
+        XCTAssertFalse(rows.contains { $0.id == "note-notes/b/trips/two.md" })
+    }
+
+    func testPaletteFollowsDesktopAccentOverride() {
+        var settings = Preferences.sample
+        XCTAssertEqual(settings.accentHex, "#e78a4e")
+        settings.accent = "green"
+        XCTAssertEqual(settings.accentHex, "#a9b665")
+        settings.accent = "#2357cf"
+        XCTAssertEqual(settings.accentHex, "#2357cf")
+    }
+
+    func testFencedCodeDoesNotProduceTasks() {
+        let blocks = Markdown.blocks(["~~~swift", "- [ ] example", "~~~", "- [ ] real"])
+        XCTAssertEqual(blocks, [.code(0, "swift", "- [ ] example"), .line(3)])
+    }
+
+    @MainActor
+    func testEditFromReaderAfterRichContent() {
+        let book = Workspace()
+        let lines = ["📒", "> [!tip] Hello", "> there", "```", "example", "```", "End"]
+        let original = Note.new("Test", body: lines.joined(separator: "\n"))
+        XCTAssertEqual(Markdown.blocks(lines)[1], .callout(1, "tip", "Hello\nthere"))
+        book.readingAnchors[original.path] = 3
+        book.edit(original)
+        XCTAssertEqual(book.draft?.selection.location, original.body.utf16.count - 3)
+        XCTAssertEqual(book.draft?.readingAnchor, 3)
+        book.draft?.selection.location = "📒\n> [!tip] Hello\n> th".utf16.count
+        XCTAssertEqual(book.draft?.readingAnchor, 1)
+        book.draft?.selection.location = 0
+        XCTAssertNil(book.draft?.readingAnchor)
+        book.draft?.content += "\nLast"
+        book.draft?.selection.location = original.body.utf16.count + 5
+        XCTAssertEqual(book.draft?.readingAnchor, 4)
+    }
+
+    func testFormatPreservesCaretAndReplacesMarker() {
+        let draft = Draft(Note.new("Plan", body: "## Plan\n📝 Ideas"))
+        draft.format("- [ ] ")
+        XCTAssertEqual(draft.content, "- [ ] Plan\n📝 Ideas")
+        XCTAssertEqual(draft.selection.location, 6)
+        draft.format("- [ ] ")
+        XCTAssertEqual(draft.content, "Plan\n📝 Ideas")
+        draft.selection = NSRange(location: 8, length: 5)
+        draft.format("[[")
+        XCTAssertEqual(draft.content, "Plan\n📝 [[Ideas]]")
+        XCTAssertEqual(draft.note(copy: true).path, draft.note(copy: true).path)
+    }
+
+    func testAddress() throws {
+        let c = try Connection(address: "  my-mac.example.ts.net  ", code: "  example ")
+        XCTAssertEqual(c.base.absoluteString, "https://my-mac.example.ts.net")
+        XCTAssertEqual(c.token, "example")
+        for invalid in ["http://desktop", "https://login@host", "https://server/path", "https://host?key=value", ""] {
+            XCTAssertThrowsError(try Connection(address: invalid, code: ""))
+        }
+    }
+
+    @MainActor
+    func testDraftLivesOutsideReaderLayout() {
+        let book = Workspace()
+        let original = Note.new("Mountain log", body: "First day")
+        book.panel = .editor(Draft(original))
+        guard case .editor(let first) = book.panel else { return XCTFail("No draft") }
+        first.content += "\nSecond day"
+        book.reading.toggle()
+        guard case .editor(let rebuilt) = book.panel else { return XCTFail("Draft lost") }
+        XCTAssertEqual(rebuilt.content, "First day\nSecond day")
+        XCTAssertTrue(rebuilt.dirty)
+        XCTAssertEqual(rebuilt.note(copy: false).path, original.path)
+        XCTAssertNotEqual(rebuilt.note(copy: true).path, original.path)
+        XCTAssertEqual(rebuilt.original?.body, "First day")
+    }
+
+    func testJournalPaths() {
+        let date = "2026-03-19"
+        XCTAssertEqual(Journal().path(date), "notes/journal/2026-03-19.md")
+        XCTAssertEqual(Journal(user: " A. León ").path(date), "notes/journal/a-le-n/2026-03-19.md")
+        XCTAssertEqual(Journal(template: "collections/diary/", user: "Alex").path(date), "collections/diary/2026-03-19.md")
+    }
+
+    func testMetadataSurvivesEdits() throws {
+        let source = #"{"path":"notes/a.md","body":"abc","frontmatter":{"title":"A","tags":["B"],"count":12.5,"hidden":false,"date":{"start":"2026-06-08","end":null},"links":["x",4,true]}}"#
+        var note = try JSONDecoder().decode(Note.self, from: Data(source.utf8))
+        let original = note.frontmatter
+        note.body += "!"
+        let saved = try JSONDecoder().decode(Note.self, from: JSONEncoder().encode(note))
+        XCTAssertEqual(saved.frontmatter, original)
+        XCTAssertEqual(saved.tags, ["B"])
+        XCTAssertEqual(saved.title, "A")
+        XCTAssertEqual(saved.body, "abc!")
+    }
+
+    func testWikiLinkWithAlias() {
+        let text = Markdown.inline("Open [[Near & far|the trip]] next.")
+        XCTAssertEqual(String(text.characters), "Open the trip next.")
+        let url = text.runs.compactMap(\.link).first
+        XCTAssertEqual(url?.scheme, "cortex")
+        XCTAssertEqual(url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems?.first?.value }, "Near & far")
+    }
+
+    #if SWIFT_PACKAGE
+    // Only the disposable loopback fixture in test-server.sh opts in.
+    func testCortexServe() async throws {
+        guard let port = ProcessInfo.processInfo.environment["CORTEX_TEST_PORT"], Int(port) != nil,
+              let code = ProcessInfo.processInfo.environment["CORTEX_TEST_CODE"] else {
+            throw XCTSkip("Set CORTEX_TEST_PORT using test-server.sh to exercise a disposable Cortex server.")
+        }
+        let address = "http://127.0.0.1:" + port
+        let host = try Server(connection: Connection(address: address, code: code))
+        let refused = try Server(connection: Connection(address: address, code: "wrong"))
+        do {
+            _ = try await refused.vault()
+            XCTFail("An invalid pairing code was accepted")
+        } catch is Problem {}
+        let vault = try await host.vault()
+        guard vault == "Fieldnotes" else { XCTFail("Unexpected test vault"); return }
+        let entries: [Entry] = try await host.call("list_notes")
+        XCTAssertFalse(entries.isEmpty)
+        let (journal, _) = try await host.configuration()
+        XCTAssertTrue(journal.path("2026-04-15").hasSuffix("/2026-04-15.md"))
+        let date = Journal.day()
+        let today = try await host.createDay(journal, date: date)
+        XCTAssertEqual(today.path, journal.path(date))
+        let welcome = try await host.read("notes/welcome.md")
+        var note = Note.new("Duo test", body: "mountains and lakes [[Welcome]]", tags: ["travel"])
+        try await host.save(note, original: nil)
+        let links: [Entry] = try await host.call("get_backlinks", ["path": welcome.path])
+        XCTAssertTrue(links.contains { $0.path == note.path })
+        try await host.send("set_favorites", ["paths": [note.path]])
+        let stars: [String] = try await host.call("get_favorites")
+        XCTAssertEqual(stars, [note.path])
+        let original = try await host.read(note.path)
+        XCTAssertEqual(original, note)
+        let matches: [Entry] = try await host.call("search_notes", ["query": "mountains"])
+        XCTAssertTrue(matches.contains { $0.path == note.path })
+        note.body = "Updated on desktop"
+        try await host.save(note, original: original)
+        do {
+            try await host.save(original, original: original)
+            XCTFail("A stale write should have failed")
+        } catch let problem as Problem {
+            XCTAssertTrue(problem.message.contains("changed on the desktop"))
+        }
+        let saved = try await host.read(note.path)
+        XCTAssertEqual(saved, note)
+        try await host.send("delete_note", ["path": note.path])
+        let updated: [Entry] = try await host.call("list_notes")
+        XCTAssertFalse(updated.contains { $0.path == note.path })
+    }
+    #endif
+}

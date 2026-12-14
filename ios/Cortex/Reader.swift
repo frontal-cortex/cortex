@@ -1,0 +1,205 @@
+import SwiftUI
+
+struct Reader: View {
+    @Environment(Workspace.self) var book
+    @Environment(\.cortex) var theme
+    let note: Note
+    let wide: Bool
+    @State private var links: [Entry] = []
+    @State private var position: Int?
+    private var daily: Bool { book.todayPath == note.path }
+    private var starred: Bool { book.favorites.contains(note.path) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Button { book.panel = .connection } label: {
+                    Text(book.name).fontWeight(.semibold).lineLimit(1).frame(minHeight: 44)
+                }.buttonStyle(.plain)
+                if let folder = book.current?.folder {
+                    Image(systemName: "chevron.right").font(.caption2)
+                    Text(folder).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Button {
+                    Task { await book.run { try await book.favorite(note.path) } }
+                } label: {
+                    Image(systemName: starred ? "star.fill" : "star").font(.body)
+                        .foregroundStyle(starred ? theme.accent : theme.muted).frame(width: 44, height: 44)
+                }.accessibilityLabel(starred ? "Remove favorite" : "Add favorite")
+            }
+            .font(.subheadline).foregroundStyle(theme.muted).padding(.leading, 18).padding(.trailing, 4)
+            theme.border.frame(height: 1)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        if let icon = note.frontmatter["icon"]?.string, icon.count == 1 { Text(icon).font(.title2) }
+                        else if daily { Image(systemName: "calendar").font(.title2).foregroundStyle(theme.accent) }
+                        Text(daily && note.title == book.day ? "Today" : note.title)
+                            .font(theme.font(34, .largeTitle, bold: true)).accessibilityAddTraits(.isHeader)
+                    }.padding(.bottom, 6)
+                    NoteMetadata(note: note).padding(.bottom, wide ? 16 : 12)
+                    if note.body.trimmed.isEmpty {
+                        Button("Start writing…") { book.edit(note) }.padding(.vertical)
+                    }
+                    MarkdownBody(text: note.body) { changed in
+                        var updated = note
+                        updated.body = changed
+                        Task { await book.run { try await book.save(updated, original: note) } }
+                    }
+                    if !links.isEmpty {
+                        theme.border.frame(height: 1).padding(.vertical, 18)
+                        Label("Linked from", systemImage: "link").font(.subheadline.bold()).foregroundStyle(theme.muted)
+                        ForEach(links) { entry in
+                            Button(entry.title) { Task { await book.run { try await book.open(entry.path, linked: true) } } }
+                                .frame(minHeight: 44)
+                        }
+                    }
+                }
+                .frame(maxWidth: 650, alignment: .leading)
+                .padding(.horizontal, wide ? 24 : 20).padding(.top, wide ? 18 : 12).padding(.bottom, 30)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollPosition(id: $position, anchor: .top)
+            .onAppear { position = book.readingAnchors[note.path] }
+            .onChange(of: position) { _, value in
+                if let value { book.readingAnchors[note.path] = value }
+            }
+            .refreshable { await book.run { try await book.refresh() } }
+            theme.border.frame(height: 1)
+            NoteStatistics(text: note.body)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .background(theme.panel)
+        .task(id: note.body) { links = (try? await book.links(to: note)) ?? [] }
+        .environment(\.openURL, OpenURLAction { url in
+            if url.scheme == "cortex", let target = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value {
+                Task { await book.run { try await book.follow(target) } }
+                return .handled
+            }
+            return ["http", "https", "mailto"].contains(url.scheme) ? .systemAction : .discarded
+        })
+    }
+}
+
+struct NoteStatistics: View {
+    @Environment(\.cortex) var theme
+    let text: String
+    var body: some View {
+        let words = text.split(whereSeparator: \.isWhitespace).count
+        Text("\(words) words  ·  \(text.count) characters  ·  \(max(1, (words + 199) / 200)) min read")
+                .font(.caption).foregroundStyle(theme.muted).padding(.vertical, 6).padding(.horizontal, 12)
+    }
+}
+
+struct NoteMetadata: View {
+    @Environment(Workspace.self) var book
+    @Environment(\.cortex) var theme
+    let note: Note
+    private var daily: Bool { book.todayPath == note.path }
+
+    var body: some View {
+        let items = HStack(spacing: 10) {
+                if daily {
+                    Text(Date.now, format: .dateTime.weekday(.wide).month(.wide).day())
+                } else if let created = note.frontmatter["created"]?.string {
+                    Text("Created \(created)")
+                }
+                if let entry = book.current {
+                    Text("Edited \(Date(timeIntervalSince1970: entry.modified), format: .relative(presentation: .named))")
+                }
+        }.fixedSize(horizontal: false, vertical: true)
+        let tags = ScrollView(.horizontal) {
+            HStack(spacing: 6) {
+                ForEach(note.tags.indices, id: \.self) { i in
+                    Text(note.tags[i]).foregroundStyle(theme.tag)
+                        .padding(.horizontal, 7).padding(.vertical, 3)
+                        .background(theme.tag.opacity(0.16), in: RoundedRectangle(cornerRadius: 4))
+                }
+            }
+        }.scrollIndicators(.hidden)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                items.fixedSize()
+                if !note.tags.isEmpty { tags.frame(minWidth: 80) }
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                items
+                if !note.tags.isEmpty { tags }
+            }
+        }.font(.caption).foregroundStyle(theme.muted)
+    }
+}
+
+struct MarkdownBody: View {
+    @Environment(\.cortex) var theme
+    let text: String
+    let update: (String) -> Void
+
+    var body: some View {
+        let lines = text.components(separatedBy: "\n")
+        let blocks = Markdown.blocks(lines)
+        LazyVStack(alignment: .leading, spacing: 0) {
+            ForEach(blocks.indices, id: \.self) { index in
+                switch blocks[index] {
+                case let .callout(_, kind, body):
+                    let icon = ["note": "📝", "tip": "💡", "info": "ℹ️", "warning": "⚠️", "danger": "🔥"][kind] ?? "📝"
+                    let tint = ["tip": theme.tag, "warning": theme.accent, "danger": Color.red][kind] ?? theme.link
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(icon)
+                        Text(Markdown.inline(body)).lineSpacing(3).textSelection(.enabled)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                    .background(tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 6))
+                case let .code(_, language, source):
+                    VStack(alignment: .leading, spacing: 8) {
+                        if !language.isEmpty { Text(language).font(.caption).foregroundStyle(theme.muted) }
+                        ScrollView(.horizontal) {
+                            Text(source).font(.system(.subheadline, design: .monospaced)).textSelection(.enabled)
+                        }
+                    }
+                    .padding(12).background(theme.active.opacity(0.55), in: RoundedRectangle(cornerRadius: 6))
+                    .overlay { RoundedRectangle(cornerRadius: 6).stroke(theme.border) }
+                case let .line(i):
+                    line(lines[i], lines: lines, i: i)
+                }
+            }
+        }
+        .scrollTargetLayout()
+        .font(theme.font(18)).foregroundStyle(theme.prose).tint(theme.link)
+    }
+
+    @ViewBuilder private func line(_ value: String, lines: [String], i: Int) -> some View {
+        if value.hasPrefix("- [ ] ") || value.lowercased().hasPrefix("- [x] ") {
+            let done = value.lowercased().hasPrefix("- [x] ")
+            HStack(alignment: .firstTextBaseline, spacing: 1) {
+                Button {
+                    var copy = lines
+                    copy[i] = (done ? "- [ ] " : "- [x] ") + value.dropFirst(6)
+                    update(copy.joined(separator: "\n"))
+                } label: {
+                    Image(systemName: done ? "checkmark.square.fill" : "square")
+                        .font(.body).foregroundStyle(done ? theme.accent : theme.muted)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel((done ? "Reopen " : "Complete ") + value.dropFirst(6))
+                Text(Markdown.inline(String(value.dropFirst(6)))).strikethrough(done)
+                    .foregroundStyle(done ? theme.muted : theme.prose)
+            }.padding(.leading, -12)
+        } else if value.hasPrefix("#") && value.drop(while: { $0 == "#" }).first == " " {
+            Text(Markdown.inline(String(value.drop(while: { $0 == "#" })).trimmed))
+                .font(theme.font(value.hasPrefix("# ") ? 28 : 23, .title2, bold: true))
+                .foregroundStyle(theme.ink).accessibilityAddTraits(.isHeader).padding(.top, 4).padding(.bottom, 5)
+        } else if value.hasPrefix("> ") {
+            Text(Markdown.inline(String(value.dropFirst(2)))).italic()
+                .padding(.leading, 14).padding(.vertical, 5)
+                .overlay(alignment: .leading) { Rectangle().fill(theme.muted).frame(width: 3) }
+        } else if value.trimmed.isEmpty {
+            Color.clear.frame(height: 10)
+        } else {
+            Text(Markdown.inline(value.hasPrefix("- ") ? "•  " + value.dropFirst(2) : value))
+                .lineSpacing(3).padding(.vertical, 2).textSelection(.enabled)
+        }
+    }
+}
