@@ -4,8 +4,9 @@ import {
   useCreateBlockNote, SuggestionMenuController, getDefaultReactSlashMenuItems,
   FormattingToolbar, FormattingToolbarController, getFormattingToolbarItems, useComponentsContext,
   LinkToolbar, LinkToolbarController, EditLinkButton, OpenLinkButton, DeleteLinkButton, type LinkToolbarProps,
+  SideMenu, SideMenuController, useBlockNoteEditor, useExtensionState, type SideMenuProps,
 } from "@blocknote/react";
-import { filterSuggestionItems } from "@blocknote/core/extensions";
+import { filterSuggestionItems, SideMenuExtension } from "@blocknote/core/extensions";
 import { BlockNoteView } from "@blocknote/mantine";
 import { useEffect, useRef, useCallback, useMemo, useState } from "react";
 import Picker from "@emoji-mart/react";
@@ -42,6 +43,7 @@ import { bookmarkSlashItem, turnLinkInto } from "./BookmarkBlock";
 import { webEmbedSlashItem } from "./WebEmbedBlock";
 import { extractEmbedLines, inflateWebBlocks, flattenWebBlocks, isWebUrl } from "../../lib/webBlocks";
 import { extractMath, inflateMath, flattenMath, restoreMath } from "../../lib/math";
+import { joinSoftBreaks, trimBreakIndent } from "../../lib/softBreaks";
 import { inflateRichFormats, flattenRichFormats } from "./richFormats";
 import { NotePathContext, NoteTitleContext, inflateButtons, flattenButtons, buttonSlashItem } from "./ButtonBlock";
 import { columnsSlashItems } from "./ColumnBlocks";
@@ -929,15 +931,17 @@ function NoteEditor({
       loadAssetsForDisplay(body)
         .then((displayBody) => {
           try {
-            // `$…$` / `$$…$$` are lifted out before parsing so the Markdown
-            // parser never sees LaTeX (see src/lib/math.ts).
-            const math = extractMath(displayBody);
+            // Soft-wrapped lines join first, so a hard-wrapped file reads as
+            // flowing paragraphs (src/lib/softBreaks.ts). Then `$…$` / `$$…$$`
+            // are lifted out so the Markdown parser never sees LaTeX
+            // (see src/lib/math.ts).
+            const math = extractMath(joinSoftBreaks(displayBody));
             // Alignment is read off the markdown: BlockNote parses it back for
             // text blocks but not for images (see lib/alignment.ts).
             const aligns = imageAlignments(displayBody);
             // An autolink alone on a line (`<https://…>`, a web embed) is
             // handed to the parser as a link so its URL is read verbatim.
-            const blocks = editor.tryParseMarkdownToBlocks(extractEmbedLines(math.md));
+            const blocks = trimBreakIndent(editor.tryParseMarkdownToBlocks(extractEmbedLines(math.md)));
             // Translate `cortex-view` / `cortex-views` fences, `![[embeds]]`,
             // `[title](url)` bookmarks and `<url>` web embeds, `[!callout]`
             // blockquotes, `==highlights==`, math and `[file](assets/…)` links
@@ -1178,7 +1182,10 @@ function NoteEditor({
               if (target) followWikiLink(target);
             }}
           >
-            <BlockNoteView editor={editor} slashMenu={false} formattingToolbar={false} linkToolbar={false} theme={colorScheme}>
+            <BlockNoteView editor={editor} slashMenu={false} formattingToolbar={false} linkToolbar={false} sideMenu={false} theme={colorScheme}>
+              {/* The `+` / drag handle, except beside a block that is wider
+                  than the column it would sit left of. */}
+              <SideMenuController sideMenu={GutterSideMenu} />
               {/* Default link toolbar plus "Bookmark" / "Embed" for web links. */}
               <LinkToolbarController linkToolbar={(props) => <CortexLinkToolbar {...props} editor={editor} />} />
               {/* Default formatting toolbar + our "Convert to collection" action. */}
@@ -1284,6 +1291,34 @@ function NoteEditor({
 
 function pathToTitle(path: string): string {
   return path.split("/").pop()?.replace(/\.md$/, "").replace(/-/g, " ") ?? "Untitled";
+}
+
+// ── Side menu ─────────────────────────────────────────────────────────────────
+
+/** Does the block draw past the column's left edge? A database page's own
+ *  views spread wider than the text (CollectionViewsBlock's `.bound`), and the
+ *  side menu, which sits in the gutter left of the column, would land on top
+ *  of their tabs. Measured rather than listed by type, so any wide block is
+ *  covered and a narrow one keeps its handle. */
+function overhangsColumn(root: Element | null | undefined, id: string): boolean {
+  const outer = root?.querySelector(`.bn-block-outer[data-id="${CSS.escape(id)}"]`);
+  const content = outer?.querySelector(":scope > .bn-block > .bn-block-content");
+  if (!outer || !content) return false;
+  const left = outer.getBoundingClientRect().left;
+  for (const el of content.querySelectorAll(":scope > *, :scope > * > *, :scope > * > * > *")) {
+    if (el.getBoundingClientRect().left < left - 4) return true;
+  }
+  return false;
+}
+
+/** BlockNote's side menu, left out for a block that overhangs its gutter:
+ *  there is no room left of it, and a handle drawn over its content hides
+ *  what it is for. The block still moves by keyboard and by cut and paste. */
+function GutterSideMenu(props: SideMenuProps) {
+  const editor = useBlockNoteEditor();
+  const id = useExtensionState(SideMenuExtension, { editor, selector: (s) => s?.block?.id });
+  if (id && overhangsColumn(editor.domElement, id)) return null;
+  return <SideMenu {...props} />;
 }
 
 // ── "Convert selection to database" (formatting toolbar) ──────────────────────

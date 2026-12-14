@@ -114,7 +114,8 @@
   padding: 3px 6px;
   margin: 0 -6px;
   border-radius: var(--radius-sm);
-  min-height: 30px;
+  min-height: 34px;
+  box-sizing: border-box;
 }
 
 .propRow:hover {
@@ -130,7 +131,7 @@
   flex-shrink: 0;
   color: var(--text-secondary);
   font-size: var(--text-sm);
-  padding-top: 4px;
+  min-height: 28px;
 }
 
 .propIcon {
@@ -209,10 +210,18 @@
 }
 
 /* Right: the value editor */
+/* Every value sits on a 28px line, whatever edits it — a select's chip, a
+   date field, a text input — so the rows run at one even height. */
 .propValue {
   flex: 1;
   min-width: 0;
-  padding-top: 1px;
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+}
+.propValue > :not(input[type="checkbox"]) {
+  flex: 1;
+  min-width: 0;
 }
 
 .valueInput {

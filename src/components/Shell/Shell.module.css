@@ -35,46 +35,47 @@
   transition: margin-left var(--motion-slow) ease, visibility 0s var(--motion-slow);
 }
 
-/* The way back: a sliver pinned to the left edge, wider under the pointer.
-   It is there whenever the sidebar is not, so closing it by hand and writing
-   it away have the same way back. */
+/* The way back: the whole left edge, under the pointer. At rest it is
+   invisible — a stray tab half out of the window read as a glitch — and the
+   top bar's toggle is the visible way; the edge is the quick one. It is there
+   whenever the sidebar is not, so closing it by hand and writing it away have
+   the same way back. */
 .sidebarTab {
   position: absolute;
   left: 0;
-  top: 50%;
+  top: 0;
+  bottom: 0;
   z-index: 30;
-  transform: translateY(-50%);
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 15px;
-  height: 64px;
+  width: 12px;
   padding: 0;
-  border: 1px solid var(--border);
-  border-left: none;
-  border-radius: 0 var(--radius-md) var(--radius-md) 0;
-  background: var(--bg-panel);
-  color: var(--text-tertiary);
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
   cursor: pointer;
-  opacity: 0.55;
   transition:
     width var(--motion-fast) ease,
-    opacity var(--motion-fast) ease,
-    color var(--motion-fast) ease,
     background var(--motion-fast) ease;
+}
+.sidebarTab > * {
+  opacity: 0;
+  transition: opacity var(--motion-fast) ease;
 }
 
 .sidebarTab:hover,
 .sidebarTab:focus-visible {
-  width: 22px;
-  opacity: 1;
-  color: var(--text-primary);
+  width: 24px;
   background: var(--bg-hover);
+  box-shadow: inset -1px 0 0 var(--border);
 }
+.sidebarTab:hover > *,
+.sidebarTab:focus-visible > * { opacity: 1; }
 
 .sidebarTab:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline: var(--focus-ring);
+  outline-offset: -2px;
 }
 
 /* The sidebar's draggable edge: a 6px strip straddling the border, invisible
@@ -87,7 +88,7 @@
   z-index: 5;
   cursor: col-resize;
   background: transparent;
-  transition: background 0.1s;
+  transition: background var(--motion-fast);
 }
 .resizeHandle:hover,
 .resizeHandle:focus-visible,

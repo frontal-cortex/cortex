@@ -1,7 +1,7 @@
 // Run with `npm run test:lib` (node's built-in runner; no bundler needed).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildGraph, buildLegend, colorOf, parseFilter, resolveLinks, nodeRadius, labelFloor } from "./graph.ts";
+import { buildGraph, buildLegend, colorOf, parseFilter, resolveLinks, nodeRadius, labelFloor, fitTransform, graphBounds, placeLabels, labelText } from "./graph.ts";
 import type { GraphOptions } from "./graph.ts";
 import type { NoteEntry } from "./commands";
 
@@ -141,4 +141,36 @@ test("labels thin out as the graph grows and come back on zoom", () => {
   assert.ok(labelFloor(300, 1) > 0, "three hundred nodes cannot all be named");
   assert.ok(labelFloor(300, 3) < labelFloor(300, 1), "zooming in names more of them");
   assert.equal(labelFloor(300, 4), 0, "and at full zoom (the view's maximum), all of them");
+});
+
+test("fitTransform centres the bounds and fits them inside the padding", () => {
+  const t = fitTransform({ minX: 0, minY: 0, maxX: 200, maxY: 100 }, 440, 440, 20);
+  assert.equal(t.scale, 1.6, "a small graph is capped, not blown up");
+  assert.equal(t.x, -100 * 1.6);
+  assert.equal(t.y, -50 * 1.6);
+  const big = fitTransform({ minX: -1000, minY: -500, maxX: 1000, maxY: 500 }, 1040, 600, 20);
+  assert.equal(big.scale, 0.5, "width-bound: (1040 - 40) / 2000");
+  assert.equal(big.x, -0);
+});
+
+test("graphBounds covers circles and the label space under them", () => {
+  assert.equal(graphBounds([]), null);
+  assert.deepEqual(graphBounds([{ x: 0, y: 0, r: 5 }, { x: 10, y: -10, r: 5 }], 20), { minX: -5, minY: -15, maxX: 15, maxY: 25 });
+});
+
+test("placeLabels keeps the higher-priority label when two collide", () => {
+  const cands = [
+    { id: "a", x: 0, y: 0, r: 7, text: "Tour: Writing", priority: 1 },
+    { id: "b", x: 40, y: 4, r: 7, text: "Second Brain", priority: 5 },
+    { id: "c", x: 300, y: 0, r: 7, text: "Far away", priority: 0 },
+  ];
+  const shown = placeLabels(cands, 1);
+  assert.ok(shown.has("b") && !shown.has("a"), "the hub wins the overlap");
+  assert.ok(shown.has("c"), "a label with room is always drawn");
+  assert.ok(placeLabels(cands, 8).has("a"), "zoomed in, the boxes shrink apart");
+});
+
+test("labelText clips long titles", () => {
+  assert.equal(labelText("Short"), "Short");
+  assert.equal(labelText("A".repeat(40), 10), "AAAAAAAAA…");
 });

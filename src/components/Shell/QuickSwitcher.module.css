@@ -1,124 +1,36 @@
-.overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.3);
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding-top: 15vh;
-  z-index: 1000;
-}
-
-.modal {
-  width: 560px;
-  max-width: calc(100vw - 32px);
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12), 0 24px 64px rgba(0, 0, 0, 0.16);
-  overflow: hidden;
-}
+/* The frame (scrim, panel, keycaps) is Modal; the rows are ResultRow. This is
+   only the input line and the list's own spacing. */
+.panel { max-height: min(560px, 76vh); }
 
 .inputRow {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
+  min-height: 52px;
+  padding: 0 var(--space-3) 0 var(--space-4);
   border-bottom: 1px solid var(--border);
   color: var(--text-tertiary);
+  flex-shrink: 0;
 }
 
+/* The header is the field: no second box inside it, and no ring — the caret
+   says where typing goes. */
 .input {
   flex: 1;
+  min-width: 0;
+  padding: var(--space-3) 0;
   font-size: var(--text-base);
   color: var(--text-primary);
   background: none;
   border: none;
   outline: none;
-  font-family: var(--font-sans);
 }
-
-.input::placeholder {
-  color: var(--text-tertiary);
-}
-
-.esc {
-  font-size: var(--text-xs);
-  color: var(--text-tertiary);
-  background: var(--bg-active);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 1px 5px;
-  font-family: var(--font-sans);
-}
-
-.list {
-  max-height: 360px;
-  overflow-y: auto;
-  padding: var(--space-1) 0;
-}
-
-.item {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-3);
-  width: 100%;
-  padding: var(--space-2) var(--space-4);
-  background: none;
-  border: none;
-  cursor: pointer;
-  text-align: left;
-}
-
-.item:hover {
-  background: var(--bg-hover);
-}
-
-.itemActive {
-  background: var(--accent-light);
-}
-
-.itemTitle {
-  font-size: var(--text-sm);
-  color: var(--text-primary);
-  font-weight: 500;
-  flex-shrink: 0;
-  max-width: 55%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.itemActive .itemTitle {
-  color: var(--accent);
-}
-
-.itemPath {
-  font-size: var(--text-xs);
-  color: var(--text-tertiary);
-  font-family: var(--font-mono);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* A body match from the full-text fallback, in place of the path. */
-.itemSnippet {
-  font-size: var(--text-xs);
-  color: var(--text-tertiary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-.itemSnippet mark {
-  background: var(--accent-light);
-  color: var(--text-primary);
-  border-radius: 2px;
-  padding: 0 1px;
-}
+.input:focus-visible { outline: none; }
+.input::placeholder { color: var(--text-tertiary); }
 
 .cmdPrefix {
+  width: 15px;
+  text-align: center;
   font-size: var(--text-base);
   font-weight: 600;
   color: var(--accent);
@@ -126,42 +38,49 @@
   flex-shrink: 0;
 }
 
-.itemIcon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
+/* Touch has no Escape key: a labelled way out, only where it is needed. */
+.cancel {
+  display: none;
   flex-shrink: 0;
-  color: var(--text-tertiary);
-  font-size: 13px;
+  min-height: var(--tap-target);
+  padding: 0 var(--space-2);
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+:root[data-viewport="phone"] .cancel { display: inline-flex; align-items: center; }
+@media (hover: none) and (pointer: coarse) {
+  .cancel { display: inline-flex; align-items: center; }
 }
 
-.itemActive .itemIcon {
-  color: var(--accent);
+.list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-2) 0;
+  scrollbar-width: thin;
 }
 
 .empty {
-  padding: var(--space-4);
+  padding: var(--space-5) var(--space-4);
   font-size: var(--text-sm);
   color: var(--text-tertiary);
   text-align: center;
   margin: 0;
 }
 
-.hint {
-  padding: var(--space-2) var(--space-4);
-  font-size: var(--text-xs);
-  color: var(--text-tertiary);
+.about {
   margin: 0;
+  padding: var(--space-2) var(--space-4);
   border-top: 1px solid var(--border);
+  /* Two lines' room, whether or not the command has an explanation. */
+  min-height: calc(2 * 1.45em + 2 * var(--space-2));
+  font-size: var(--text-xs);
+  line-height: 1.45;
+  color: var(--text-secondary);
+  flex-shrink: 0;
 }
 
-.hintKbd {
-  font-size: var(--text-xs);
-  color: var(--text-secondary);
-  background: var(--bg-active);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 0 4px;
-  font-family: var(--font-sans);
-}
+.keysEnd { margin-left: auto; }

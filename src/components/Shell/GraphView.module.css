@@ -1,7 +1,9 @@
 .overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.6);
+  background: var(--scrim);
+  backdrop-filter: blur(var(--scrim-blur, 3px));
+  -webkit-backdrop-filter: blur(var(--scrim-blur, 3px));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -11,12 +13,14 @@
 
 .modal {
   width: 100%;
-  max-width: 1100px;
-  height: 78vh;
+  /* A graph wants room: nearly the whole window, short of a margin that
+     keeps it reading as something laid over the page. */
+  max-width: 1360px;
+  height: min(860px, calc(100vh - 64px));
   background: var(--bg-panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.3);
+  box-shadow: var(--shadow-overlay);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -106,7 +110,11 @@
   color: var(--text-primary);
 }
 
-.filter:focus { border-color: var(--border-focus); outline: none; }
+.filter:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--focus-ring-color);
+}
 .filter::placeholder { color: var(--text-tertiary); }
 
 .control {
@@ -116,14 +124,16 @@
   white-space: nowrap;
 }
 
-.select {
-  font: inherit;
-  font-size: var(--text-xs);
-  padding: 3px 6px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-app);
-  color: var(--text-primary);
+.controlLabel { color: var(--text-tertiary); }
+
+/* Checkboxes in the theme's accent, sized to the text beside them. */
+.check { cursor: pointer; }
+.check input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
 }
 
 .playBtn {
@@ -174,10 +184,12 @@
   color: var(--text-tertiary);
 }
 
+/* Edges keep one hairline weight at any zoom, in a tone that reads on the
+   panel in every theme — a link is the point of the picture. */
 .edge {
-  stroke: var(--border);
-  stroke-width: 1.5;
-  opacity: 0.6;
+  stroke: color-mix(in srgb, var(--text-tertiary) 70%, transparent);
+  stroke-width: 1.25;
+  vector-effect: non-scaling-stroke;
 }
 
 .nodeGroup {
@@ -253,7 +265,7 @@
 
 .nodeCircle {
   fill: var(--bg-hover);
-  stroke: var(--border);
+  stroke: color-mix(in srgb, var(--text-tertiary) 55%, transparent);
   stroke-width: 1.5;
   transition: fill 0.15s, stroke 0.15s;
 }
@@ -262,19 +274,60 @@
   fill: var(--text-tertiary);
 }
 
+/* Font size is set per zoom from the view, so a name stays 12px on screen.
+   The halo in the panel colour keeps a label legible where it crosses an
+   edge. */
 .nodeLabel {
-  font-size: var(--text-xs);
   fill: var(--text-secondary);
   font-family: var(--font-sans);
   pointer-events: none;
+  paint-order: stroke;
+  stroke: var(--bg-panel);
+  stroke-linejoin: round;
 }
 
-/* A relation edge: the same line, quieter, so what someone wrote as a link
-   still reads as the stronger connection. */
+/* A relation edge: the same line, quieter and dashed, so what someone wrote
+   as a link still reads as the stronger connection. */
 .edgeRelation {
-  opacity: 0.45;
-  stroke-dasharray: 3 3;
+  stroke: color-mix(in srgb, var(--text-tertiary) 45%, transparent);
+  stroke-dasharray: 5 3;
 }
+
+/* A fit or a zoom button glides the view; a pan follows the pointer. */
+.glide { transition: transform var(--motion-slow) ease-out; }
+
+/* ── Zoom ──────────────────────────────────────────────────────────────── */
+.zoom {
+  position: absolute;
+  right: var(--space-3);
+  bottom: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+}
+
+.zoomBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: none;
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.zoomBtn + .zoomBtn { border-top: 1px solid var(--border); }
+.zoomBtn:hover { background: var(--bg-hover); color: var(--text-primary); }
+.zoomBtn:focus-visible { outline-offset: -2px; }
+
+:root[data-viewport="phone"] .zoomBtn { width: var(--tap-target); height: var(--tap-target); }
+:root[data-viewport="phone"] .legend { max-width: calc(100% - var(--tap-target) - var(--space-3) * 3); }
 
 /* A name the graph has no room for: there, but only while the pointer is on
    its node. Hiding it outright keeps three hundred labels off the screen and

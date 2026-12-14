@@ -1,42 +1,4 @@
-.overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding-top: 10vh;
-  background: rgba(0, 0, 0, 0.35);
-}
-
-.modal {
-  width: 560px;
-  max-width: calc(100vw - 32px);
-  max-height: 80vh;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12), 0 24px 64px rgba(0, 0, 0, 0.16);
-  overflow: hidden;
-}
-
-.header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--border);
-}
-.headIcon { display: inline-flex; color: var(--text-tertiary); }
-.title { flex: 1; font-size: var(--text-base); font-weight: 600; }
-.closeBtn {
-  display: inline-flex; padding: 4px; border: none; background: none;
-  color: var(--text-tertiary); border-radius: var(--radius-sm); cursor: pointer;
-}
-.closeBtn:hover { color: var(--text-primary); background: var(--bg-hover); }
-
+/* The frame (scrim, header, footer, buttons) is Modal. */
 .body {
   padding: var(--space-4);
   overflow-y: auto;
@@ -136,23 +98,4 @@
 }
 .link:hover { text-decoration: underline; }
 
-.footer {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
-  border-top: 1px solid var(--border);
-}
-.footHint { flex: 1; font-size: var(--text-xs); color: var(--text-tertiary); }
-.cancel, .primary {
-  font-size: var(--text-sm);
-  font-family: var(--font-sans);
-  padding: 6px 12px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
-.cancel { border: 1px solid var(--border); background: var(--bg-app); color: var(--text-primary); }
-.cancel:hover { background: var(--bg-hover); }
-.primary { border: 1px solid var(--accent); background: var(--accent); color: var(--text-inverse); font-weight: 500; }
-.primary:hover { filter: brightness(1.08); }
-.primary:disabled { opacity: 0.5; cursor: default; filter: none; }
+

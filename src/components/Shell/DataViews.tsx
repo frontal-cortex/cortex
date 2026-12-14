@@ -69,10 +69,13 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: P
   const tabBarRef = useRef<HTMLDivElement>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const [tabsFade, setTabsFade] = useState(false);
+  // Which ends of the strip have tabs scrolled out of sight: each gets a fade.
+  const [tabsFade, setTabsFade] = useState({ start: false, end: false });
   const measureTabs = useCallback(() => {
     const el = tabsRef.current;
-    if (el) setTabsFade(el.scrollWidth - el.clientWidth - el.scrollLeft > 2);
+    if (!el) return;
+    const start = el.scrollLeft > 2, end = el.scrollWidth - el.clientWidth - el.scrollLeft > 2;
+    setTabsFade((f) => (f.start === start && f.end === end ? f : { start, end }));
   }, []);
   useEffect(() => {
     measureTabs();
@@ -197,7 +200,7 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: P
   return (
     <>
       <div className={styles.tabBar} ref={tabBarRef}>
-        <div className={`${styles.tabs} ${tabsFade ? styles.tabsFade : ""}`} ref={tabsRef} onScroll={measureTabs}>
+        <div className={`${styles.tabs} ${tabsFade.end ? styles.tabsFade : ""} ${tabsFade.start ? styles.tabsFadeStart : ""}`} ref={tabsRef} onScroll={measureTabs}>
           {views.map((v, i) => (
             <ViewTab
               key={`${v.name}-${i}`}
@@ -300,12 +303,14 @@ function ViewTab({ view, active, onClick, onToggleMenu }: {
   const ref = useRef<HTMLDivElement>(null);
   // Keep the active tab in view when the strip scrolls (sideways only — never
   // move the page for it).
+  // Clear of the strip's edge fades, so the active tab is never the faded one.
   useEffect(() => {
     const el = ref.current, strip = el?.parentElement;
     if (!active || !el || !strip) return;
-    if (el.offsetLeft < strip.scrollLeft) strip.scrollLeft = el.offsetLeft;
-    else if (el.offsetLeft + el.offsetWidth > strip.scrollLeft + strip.clientWidth) {
-      strip.scrollLeft = el.offsetLeft + el.offsetWidth - strip.clientWidth;
+    const pad = 32;
+    if (el.offsetLeft - pad < strip.scrollLeft) strip.scrollLeft = Math.max(0, el.offsetLeft - pad);
+    else if (el.offsetLeft + el.offsetWidth + pad > strip.scrollLeft + strip.clientWidth) {
+      strip.scrollLeft = el.offsetLeft + el.offsetWidth + pad - strip.clientWidth;
     }
   }, [active]);
   return (

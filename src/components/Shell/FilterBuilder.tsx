@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from "react";
 import { commands, FilterClause, PropertyDef } from "../../lib/commands";
 import { DATE_PRESETS, filterOf } from "../../lib/visualSpec";
+import { displayName } from "../../lib/displayName";
 import { Dropdown } from "./Dropdown";
 import { CloseIcon } from "./icons";
 import { isDateProp, useRowTitles } from "./useSourceFields";
@@ -151,7 +152,7 @@ export function FilterBuilder({ filters, join, fields, props = {}, onChange }: {
     return (
       <div key={path.join(".")} className={styles.clauseRow}>
         {lead}
-        <Dropdown value={f.field} options={referenced.map((fl) => ({ value: fl, label: fl }))} onChange={(v) => setField(path, v)} />
+        <Dropdown value={f.field} options={referenced.map((fl) => ({ value: fl, label: displayName(fl) }))} onChange={(v) => setField(path, v)} />
         <Dropdown value={f.op} options={date ? DATE_OPS : OPS} onChange={(v) => setClause(path, { op: v })} />
         {!NO_VALUE_OPS.has(f.op) && <ValueInput clause={f} prop={props[f.field]} onChange={(v) => setClause(path, { value: v })} />}
         <button className={styles.rowDel} onClick={() => remove(path)} title="Remove">

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { commands, CommitEntry, Note } from "../../lib/commands";
 import { lineDiff } from "../../lib/lineDiff";
-import { CloseIcon } from "./icons";
+import { ClockIcon } from "./icons";
+import { Modal, ModalHeader, modal } from "./Modal";
 import styles from "./NoteHistoryModal.module.css";
 
 interface Props {
@@ -62,83 +63,81 @@ export function NoteHistoryModal({ path, current, onClose, onRestored }: Props) 
   // historical file content (frontmatter + body).
   const currentFull = serializeNoteApprox(current);
   const diff = versionBody != null ? lineDiff(versionBody, currentFull) : null;
+  const unchanged = !!diff && diff.every((l) => l.type === "ctx");
+  const selectedIndex = versions?.findIndex((v) => v.hash === selected) ?? -1;
+  const selectedLabel = selectedIndex === 0 ? "the latest version" : selectedIndex > 0 ? relTime(versions![selectedIndex].timestamp) : "this version";
 
   return (
-    <div className={styles.overlay} onClick={onClose}>
-      <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-        <div className={styles.header}>
-          <span className={styles.title}>Version history</span>
-          <span className={styles.subtitle}>{path}</span>
-          <button className={styles.closeBtn} onClick={onClose} title="Close">
-            <CloseIcon size={16} />
-          </button>
-        </div>
+    <Modal label="Version history" onClose={onClose} width={960} placement="center" layer={2000} className={styles.panel}>
+      <ModalHeader icon={<ClockIcon size={15} />} title="Version history" meta={path} onClose={onClose} />
 
-        <div className={styles.body}>
-          <aside className={styles.rail}>
-            {error && <p className={styles.error}>{error}</p>}
-            {!versions && !error && <p className={styles.muted}>Loading…</p>}
-            {versions && versions.length === 0 && (
-              <p className={styles.muted}>
-                No committed history yet. Versions appear here after you commit changes.
-              </p>
-            )}
-            {versions?.map((v, i) => (
+      <div className={styles.body}>
+        <aside className={styles.rail}>
+          {error && <p className={styles.error}>{error}</p>}
+          {!versions && !error && <p className={styles.muted}>Loading…</p>}
+          {versions && versions.length === 0 && (
+            <p className={styles.muted}>
+              No committed history yet. Versions appear here after you commit changes.
+            </p>
+          )}
+          {versions?.map((v, i) => (
+            <button
+              key={v.hash}
+              className={`${styles.versionRow} ${v.hash === selected ? styles.versionRowActive : ""}`}
+              onClick={() => setSelected(v.hash)}
+            >
+              <span className={styles.versionMsg}>
+                {i === 0 ? "Latest · " : ""}{v.message || "(no message)"}
+              </span>
+              <span className={styles.versionMeta}>
+                {v.author} · {relTime(v.timestamp)}
+              </span>
+            </button>
+          ))}
+        </aside>
+
+        <section className={styles.detail}>
+          {selected && (
+            <div className={styles.detailBar}>
+              <span className={styles.diffLegend}>
+                {unchanged
+                  ? <>The note matches {selectedLabel}.</>
+                  : <>What changed from <strong>{selectedLabel}</strong> to the note as it is now</>}
+              </span>
               <button
-                key={v.hash}
-                className={`${styles.versionRow} ${v.hash === selected ? styles.versionRowActive : ""}`}
-                onClick={() => setSelected(v.hash)}
+                className={modal.primary}
+                onClick={handleRestore}
+                disabled={restoring || unchanged}
+                title={unchanged ? "Nothing to restore: the note already matches this version" : undefined}
               >
-                <span className={styles.versionMsg}>
-                  {i === 0 ? "Latest · " : ""}{v.message || "(no message)"}
-                </span>
-                <span className={styles.versionMeta}>
-                  {v.author} · {relTime(v.timestamp)}
-                </span>
+                {restoring ? "Restoring…" : "Restore this version"}
               </button>
-            ))}
-          </aside>
-
-          <section className={styles.detail}>
-            {selected && (
-              <div className={styles.detailBar}>
-                <span className={styles.diffLegend}>
-                  Changes from this version → current
-                </span>
-                <button
-                  className={styles.restoreBtn}
-                  onClick={handleRestore}
-                  disabled={restoring}
-                >
-                  {restoring ? "Restoring…" : "Restore this version"}
-                </button>
-              </div>
-            )}
-            <div className={styles.diffScroll}>
-              {versionBody == null && selected && <p className={styles.muted}>Loading…</p>}
-              {diff && diff.length === 0 && <p className={styles.muted}>Empty file.</p>}
-              {diff && (
-                <pre className={styles.diff}>
-                  {diff.map((l, i) => (
-                    <span
-                      key={i}
-                      className={
-                        l.type === "add" ? styles.added :
-                        l.type === "del" ? styles.removed :
-                        styles.context
-                      }
-                    >
-                      {l.type === "add" ? "+ " : l.type === "del" ? "- " : "  "}
-                      {l.text}{"\n"}
-                    </span>
-                  ))}
-                </pre>
-              )}
             </div>
-          </section>
-        </div>
+          )}
+          <div className={styles.diffScroll}>
+            {versionBody == null && selected && <p className={styles.muted}>Loading…</p>}
+            {diff && diff.length === 0 && <p className={styles.muted}>Empty file.</p>}
+            {diff && (
+              <pre className={styles.diff}>
+                {diff.map((l, i) => (
+                  <span
+                    key={i}
+                    className={
+                      l.type === "add" ? styles.added :
+                      l.type === "del" ? styles.removed :
+                      styles.context
+                    }
+                  >
+                    {l.type === "add" ? "+ " : l.type === "del" ? "- " : "  "}
+                    {l.text}{"\n"}
+                  </span>
+                ))}
+              </pre>
+            )}
+          </div>
+        </section>
       </div>
-    </div>
+    </Modal>
   );
 }
 

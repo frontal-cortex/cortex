@@ -51,6 +51,14 @@
   background: var(--bg-active);
 }
 
+/* The calendar button is there when the field is in use, not as a column of
+   icons at the far end of every date row. Touch has no hover: it stays. */
+.toggle { opacity: 0; transition: opacity var(--motion-fast) ease; }
+.wrap:hover .toggle,
+.wrap:focus-within .toggle,
+.fieldInvalid .toggle { opacity: 1; }
+@media (pointer: coarse) { .toggle { opacity: 1; } }
+
 .popover {
   position: absolute;
   top: calc(100% + 4px);

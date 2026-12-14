@@ -15,16 +15,19 @@
   cursor: pointer;
   user-select: none;
   outline: none;
-  transition: background 0.1s;
+  transition: background var(--motion-fast);
 }
 
 .row:hover { background: var(--bg-hover); }
 .rowSelected { background: var(--bg-active); }
 
 /* Keyboard focus is a ring, distinct from the selected note's fill, so you can
-   see where you are while a different note stays open in the editor. */
-.row:focus-visible {
-  box-shadow: inset 0 0 0 1px var(--accent);
+   see where you are while a different note stays open in the editor. Inset,
+   so it never collides with the next row; the attribute outranks index.css's
+   `[tabindex]:focus-visible` outline. */
+.row[tabindex]:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px var(--focus-ring-color);
 }
 
 .row:hover .rowActions,
@@ -112,8 +115,7 @@
   font-size: var(--text-2xs);
   color: var(--text-tertiary);
   flex-shrink: 0;
-  opacity: 0.8;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: lining-nums tabular-nums;
   transition: opacity 0.1s;
 }
 

@@ -8,6 +8,7 @@
 import { useEffect, useState } from "react";
 import { PropertyDef } from "../../lib/commands";
 import { AGGREGATES, NUMBER_FORMATS, StatEntry, renameInFormula, statIdent } from "../../lib/visualSpec";
+import { displayName } from "../../lib/displayName";
 import { Dropdown } from "./Dropdown";
 import { FilterText } from "./FilterBuilder";
 import { CloseIcon, PlusIcon } from "./icons";
@@ -127,7 +128,7 @@ function Tile({ entry, index, count, earlier, defaultSource, onChange, onMove, o
             {agg !== "count" && (
               <>
                 <span className={styles.word}>of</span>
-                <Dropdown value={entry.field ?? ""} placeholder="a property" options={fields.map((f) => ({ value: f, label: f }))} onChange={(v) => set({ field: v })} />
+                <Dropdown value={entry.field ?? ""} placeholder="a property" options={fields.map((f) => ({ value: f, label: displayName(f) }))} onChange={(v) => set({ field: v })} />
               </>
             )}
             <span className={styles.word}>in</span>

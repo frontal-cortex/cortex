@@ -123,6 +123,12 @@
 .searchBox:focus-within {
   border-color: var(--border-focus);
 }
+/* The box is the field: a keyboard-focused input rings the box, not itself. */
+.searchBox:has(.searchInput:focus-visible) {
+  outline: var(--focus-ring);
+  outline-offset: 1px;
+}
+.searchInput:focus-visible { outline: none; }
 
 .searchInput {
   flex: 1;
@@ -136,6 +142,19 @@
 }
 
 .searchInput::placeholder { color: var(--text-tertiary); }
+
+.searchKey {
+  flex-shrink: 0;
+  min-width: 16px;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-sans);
+  font-size: var(--text-2xs);
+  line-height: 15px;
+  text-align: center;
+  color: var(--text-tertiary);
+}
 
 .clearBtn {
   display: inline-flex;
@@ -167,32 +186,31 @@
 .sectionHeader {
   display: flex;
   align-items: center;
-  padding-right: var(--space-2);
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 var(--space-2) 0 var(--space-2);
   border-radius: var(--radius-sm);
-  margin: 0 var(--space-1);
+  margin: var(--space-1) var(--space-1) 0;
+  cursor: pointer;
+  transition: background var(--motion-fast);
 }
 
 .sectionHeader:hover { background: var(--bg-hover); }
 .sectionHeader:hover .sectionAction { opacity: 1; }
 .sectionHeader:hover .sectionCount { opacity: 0; }
-
-.sectionToggle {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  flex: 1;
-  padding: 5px var(--space-2);
-  background: none;
-  border: none;
-  cursor: pointer;
-  text-align: left;
-  min-width: 0;
+/* Same keyboard ring as the tree rows below it (FileTree.module.css); the
+   attribute outranks index.css's `[tabindex]:focus-visible`, which loads later. */
+.sectionHeader[tabindex]:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px var(--focus-ring-color);
 }
+
 
 .sectionActions {
   display: flex;
   align-items: center;
   flex-shrink: 0;
+  margin-left: -4px;
 }
 
 .sectionAction {
@@ -214,29 +232,31 @@
   background: var(--bg-active);
 }
 
-.sectionArrow {
-  font-size: 8px;
-  color: var(--text-tertiary);
-  transition: transform 0.15s;
-  display: inline-block;
-}
-
-.sectionArrowOpen { transform: rotate(90deg); }
 
 .sectionLabel {
-  font-size: var(--text-xs);
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-2xs);
   font-weight: 600;
   color: var(--text-tertiary);
   text-transform: uppercase;
   letter-spacing: 0.07em;
 }
 
+/* The count is a quiet pill in a trailing slot, not a suffix of the label;
+   the section's hover actions take the same slot. */
 .sectionCount {
-  font-size: var(--text-2xs);
-  color: var(--text-tertiary);
   flex-shrink: 0;
-  padding-right: 2px;
-  transition: opacity 0.1s;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  font-size: var(--text-2xs);
+  line-height: 16px;
+  text-align: center;
+  color: var(--text-tertiary);
+  font-variant-numeric: lining-nums tabular-nums;
+  transition: opacity var(--motion-fast);
 }
 
 .sectionBody {
@@ -326,10 +346,12 @@
 /* The matched line of the body, tucked under its row and aligned with the
    label (row margin + padding + icon + gap). Two lines at most. */
 .resultSnippet {
-  margin: -2px var(--space-1) 2px;
-  padding: 0 var(--space-2) 4px calc(var(--space-2) + 14px + 6px);
+  /* Margin, not padding, below: a clamped box's padding shows a sliver of
+     the third line. */
+  margin: -2px var(--space-1) 6px;
+  padding: 0 var(--space-2) 0 calc(var(--space-2) + 14px + 6px);
   font-size: var(--text-xs);
-  line-height: 1.35;
+  line-height: 1.4;
   color: var(--text-tertiary);
   cursor: pointer;
   overflow: hidden;
@@ -339,39 +361,18 @@
   overflow-wrap: anywhere;
 }
 .resultSnippet mark {
-  background: var(--accent-light);
-  color: var(--text-primary);
-  border-radius: 2px;
-  padding: 0 1px;
-}
-
-.resultRow {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  width: 100%;
-  padding: 6px var(--space-3);
   background: none;
-  border: none;
-  cursor: pointer;
-  text-align: left;
-  border-radius: 0;
+  color: var(--accent);
+  font-weight: 600;
 }
-
-.resultRow:hover { background: var(--bg-hover); }
-.resultRowSelected { background: var(--bg-active); }
-
-.resultTitle {
-  font-size: var(--text-sm);
-  color: var(--text-primary);
-  font-weight: 500;
+.resultFolder {
+  color: var(--text-secondary);
 }
-
-.resultPath {
-  font-size: var(--text-2xs);
+.resultFolder:not(:last-child)::after {
+  content: " · ";
   color: var(--text-tertiary);
-  font-family: var(--font-mono);
 }
+.resultSnippet:empty { display: none; }
 
 /* ── Git section ─────────────────────────────────────────────── */
 .gitSection {
@@ -486,7 +487,6 @@
 
 :root[data-viewport="phone"] .favRow,
 :root[data-viewport="phone"] .footerBtn,
-:root[data-viewport="phone"] .resultRow,
 :root[data-viewport="phone"] .commitRow,
 :root[data-viewport="phone"] .trashRow {
   min-height: var(--tap-target);
@@ -497,9 +497,8 @@
   font-size: var(--text-sm);
 }
 
-:root[data-viewport="phone"] .sectionToggle {
-  padding-top: 10px;
-  padding-bottom: 10px;
+:root[data-viewport="phone"] .sectionHeader {
+  min-height: 40px;
 }
 
 :root[data-viewport="phone"] .iconBtn,

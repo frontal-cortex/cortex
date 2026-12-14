@@ -13,7 +13,8 @@
 // days, Space or Enter toggles, t jumps to today, [ and ] step the range,
 // 1–9 tick the n-th habit today.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useElementWidth } from "./useElementWidth";
 import { openRow } from "../../lib/rows";
 import { commands, TrackerResult, TrackerItem, TrackerCell } from "../../lib/commands";
 import { specFromView, viewFromSpec } from "../../lib/database";
@@ -86,7 +87,9 @@ const itemColor = (it: TrackerItem) => (it.color ? { "--mark": `var(--tag-${it.c
 interface Props {
   spec: string;
   source: string;
-  /** Persist a changed range into the view (the tab or the block spec). */
+  /** Persist a range into the view (the tab or the block spec). The range
+   *  tabs only change what is shown: a view called "This week" stays a week
+   *  the next time it opens, unless Keep makes the other range its own. */
   onRangeChange?: (range: TrackerRange) => void;
   /** Persist a chosen log collection when the view has none yet. */
   onLogChange?: (log: string) => void;
@@ -127,7 +130,8 @@ export function TrackerView({ spec, source, onRangeChange, onLogChange, onChange
     return () => window.removeEventListener("cortex:data-changed", h);
   }, [reload]);
 
-  const pickRange = (r: TrackerRange) => { setRange(r); setFocus(null); onRangeChange?.(r); };
+  const pickRange = (r: TrackerRange) => { setRange(r); setFocus(null); };
+  const keepRange = onRangeChange && range !== specRange ? () => onRangeChange(range) : undefined;
   const step = (dir: 1 | -1) => { if (result) setAnchor(stepAnchor(range, result.anchor, dir)); };
   const goToday = () => setAnchor(undefined);
 
@@ -207,6 +211,11 @@ export function TrackerView({ spec, source, onRangeChange, onLogChange, onChange
               </button>
             ))}
           </div>
+          {keepRange && (
+            <button className={styles.keepBtn} onClick={keepRange} title={`Open this view on ${range} from now on`}>
+              Keep {RANGES.find((r) => r.id === range)?.label.toLowerCase()}
+            </button>
+          )}
           <div className={styles.nav}>
             <button className={styles.navBtn} onClick={() => step(-1)} title="Earlier ([)"><ChevronLeftIcon size={13} /></button>
             <span className={styles.navLabel}>{rangeLabel(result)}</span>
@@ -298,6 +307,11 @@ function DayGrid({ r, range, focus, busy, onToggle, onFocus, onOpen }: {
   onOpen: (id: string) => void;
 }) {
   const month = range === "month";
+  // Day numbers kept when the row is too narrow for all of them: the 1st,
+  // every fifth and today — less any that sits right beside today, where two
+  // numbers would read as one ("1415").
+  const todayDom = r.days.some((d) => d.date === r.today) ? parseYmd(r.today).getDate() : -9;
+  const major = (dom: number, isToday: boolean) => isToday || ((dom === 1 || dom % 5 === 0) && Math.abs(dom - todayDom) > 1);
   return (
     <div className={`${styles.tableWrap} ${month ? styles.month : styles.week}`}>
       <table className={styles.table}>
@@ -309,7 +323,7 @@ function DayGrid({ r, range, focus, busy, onToggle, onFocus, onOpen }: {
               const isToday = d.date === r.today;
               return (
                 <th key={d.date} className={`${styles.thDay} ${isToday ? styles.today : ""} ${d.date > r.today ? styles.future : ""}`}
-                  data-major={dt.getDate() === 1 || dt.getDate() % 5 === 0 || isToday ? "" : undefined}>
+                  data-major={major(dt.getDate(), isToday) ? "" : undefined}>
                   {!month && <span className={styles.dow}>{DOW[(dt.getDay() + 6) % 7]}</span>}
                   <span className={styles.dom}>{dt.getDate()}</span>
                 </th>
@@ -380,9 +394,31 @@ function DayGrid({ r, range, focus, busy, onToggle, onFocus, onOpen }: {
 
 // ── Year: a heatmap of day scores, then a strip per habit ────────────────────
 
+/** The heatmap's cell from the room it has: a year of weeks fills a dashboard
+ *  column instead of running out of it at July. Below the smallest readable
+ *  cell it scrolls instead, opened on today. */
+const HEAT_MIN = 7, HEAT_MAX = 14;
+function heatCell(width: number, weeks: number): { cell: number; gap: number } {
+  const gap = width / weeks >= 12 ? 3 : 2;
+  const cell = Math.floor((width - (weeks - 1) * gap) / weeks);
+  return { cell: Math.max(HEAT_MIN, Math.min(HEAT_MAX, cell)), gap };
+}
+
 function YearView({ r, focus, onFocus, onOpen }: { r: TrackerResult; focus: { row: number; col: number } | null; onFocus: (f: { row: number; col: number }) => void; onOpen: (id: string) => void }) {
   // Columns are weeks (Mon–Sun), rows weekdays — the range starts on a Monday.
   const weeks = Math.ceil(r.days.length / 7);
+  const [wrapRef, width, wrapEl] = useElementWidth<HTMLDivElement>();
+  const { cell, gap } = heatCell(width || weeks * (HEAT_MAX + 3), weeks);
+  const overflows = width > 0 && weeks * cell + (weeks - 1) * gap > width;
+  // Too narrow even at the smallest cell: scroll, opened on today's week.
+  useLayoutEffect(() => {
+    const el = wrapEl.current;
+    if (!el || !overflows) return;
+    const todayIdx = r.days.findIndex((d) => d.date === r.today);
+    const col = todayIdx >= 0 ? Math.floor(todayIdx / 7) : weeks - 1;
+    el.scrollLeft = Math.max(0, (col + 1) * (cell + gap) - el.clientWidth + cell * 2);
+  }, [overflows, cell, gap, weeks, r.days, r.today]);
+  const heatVars = { "--cell": `${cell}px`, "--heat-gap": `${gap}px` } as React.CSSProperties;
   const level = (done: number, expected: number) => expected === 0 ? 0 : Math.min(4, Math.ceil((4 * done) / expected));
   const monthLabels: { col: number; label: string }[] = [];
   for (let w = 0; w < weeks; w++) {
@@ -393,7 +429,7 @@ function YearView({ r, focus, onFocus, onOpen }: { r: TrackerResult; focus: { ro
   }
   return (
     <div className={styles.year}>
-      <div className={styles.heatWrap}>
+      <div ref={wrapRef} className={`${styles.heatWrap} ${overflows ? styles.heatScroll : ""}`} style={heatVars}>
         <div className={styles.heatMonths} style={{ gridTemplateColumns: `repeat(${weeks}, var(--cell))` }}>
           {monthLabels.map((m) => <span key={m.col} style={{ gridColumnStart: m.col + 1 }}>{m.label}</span>)}
         </div>

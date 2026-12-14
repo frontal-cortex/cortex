@@ -1,4 +1,11 @@
 .root {
+  /* The page's type: its size, and a measure of about 75 characters of the
+     page face. `--prose-char` is the face's average advance in em, set with
+     the face (lib/fonts.ts; the fallback is the default face, Ysabeau). The
+     column never grows past 740px, nor shrinks below a readable width. */
+  --prose-size: 17px;
+  --prose-measure: clamp(480px, calc(75 * var(--prose-char, 0.398) * var(--prose-size)), 632px);
+  --page-width: calc(var(--prose-measure) + 2 * var(--page-inset));
   flex: 1;
   height: 100%;
   display: flex;
@@ -132,7 +139,7 @@
 
 .docInner {
   width: 100%;
-  max-width: 740px;
+  max-width: var(--page-width);
   margin: 0 auto;
   padding: 32px 0 var(--space-6);
   display: flex;
@@ -215,34 +222,45 @@
   background: color-mix(in srgb, var(--danger) 10%, transparent);
 }
 
-/* Wiki link styles injected into BlockNote's DOM */
+/* Wiki links (decorations from lib/wikiLinkExtension.ts): the note's name in
+   the accent colour over a quiet underline that firms up on hover — a link,
+   not a chip. The `[[ ]]` around it shows only while the caret is inside. */
 :global(.wiki-link) {
   color: var(--accent);
-  background: var(--accent-light);
-  border-radius: 3px;
-  padding: 1px 3px;
   cursor: pointer;
-  text-decoration: none;
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, var(--accent) 38%, transparent);
+  text-underline-offset: 0.22em;
+  transition: text-decoration-color 0.12s;
 }
 
 :global(.wiki-link:hover) {
-  text-decoration: underline;
+  text-decoration-color: currentColor;
 }
 
-/* A link to a note that does not exist yet: faded, dashed, and a click creates it */
+/* A link to a note that does not exist yet: dimmer, dashed, and a click creates it */
 :global(.wiki-link-missing) {
-  background: transparent;
-  opacity: 0.7;
-  text-decoration: underline dashed;
-  text-underline-offset: 3px;
+  color: color-mix(in srgb, var(--accent) 62%, var(--text-secondary));
+  text-decoration-style: dashed;
+  text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
 }
 
-:global(.wiki-link-missing:hover) {
-  opacity: 1;
-  text-decoration: underline dashed;
+/* The caret is in the link: it is source again, brackets and all. */
+:global(.wiki-link-editing) {
+  text-decoration-color: transparent;
+  background: var(--accent-light);
+  border-radius: 2px;
 }
 
-/* The `[[Note|` and `]]` around an alias; shown again while the cursor is in the link */
+/* `Note › Section`: the separator is drawn, not part of the text. */
+:global(.wiki-link-section) {
+  color: var(--text-tertiary);
+  text-decoration: none;
+  user-select: none;
+}
+
+/* The `[[`, `]]`, `Note|` and `#` a reader does not need; shown again while the caret is in the link */
 :global(.wiki-link-syntax) {
   display: none;
 }
@@ -320,10 +338,22 @@
 }
 
 /* Body headings sit under the page title, so they scale from it rather than
-   above it: BlockNote's defaults (h1 = 3em) would out-shout a 34px title. */
-.editorWrap :global([data-content-type="heading"]) { --level: 1.75em; padding-top: 14px; }
-.editorWrap :global([data-content-type="heading"][data-level="2"]) { --level: 1.4em; }
-.editorWrap :global([data-content-type="heading"][data-level="3"]) { --level: 1.15em; }
+   above it: BlockNote's defaults (h1 = 3em) would out-shout a 34px title.
+   A clear step between levels, more air above a heading than below it so it
+   belongs to the text it introduces. The space is in em of the heading. */
+.editorWrap :global([data-content-type="heading"]) {
+  --level: 1.6em;
+  padding-top: 0.95em;
+  padding-bottom: 0.1em;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+.editorWrap :global([data-content-type="heading"][data-level="2"]) { --level: 1.32em; padding-top: 1em; }
+.editorWrap :global([data-content-type="heading"][data-level="3"]) { --level: 1.12em; padding-top: 0.9em; letter-spacing: 0; }
+.editorWrap :global(.bn-block-group > .bn-block-outer:first-child > .bn-block > [data-content-type="heading"]) { padding-top: 3px; }
+
+/* Paragraphs get a little air between them; list items stay a tight run. */
+.editorWrap :global(.bn-block-content[data-content-type="paragraph"]) { padding-block: 0.3em; }
 
 /* Block drag-and-drop drop indicator */
 :global(.ProseMirror-dropcursor) {
@@ -367,7 +397,7 @@
   --bn-colors-highlights-blue-background: var(--accent-light);
   --bn-colors-highlights-blue-text: var(--accent);
   font-family: var(--font-prose);
-  font-size: 16px;
+  font-size: var(--prose-size);
   color: var(--text-primary);
   background: var(--bg-panel);
 }
@@ -386,8 +416,19 @@
   font-variation-settings: var(--prose-variation, normal);
   line-height: 1.6;
 }
+/* Inline code: a token in the line, not a shout. Desktop monospaces stand
+   much taller than the prose faces (JetBrains Mono's x-height is 0.55 against
+   Ysabeau's 0.42), so the size steps down and `font-size-adjust` pins the
+   x-height near the text's whichever mono the desktop has. */
 .editorWrap :global(.bn-inline-content code) {
   font-family: var(--font-mono);
+  font-size: 0.875em;
+  font-size-adjust: 0.5;
+  padding: 0.12em 0.32em;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
 /* Code blocks: the app's surface and mono face instead of BlockNote's fixed
@@ -461,7 +502,7 @@
 .statusLine {
   flex-shrink: 0;
   width: 100%;
-  max-width: 740px;
+  max-width: var(--page-width);
   margin: 0 auto;
   padding: 3px var(--page-inset) 6px;
   font-size: var(--text-xs);
@@ -497,6 +538,13 @@
 :root[data-viewport="phone"] .titleInput { font-size: 28px; }
 :root[data-viewport="phone"] .iconEmoji { font-size: 26px; }
 :root[data-viewport="phone"] .cover { height: 140px; }
+/* The word count is desk furniture: on a phone it only took a line from the
+   text, and sat against the last visible line of it. */
+:root[data-viewport="phone"] .statusLine { display: none; }
+/* No gutter for the side menu on a phone: beside a view it hung off the
+   screen's edge over the tabs. Text blocks keep theirs. */
+:root[data-viewport="phone"] :global(.bn-side-menu[data-block-type="collectionViews"]),
+:root[data-viewport="phone"] :global(.bn-side-menu[data-block-type="cortexView"]) { display: none; }
 :root[data-viewport="phone"] .deleteBtn,
 :root[data-viewport="phone"] .coverActions { opacity: 1; }
 :root[data-viewport="phone"] .deleteBtn { padding: 10px; }

@@ -61,12 +61,17 @@
   vertical-align: baseline;
 }
 
+/* The editor's link look (Editor.module.css `.wiki-link`): accent text over a
+   quiet underline that firms up on hover. */
 .wikiLink {
   color: var(--accent);
   cursor: pointer;
-  text-decoration: none;
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, var(--accent) 38%, transparent);
+  text-underline-offset: 0.22em;
 }
 
 .wikiLink:hover {
-  text-decoration: underline;
+  text-decoration-color: currentColor;
 }

@@ -2,7 +2,8 @@
 // created date, who last edited, and the properties that have values as
 // chips. Expanded (click the line, or Ctrl+Shift+I), it is the Notion-style
 // panel — one row per property: [type icon] [name] [value], coloured chips
-// for select/status/person/relation, and an "Add a property" footer.
+// for select/status/person/relation, and an "Add a property" footer — and the
+// chips go, since the panel right under them says the same thing.
 // Schema-defined properties show in order (even when empty); any other
 // frontmatter keys appear as inferred-type rows.
 
@@ -11,6 +12,9 @@ import { commands, Authorship, CommitEntry, PropertyDef, PropType, SelectOption,
 import { tagStyle, autoColor } from "../../lib/colors";
 import { relativeTime } from "../../lib/fileTree";
 import { shortcutFor } from "../../lib/keymap";
+import { friendlyDate } from "../../lib/displayDate";
+import { displayName, inlineName } from "../../lib/displayName";
+import { percentNumber, plainNumber } from "../../lib/numberFormat";
 import { SelectCell } from "./SelectCell";
 import { Dropdown } from "./Dropdown";
 import { DatePicker } from "./DatePicker";
@@ -38,13 +42,12 @@ const HIDDEN = new Set(["title", "type", "icon", "cover", "views", "parent", "wi
 // Shown in the quiet line as prose ("Created 7 Sep 2026"), not as a chip.
 const CREATED = "created";
 
-/** "7 Sep 2026" from a YYYY-MM-DD (or fuller ISO) string; the raw text if not a date. */
+/** "7 Sep" (with the year when it is another one) from a YYYY-MM-DD string —
+ *  the way a date reads in a view and in the date fields below; the raw text
+ *  if not a date. */
 function formatDate(v: unknown): string | null {
   if (typeof v !== "string") return null;
-  const m = v.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (!m) return v || null;
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  return v ? friendlyDate(v.slice(0, 10)) : null;
 }
 
 function hasValue(v: unknown): boolean {
@@ -260,13 +263,13 @@ export function PropertiesPanel({ frontmatter, notePath, lastEdit, expanded, onT
         chips.push(item.name === "tags" && onOpenTag
           ? <button key={`${item.name}:${name}`} className={`${styles.chip} ${styles.chipLink}`} style={tagStyle(colorFor(name))}
               title={`Everything tagged #${name}`} onClick={() => onOpenTag(name)}>{name}</button>
-          : <span key={`${item.name}:${name}`} className={styles.chip} style={tagStyle(colorFor(name))} title={item.name}>{name}</span>);
+          : <span key={`${item.name}:${name}`} className={styles.chip} style={tagStyle(colorFor(name))} title={displayName(item.name)}>{name}</span>);
       }
     } else if (isSelectType(item.type)) {
       const name = String(v);
-      chips.push(<span key={item.name} className={styles.chip} style={tagStyle(colorFor(name))} title={item.name}>{name}</span>);
+      chips.push(<span key={item.name} className={styles.chip} style={tagStyle(colorFor(name))} title={displayName(item.name)}>{name}</span>);
     } else if (item.type === "checkbox") {
-      chips.push(<span key={item.name} className={`${styles.chip} ${styles.chipKV}`}>✓ {item.name}</span>);
+      chips.push(<span key={item.name} className={`${styles.chip} ${styles.chipKV}`}>✓ {inlineName(item.name)}</span>);
     } else if (isAuthorshipType(item.type)) {
       continue; // computed: the quiet line already says who edited and when
     } else {
@@ -275,8 +278,8 @@ export function PropertiesPanel({ frontmatter, notePath, lastEdit, expanded, onT
         : item.type === "files" ? `${filesOf(v).length} file${filesOf(v).length === 1 ? "" : "s"}`
         : String(v);
       chips.push(
-        <span key={item.name} className={`${styles.chip} ${styles.chipKV}`} title={`${item.name}: ${text}`}>
-          <span className={styles.chipName}>{item.name}</span>{text}
+        <span key={item.name} className={`${styles.chip} ${styles.chipKV}`} title={`${displayName(item.name)}: ${text}`}>
+          <span className={styles.chipName}>{inlineName(item.name)}</span>{text}
         </span>,
       );
     }
@@ -297,7 +300,7 @@ export function PropertiesPanel({ frontmatter, notePath, lastEdit, expanded, onT
       >
         {created && <span className={styles.metaText}>Created {created}</span>}
         {edited && <span className={styles.metaText}>{edited}</span>}
-        {chips}
+        {!expanded && chips}
         <span className={styles.metaHint}>
           {emptyLine && !expanded
             ? <PlusIcon size={11} />
@@ -312,7 +315,7 @@ export function PropertiesPanel({ frontmatter, notePath, lastEdit, expanded, onT
           <div className={styles.propRow} key={item.name}>
             <div className={styles.propLabel}>
               <span className={styles.propIcon}><PropIcon type={item.type} /></span>
-              <span className={styles.propName} title={item.name}>{item.name}</span>
+              <span className={styles.propName} title={item.name}>{displayName(item.name)}</span>
               <PropMenu name={item.name} onRename={(n) => renameProperty(item, n)} onDelete={() => deleteProperty(item)} />
             </div>
             <div className={styles.propValue}>
@@ -392,8 +395,7 @@ function ringPct(n: number, def: PropertyDef): number {
 /** The text inside a ring: the bare share, or the value with its unit. */
 function ringText(n: number, def: PropertyDef): string {
   const bare = def.min === undefined && def.max === undefined && !def.unit;
-  const s = Number.isInteger(n) ? String(n) : n.toFixed(1);
-  return bare ? `${s}%` : `${s}${def.unit ?? ""}`;
+  return bare ? percentNumber(n) : `${plainNumber(n)}${def.unit ?? ""}`;
 }
 
 function ValueInput({ value, type, onCommit }: {

@@ -11,6 +11,7 @@
 // can drop the key instead of writing a line that changes nothing.
 
 import { useEffect, useRef, useState } from "react";
+import { displayName } from "../../lib/displayName";
 import { Dropdown } from "./Dropdown";
 import { GearIcon } from "./icons";
 import styles from "./ChartSettings.module.css";
@@ -69,7 +70,7 @@ function FieldRow({ label, value, placeholder, fields, optional, onCommit }: {
   const names = value && !fields.includes(value) ? [value, ...fields] : fields;
   const options = [
     ...(optional ? [{ value: "", label: optional }] : []),
-    ...names.map((f) => ({ value: f, label: f })),
+    ...names.map((f) => ({ value: f, label: displayName(f) })),
   ];
   return <SelectRow label={label} value={value} options={options} onPick={onCommit} placeholder={placeholder} />;
 }

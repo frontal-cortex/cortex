@@ -10,6 +10,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { commands, StructuredSpec } from "../../lib/commands";
 import { isMac } from "../../lib/keymap";
+import { displayName, inlineName } from "../../lib/displayName";
 import { Dropdown } from "./Dropdown";
 import { FilterBuilder } from "./FilterBuilder";
 import { useSourceFields } from "./useSourceFields";
@@ -167,7 +168,7 @@ export function ViewToolbar({ spec, fields, visibleColumns, isBoard, isTable, on
               <div key={i} className={styles.clauseRow}>
                 <Dropdown
                   value={so.field}
-                  options={allFields.map((fl) => ({ value: fl, label: fl }))}
+                  options={allFields.map((fl) => ({ value: fl, label: displayName(fl) }))}
                   onChange={(v) => setSort(i, { field: v })}
                 />
                 <button className={styles.dirToggle}
@@ -197,7 +198,7 @@ export function ViewToolbar({ spec, fields, visibleColumns, isBoard, isTable, on
                 <label key={f} className={styles.checkRow}>
                   <input type="checkbox" checked={visible.includes(f)}
                     onChange={() => toggleColumn(f)} />
-                  {f}
+                  {displayName(f)}
                 </label>
               ))}
             </div>
@@ -210,7 +211,7 @@ export function ViewToolbar({ spec, fields, visibleColumns, isBoard, isTable, on
         <div className={styles.control} ref={groupPop.ref}>
           <button className={`${styles.chip} ${s.group ? styles.chipActive : ""}`}
             onClick={() => groupPop.setOpen((o) => !o)}>
-            Group{s.group ? ` · ${s.group}` : ""}
+            Group{s.group ? ` · ${inlineName(s.group)}` : ""}
           </button>
           {groupPop.open && (
             <div className={styles.popover}>
@@ -223,7 +224,7 @@ export function ViewToolbar({ spec, fields, visibleColumns, isBoard, isTable, on
                 <button key={f}
                   className={`${styles.optionBtn} ${s.group === f ? styles.optionOn : ""}`}
                   onClick={() => setGroup(f)}>
-                  {f}{s.group === f ? " ✓" : ""}
+                  {displayName(f)}{s.group === f ? " ✓" : ""}
                 </button>
               ))}
             </div>

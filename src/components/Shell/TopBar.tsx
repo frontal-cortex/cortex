@@ -9,6 +9,9 @@ interface Props {
   vaultName: string;
   /** The open page's trail (Breadcrumb); stands in for the bare vault name when set. */
   breadcrumb?: ReactNode;
+  /** What the window shows — a note's title, "Settings" — for the phone bar,
+   *  which has no room for the trail. */
+  pageTitle: string;
   status: VaultStatus | null;
   syncing: boolean;
   hasRemote: boolean;
@@ -35,7 +38,7 @@ interface Props {
 }
 
 export function TopBar({
-  vaultName, breadcrumb, status, syncing, hasRemote, canBack, canForward, onBack, onForward,
+  vaultName, breadcrumb, pageTitle, status, syncing, hasRemote, canBack, canForward, onBack, onForward,
   onSync, onOpenGraph, onOpenSwitcher, onToday, onQuickCapture,
   leftOpen, rightOpen, onToggleLeft, onToggleRight, onToggleMonk,
   commentsOpen, unresolvedComments, hasNote, onToggleComments,
@@ -61,7 +64,7 @@ export function TopBar({
         <button className={styles.action} onClick={onBack} disabled={!canBack} title={`Back (${shortcutFor("back")})`}>
           <ChevronLeftIcon size={16} />
         </button>
-        <button className={styles.action} onClick={onForward} disabled={!canForward} title={`Forward (${shortcutFor("forward")})`}>
+        <button className={`${styles.action} ${styles.phoneHidden}`} onClick={onForward} disabled={!canForward} title={`Forward (${shortcutFor("forward")})`}>
           <ChevronRightIcon size={16} />
         </button>
       </div>
@@ -71,6 +74,7 @@ export function TopBar({
       </div>
 
       <div className={styles.spacer} data-tauri-drag-region />
+      <span className={styles.phoneTitle}>{pageTitle}</span>
 
       <div className={styles.actions}>
         <button className={styles.action} onClick={onToday} title={`Today's note (${shortcutFor("today")})`}>
@@ -86,7 +90,7 @@ export function TopBar({
           <GraphIcon size={15} />
         </button>
         <button
-          className={`${styles.action} ${unsynced ? styles.actionUnsynced : ""}`}
+          className={`${styles.action} ${unsynced ? styles.actionUnsynced : ""} ${hasRemote ? "" : styles.phoneHidden}`}
           onClick={onSync}
           disabled={!hasRemote || syncing}
           title={syncTitle}
@@ -100,7 +104,7 @@ export function TopBar({
           )}
         </button>
         <button
-          className={`${styles.action} ${commentsOpen && hasNote ? styles.actionOn : ""}`}
+          className={`${styles.action} ${commentsOpen && hasNote ? styles.actionOn : ""} ${hasNote ? "" : styles.phoneHidden}`}
           onClick={onToggleComments}
           disabled={!hasNote}
           title={`Toggle comments (${shortcutFor("toggle-comments")})${unresolvedComments ? ` — ${unresolvedComments} open` : ""}`}

@@ -23,7 +23,7 @@ import { capabilities } from "../../lib/host";
 import { GitSummary } from "./GitSummary";
 import {
   CloseIcon, SearchIcon, FolderIcon, ThemeIcon, TextLinesIcon, FileIcon, SyncIcon, TerminalIcon,
-  PersonIcon, LinkIcon, OpenIcon, GlobeIcon, TemplateIcon, SparkleIcon, DownloadIcon,
+  PersonIcon, LinkIcon, OpenIcon, GlobeIcon, TemplateIcon, SparkleIcon, DownloadIcon, CheckIcon,
 } from "./icons";
 import styles from "./SettingsView.module.css";
 
@@ -93,15 +93,18 @@ const SECTIONS: SectionDef[] = [
         render: ({ vault }) => <span className={styles.value}>{vault.name}</span>,
       },
       {
-        label: "Location", keywords: "folder directory path reveal open finder location",
+        label: "Location", keywords: "folder directory path reveal open finder location copy", wide: true,
         hint: "Where the vault lives on disk.",
         render: ({ vault }) => (
-          <>
-            <span className={`${styles.value} ${styles.valueMono} ${styles.valueWrap}`} title={vault.path}>{vault.path}</span>
-            {capabilities().reveal && (<button className={styles.btn} onClick={() => commands.revealPath(".").catch(() => {})} title="Show in the file manager">
-              <OpenIcon size={12} /> Reveal
-            </button>)}
-          </>
+          <div className={styles.pathRow}>
+            <PathValue path={vault.path} />
+            <div className={styles.pathActions}>
+              <CopyButton text={vault.path} />
+              {capabilities().reveal && (<button className={styles.btn} onClick={() => commands.revealPath(".").catch(() => {})} title="Show in the file manager">
+                <OpenIcon size={12} /> Reveal
+              </button>)}
+            </div>
+          </div>
         ),
       },
       {
@@ -707,7 +710,7 @@ export function SettingsView({ vault, onCommit, onClose, onLeaveVault }: Props) 
               }
             }}
           />
-          {!query && <span className={styles.searchKey}>/</span>}
+          {!query && <span className={`${styles.searchKey} kbd-hint`}>/</span>}
         </label>
         <div className={styles.navList} role="list" onKeyDown={onNavKey}>
           {SECTIONS.map((s) => {
@@ -775,6 +778,35 @@ function Row({ row, ctx }: { row: RowDef; ctx: Ctx }) {
       </div>
       <div className={styles.control}>{row.render(ctx)}</div>
     </div>
+  );
+}
+
+/** A long path, left-aligned, that breaks after a separator rather than in
+ *  the middle of a folder name. */
+function PathValue({ path }: { path: string }) {
+  const parts = (path.match(/[^/\\]*[/\\]?/g) ?? [path]).filter(Boolean);
+  return (
+    <code className={styles.path} title={path}>
+      {parts.map((p, i) => <span key={i}>{p}{i < parts.length - 1 && <wbr />}</span>)}
+    </code>
+  );
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 1400);
+    return () => clearTimeout(t);
+  }, [copied]);
+  return (
+    <button
+      className={styles.btn}
+      onClick={() => { navigator.clipboard?.writeText(text).then(() => setCopied(true), () => {}); }}
+      title="Copy the path"
+    >
+      {copied ? <><CheckIcon size={12} /> Copied</> : "Copy"}
+    </button>
   );
 }
 

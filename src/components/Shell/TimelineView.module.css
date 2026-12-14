@@ -9,6 +9,7 @@
   border-radius: var(--radius-md);
   font-size: var(--text-sm);
   color: var(--text-primary);
+  font-variant-numeric: lining-nums tabular-nums;
 }
 .root:focus-visible { box-shadow: 0 0 0 2px var(--accent-light); }
 
@@ -49,7 +50,7 @@
   font-size: var(--text-xs);
   color: var(--text-tertiary);
   white-space: nowrap;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 /* ── Rows ─────────────────────────────────────────────────────────────────── */

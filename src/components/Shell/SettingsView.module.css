@@ -113,7 +113,7 @@
   cursor: pointer;
 }
 .navItem:hover { background: var(--bg-hover); color: var(--text-primary); }
-.navItem:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.navItem:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
 .navItemActive { background: var(--bg-active); color: var(--text-primary); font-weight: 500; }
 .navItemMuted { opacity: 0.45; }
 .navIcon { display: inline-flex; color: var(--text-tertiary); flex-shrink: 0; }
@@ -132,7 +132,7 @@
   flex-direction: column;
   gap: 6px;
   font-size: var(--text-xs);
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
   line-height: 1.45;
 }
 .navFoot code {
@@ -140,21 +140,24 @@
   font-size: var(--text-xs);
   color: var(--text-secondary);
 }
+/* A file you can open: accent like any link, underlined on hover; the path
+   stays in mono because it is one. */
 .fileLink {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   padding: 0;
   border: none;
   background: none;
   font: inherit;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
-  color: var(--text-secondary);
+  color: var(--accent);
   cursor: pointer;
   text-align: left;
+  text-underline-offset: 2px;
 }
-.fileLink:hover { color: var(--accent); }
+.fileLink:hover { text-decoration: underline; }
 
 /* ── Content ─────────────────────────────────────────────────────────────── */
 
@@ -289,11 +292,32 @@
   font-size: var(--text-xs);
   color: var(--text-secondary);
 }
-.valueWrap {
-  white-space: normal;
-  word-break: break-all;
-  text-align: right;
-  line-height: 1.4;
+/* A path: its own line under the label, left-aligned, breaking after a
+   separator (PathValue puts a <wbr> after each), with Copy / Reveal beside. */
+.pathRow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  width: 100%;
+}
+.path {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--text-primary);
+  background: var(--bg-hover);
+  border-radius: var(--radius-sm);
+  padding: 5px 8px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.pathActions {
+  display: flex;
+  gap: var(--space-2);
+  flex-shrink: 0;
 }
 
 /* Toggle switch — a checkbox that reads as on/off at a glance. */
@@ -324,7 +348,7 @@
 }
 .toggle:checked { background: var(--accent); border-color: var(--accent); }
 .toggle:checked::after { transform: translateX(14px); background: var(--text-inverse); }
-.toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.toggle:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
 
 .btn {
   display: inline-flex;
@@ -341,7 +365,7 @@
   white-space: nowrap;
 }
 .btn:hover { background: var(--bg-hover); }
-.btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.btn:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
 .btnQuiet {
   border-color: transparent;
   background: none;
@@ -357,8 +381,8 @@
 
 .note {
   font-size: var(--text-xs);
-  color: var(--text-tertiary);
-  line-height: 1.45;
+  color: var(--text-secondary);
+  line-height: 1.5;
 }
 .note code, .hint code {
   font-family: var(--font-mono);
@@ -384,7 +408,7 @@
   cursor: pointer;
 }
 .keys:hover { border-color: var(--border-focus); }
-.keys:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.keys:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
 .keysRecording {
   color: var(--accent);
   border-color: var(--accent);
@@ -481,14 +505,20 @@
   border-right: none;
   border-bottom: 1px solid var(--border);
 }
+/* The strip scrolls sideways; its ends fade so a cut-off chip reads as
+   "more this way" rather than a clipped label. The end padding lets the last
+   chip scroll clear of the fade. */
 :root[data-viewport="phone"] .navList {
   flex-direction: row;
   gap: 4px;
-  padding: 0 var(--space-3) var(--space-2);
+  padding: 0 40px var(--space-2) var(--space-3);
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--space-3), #000 calc(100% - 40px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 var(--space-3), #000 calc(100% - 40px), transparent 100%);
 }
+:root[data-viewport="phone"] .pathRow { flex-direction: column; align-items: stretch; }
 :root[data-viewport="phone"] .navItem { width: auto; flex-shrink: 0; white-space: nowrap; min-height: 36px; }
 :root[data-viewport="phone"] .navFoot { display: none; }
 :root[data-viewport="phone"] .closeBtn { padding: 10px; }

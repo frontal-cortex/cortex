@@ -4,6 +4,8 @@
 // tauri-plugin-global-shortcut plugin; this is the in-app core.)
 
 import { useState, useRef, useEffect, KeyboardEvent } from "react";
+import { Modal, ModalHeader, ModalFooter, Kbd, modal } from "./Modal";
+import { CheckIcon, SparkleIcon } from "./icons";
 import styles from "./QuickCapture.module.css";
 
 interface Props {
@@ -39,35 +41,33 @@ export function QuickCapture({ onCapture, onClose }: Props) {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); }
   };
 
+  const today = new Date().toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+
   return (
-    <div className={styles.overlay} onClick={onClose}>
-      <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
-        <div className={styles.head}>
-          <span className={styles.title}>Quick capture</span>
-          <span className={styles.hint}>→ today's note</span>
-        </div>
-        {saved ? (
-          <div className={styles.saved}>Captured ✓ — added to today's note</div>
-        ) : (
-          <>
+    <Modal label="Quick capture" onClose={onClose} width={520} layer={200}>
+      <ModalHeader icon={<SparkleIcon size={15} />} title="Quick capture" meta={`to today's note · ${today}`} onClose={onClose} />
+      {saved ? (
+        <div className={styles.saved}><CheckIcon size={15} /> Captured — added to today's note</div>
+      ) : (
+        <>
+          <div className={styles.body}>
             <textarea
               ref={ref}
               className={styles.input}
               value={text}
               placeholder="Capture a thought…"
-              rows={3}
+              rows={4}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={onKeyDown}
             />
-            <div className={styles.foot}>
-              <span className={styles.kbd}><kbd>Enter</kbd> save · <kbd>Esc</kbd> cancel</span>
-              <button className={styles.saveBtn} disabled={!text.trim() || busy} onClick={submit}>
-                Capture
-              </button>
-            </div>
-          </>
-        )}
-      </div>
-    </div>
+          </div>
+          <ModalFooter hint={<span className="kbd-hint"><Kbd>↵</Kbd> save · <Kbd>Shift</Kbd><Kbd>↵</Kbd> new line · <Kbd>Esc</Kbd> cancel</span>}>
+            <button className={modal.primary} disabled={!text.trim() || busy} onClick={submit}>
+              Capture
+            </button>
+          </ModalFooter>
+        </>
+      )}
+    </Modal>
   );
 }

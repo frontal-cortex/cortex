@@ -7,7 +7,7 @@ import { NoteEntry, commands } from "../../lib/commands";
 import { Point, clamp, distance, midpoint, pinchFactor, wheelZoomFactor } from "../../lib/gestures";
 import {
   buildGraph, buildLegend, colorOf, nodeRadius, clampDepth, MIN_DEPTH, MAX_DEPTH,
-  GraphNode, GraphMode, ColorBy, labelFloor,
+  GraphNode, GraphMode, ColorBy, labelFloor, graphBounds, fitTransform, placeLabels, labelText, LABEL_PX,
 } from "../../lib/graph";
 import { shortcutFor } from "../../lib/keymap";
 import { CloseIcon } from "./icons";
@@ -34,12 +34,46 @@ interface Props {
 
 /** Settings survive closing and reopening the graph within a session; they
  *  are view state, so they are not written anywhere. */
-const remembered = { mode: "global" as GraphMode, depth: 1, filter: "", colorBy: "none" as ColorBy, showOrphans: true, showRelations: true };
+const remembered = { mode: "global" as GraphMode, depth: 1, filter: "", colorBy: "folder" as ColorBy, showOrphans: true, showRelations: true };
 
 const LEGEND_MAX = 12;
 const DRAG_THRESHOLD = 4;
 const MIN_SCALE = 0.2;
 const MAX_SCALE = 4;
+/** One press of a zoom button. */
+const ZOOM_STEP = 1.3;
+/** How long the first layout may run before the graph is shown fitted:
+ *  enough for the shape to form, short enough not to feel like a wait. */
+const WARMUP_MS = 120;
+/** A graph this small has room for every name, so nodes keep their labels'
+ *  width apart rather than just their circles'. */
+const ROOMY_GRAPH = 60;
+
+const COLOR_OPTIONS: Array<{ value: ColorBy; label: string }> = [
+  { value: "none", label: "None" },
+  { value: "folder", label: "Folder" },
+  { value: "tag", label: "Tag" },
+];
+
+/** Space a node keeps around it: its circle, or half its label in a roomy graph. */
+function collideRadius(n: GraphNode, roomy: boolean): number {
+  const r = nodeRadius(n.degree) + 8;
+  return roomy ? Math.max(r, Math.min(90, (labelText(n.title).length * LABEL_PX.char) / 2 + 6)) : r;
+}
+
+function ZoomInIcon() {
+  return <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden><path d="M8 3.5v9M3.5 8h9" /></svg>;
+}
+function ZoomOutIcon() {
+  return <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden><path d="M3.5 8h9" /></svg>;
+}
+function FitIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M2.5 6V3.5a1 1 0 0 1 1-1H6M10 2.5h2.5a1 1 0 0 1 1 1V6M13.5 10v2.5a1 1 0 0 1-1 1H10M6 13.5H3.5a1 1 0 0 1-1-1V10" />
+    </svg>
+  );
+}
 
 export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose }: Props) {
   const [rawLinks, setRawLinks] = useState<Array<[string, string, string]> | null>(null);
@@ -89,6 +123,13 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
   const nodeEls = useRef(new Map<string, SVGGElement | null>());
   const edgeEls = useRef<Array<SVGLineElement | null>>([]);
   const lastPaint = useRef(0);
+  /** Called when the layout settles: refit (until the view is touched) and
+   *  re-place labels. A ref, so the simulation built once calls the latest. */
+  const onSettledRef = useRef<() => void>(() => {});
+  /** Fit the view to the graph whenever it settles, until a pan, zoom or
+   *  button says the person has chosen their own view. */
+  const autoFitRef = useRef(true);
+  const scopeRef = useRef<string | null>(null);
   /** Move every drawn element to where the simulation has it. */
   const paint = useCallback(() => {
     for (const n of nodesRef.current) {
@@ -126,7 +167,7 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
           lastPaint.current = now;
           paint();
         })
-        .on("end", () => { paint(); setRunning(false); })
+        .on("end", () => { paint(); setRunning(false); onSettledRef.current(); })
         .stop();
     }
     return simRef.current;
@@ -153,6 +194,10 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
     const signature = `${centre ?? ""}|${model.nodes.map((n) => n.id).join("\n")}|${model.links.map((l) => `${l.source}>${l.target}`).join("\n")}`;
     if (signature === signatureRef.current) return;
     signatureRef.current = signature;
+    // A new scope (global ↔ local, another centre, another depth) is a new
+    // picture: fit it again, whatever was zoomed before.
+    const scope = `${centre ?? ""}|${depth}`;
+    if (scope !== scopeRef.current) { scopeRef.current = scope; autoFitRef.current = true; }
 
     const prev = new Map(nodesRef.current.map((n) => [n.id, n]));
     const spread = Math.min(400, 60 + model.nodes.length * 4);
@@ -166,10 +211,27 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
     linksRef.current = model.links.map((l) => ({ source: l.source, target: l.target, kind: l.kind }));
     edgeEls.current = [];
     const s = sim();
+    // A small graph (a local one, a filtered one) spreads out enough that
+    // every name fits beside its node; a big one packs by circles.
+    const roomy = model.nodes.length <= ROOMY_GRAPH;
+    s.force("collide", forceCollide<SimNode>((d) => collideRadius(d, roomy)));
     s.nodes(nodesRef.current);
-    (s.force("link") as ForceLink<SimNode, SimLink>).links(linksRef.current);
-    heat(prev.size ? 0.6 : 1);
-  }, [model, centre, rawLinks, sim, heat]);
+    (s.force("link") as ForceLink<SimNode, SimLink>).links(linksRef.current).distance(roomy ? 130 : 90);
+    // A fresh layout (first open, a new scope) runs its first steps before it
+    // is shown, so it opens with its shape formed and fitted to the canvas
+    // rather than as a burst from the centre that spills off the edges.
+    const fresh = model.nodes.filter((n) => prev.has(n.id)).length < model.nodes.length / 2;
+    if (fresh && autoFitRef.current) {
+      s.alpha(1);
+      const until = performance.now() + WARMUP_MS;
+      while (performance.now() < until && s.alpha() > 0.1) s.tick();
+      fitNow(false);
+      heat(s.alpha());
+    } else {
+      heat(prev.size ? 0.6 : 1);
+    }
+    // fitNow (declared with the view state below) is stable: no dependency.
+  }, [model, centre, depth, rawLinks, sim, heat]);
 
   // After React has drawn a changed model, put every element where the
   // simulation already has it (a paused graph draws in place, not at 0,0).
@@ -183,11 +245,59 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
   // `touch-action: none` on the svg keeps the browser from scrolling or zooming
   // the page with the same fingers) ──
   const [transform, setTransform] = useState({ x: 0, y: 0, scale: 1 });
-  // How many labels the graph can carry: fewer as it grows, all of them zoomed in.
-  const floor = labelFloor(model.nodes.length, transform.scale);
+  // A fit glides into place; a pan or a pinch follows the fingers exactly.
+  const [gliding, setGliding] = useState(false);
   const transformRef = useRef(transform);
   transformRef.current = transform;
   const svgRef = useRef<SVGSVGElement>(null);
+  const [size, setSize] = useState({ width: 900, height: 600 });
+  const sizeRef = useRef(size);
+  sizeRef.current = size;
+
+  /** Show the whole graph, with a margin, in the canvas as it is now. */
+  const fitNow = useCallback((glide: boolean) => {
+    const svg = svgRef.current;
+    const bounds = graphBounds(nodesRef.current.map((n) => ({ x: n.x, y: n.y, r: nodeRadius(n.degree) })));
+    if (!svg || !bounds) return;
+    const width = svg.clientWidth || sizeRef.current.width;
+    const height = svg.clientHeight || sizeRef.current.height;
+    const pad = Math.min(56, Math.max(20, Math.min(width, height) * 0.06));
+    setGliding(glide);
+    setTransform(fitTransform(bounds, width, height, pad, MIN_SCALE, 1.6));
+  }, []);
+  useEffect(() => {
+    if (!gliding) return;
+    const t = setTimeout(() => setGliding(false), 260);
+    return () => clearTimeout(t);
+  }, [gliding, transform]);
+
+  /** The person has taken the view: stop refitting it under them. */
+  const takeView = useCallback(() => { autoFitRef.current = false; setGliding(false); }, []);
+
+  // ── Labels ──────────────────────────────────────────────────────────────────
+  // Which nodes are named is decided once the layout settles and whenever the
+  // zoom changes — not every frame — by placing labels best-connected first
+  // and dropping any that would land on a name or a node already there. Until
+  // the first placement, the degree floor stands in.
+  const [placed, setPlaced] = useState<Set<string> | null>(null);
+  const placeNow = useCallback(() => {
+    const scale = transformRef.current.scale;
+    setPlaced(placeLabels(nodesRef.current.map((n) => ({
+      id: n.id, x: n.x ?? 0, y: n.y ?? 0, r: nodeRadius(n.degree), text: labelText(n.title),
+      priority: n.id === centreRef.current ? Infinity : n.degree - (n.distance ?? 0) * 0.5,
+    })), scale));
+  }, []);
+  const centreRef = useRef(centre);
+  centreRef.current = centre;
+  onSettledRef.current = () => {
+    if (autoFitRef.current) fitNow(true);
+    placeNow();
+  };
+  useEffect(() => {
+    const raf = requestAnimationFrame(placeNow);
+    return () => cancelAnimationFrame(raf);
+  }, [transform.scale, placeNow]);
+  const floor = labelFloor(model.nodes.length, transform.scale);
 
   /** Pointer position in graph coordinates (before pan and zoom). */
   const toGraph = useCallback((clientX: number, clientY: number) => {
@@ -207,6 +317,7 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
     // stop the page behind the modal from scrolling.
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      takeView();
       const rect = svg.getBoundingClientRect();
       const px = e.clientX - rect.left - rect.width / 2;
       const py = e.clientY - rect.top - rect.height / 2;
@@ -217,8 +328,22 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
       });
     };
     svg.addEventListener("wheel", onWheel, { passive: false });
-    return () => svg.removeEventListener("wheel", onWheel);
-  }, [rawLinks]);
+    const ro = new ResizeObserver(() => setSize({ width: svg.clientWidth, height: svg.clientHeight }));
+    ro.observe(svg);
+    return () => { svg.removeEventListener("wheel", onWheel); ro.disconnect(); };
+  }, [rawLinks, takeView]);
+
+  /** Zoom by `k` about the middle of the canvas. */
+  const zoomBy = useCallback((k: number) => {
+    takeView();
+    setGliding(true);
+    setTransform((t) => {
+      const scale = clamp(t.scale * k, MIN_SCALE, MAX_SCALE);
+      const f = scale / t.scale;
+      return { scale, x: t.x * f, y: t.y * f };
+    });
+  }, [takeView]);
+  const fitButton = useCallback(() => { autoFitRef.current = true; fitNow(true); }, [fitNow]);
 
   /** Start (or restart) the background gesture from where the pointers stand now. */
   const anchor = useCallback(() => {
@@ -234,8 +359,9 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
     if (e.pointerType === "mouse" && e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    takeView();
     anchor();
-  }, [anchor]);
+  }, [anchor, takeView]);
 
   const onSvgPointerMove = useCallback((e: React.PointerEvent<SVGSVGElement>) => {
     if (pointersRef.current.has(e.pointerId)) {
@@ -258,6 +384,7 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
     if (drag && drag.pointerId === e.pointerId) {
       if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > DRAG_THRESHOLD) {
         drag.moved = true;
+        takeView();
         sim().alphaTarget(0.3).restart();
         setRunning(true);
       }
@@ -265,7 +392,7 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
       const node = nodesRef.current.find((n) => n.id === drag.id);
       if (node) { const p = toGraph(e.clientX, e.clientY); node.fx = p.x; node.fy = p.y; }
     }
-  }, [sim, toGraph]);
+  }, [sim, toGraph, takeView]);
 
   const onSvgPointerUp = useCallback((e: React.PointerEvent<SVGSVGElement>) => {
     if (pointersRef.current.delete(e.pointerId)) {
@@ -299,8 +426,9 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
   // ── Render ──────────────────────────────────────────────────────────────────
   const nodes = nodesRef.current;
   const links = linksRef.current;
-  const width = svgRef.current?.clientWidth ?? 900;
-  const height = svgRef.current?.clientHeight ?? 600;
+  const { width, height } = size;
+  // Labels keep one size on screen at any zoom.
+  const labelSize = 12 / transform.scale;
   const hint = rawLinks
     ? `${model.nodes.length} of ${notes.length} notes · ${model.links.length} link${model.links.length === 1 ? "" : "s"}`
       + (model.hiddenOrphans ? ` · ${model.hiddenOrphans} orphan${model.hiddenOrphans === 1 ? "" : "s"} hidden` : "")
@@ -324,11 +452,14 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
               title={currentPath === null ? "Open a note to see its local graph" : `The open note and its neighbours (${shortcutFor("local-graph")})`}>Local</button>
           </div>
           {localMode && (
-            <div className={styles.segment} role="radiogroup" aria-label="Depth">
-              {Array.from({ length: MAX_DEPTH - MIN_DEPTH + 1 }, (_, i) => MIN_DEPTH + i).map((d) => (
-                <button key={d} className={`${styles.segBtn} ${clampDepth(depth) === d ? styles.segBtnActive : ""}`} role="radio"
-                  aria-checked={clampDepth(depth) === d} onClick={() => setDepth(d)} title={`${d} hop${d === 1 ? "" : "s"} from the open note`}>{d}</button>
-              ))}
+            <div className={styles.control}>
+              <span className={styles.controlLabel} id="graph-depth">Depth</span>
+              <div className={styles.segment} role="radiogroup" aria-labelledby="graph-depth">
+                {Array.from({ length: MAX_DEPTH - MIN_DEPTH + 1 }, (_, i) => MIN_DEPTH + i).map((d) => (
+                  <button key={d} className={`${styles.segBtn} ${clampDepth(depth) === d ? styles.segBtnActive : ""}`} role="radio"
+                    aria-checked={clampDepth(depth) === d} onClick={() => setDepth(d)} title={`${d} hop${d === 1 ? "" : "s"} from the open note`}>{d}</button>
+                ))}
+              </div>
             </div>
           )}
           <input
@@ -340,19 +471,20 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
             autoFocus
             spellCheck={false}
           />
-          <label className={styles.control}>
-            Colour
-            <select className={styles.select} value={colorBy} onChange={(e) => setColorBy(e.target.value as ColorBy)} aria-label="Colour nodes by">
-              <option value="none">none</option>
-              <option value="tag">tag</option>
-              <option value="folder">folder</option>
-            </select>
-          </label>
-          <label className={styles.control} title="Show notes with no links in this graph">
+          <div className={styles.control}>
+            <span className={styles.controlLabel} id="graph-colour">Colour</span>
+            <div className={styles.segment} role="radiogroup" aria-labelledby="graph-colour">
+              {COLOR_OPTIONS.map((o) => (
+                <button key={o.value} className={`${styles.segBtn} ${colorBy === o.value ? styles.segBtnActive : ""}`} role="radio"
+                  aria-checked={colorBy === o.value} onClick={() => setColorBy(o.value)} title={`Colour nodes by ${o.label.toLowerCase()}`}>{o.label}</button>
+              ))}
+            </div>
+          </div>
+          <label className={`${styles.control} ${styles.check}`} title="Show notes with no links in this graph">
             <input type="checkbox" checked={showOrphans} onChange={(e) => setShowOrphans(e.target.checked)} />
             Orphans
           </label>
-          <label className={styles.control} title="Draw the edges a database's relations make — an expense to its category, a transfer to its accounts">
+          <label className={`${styles.control} ${styles.check}`} title="Draw the edges a database's relations make — an expense to its category, a transfer to its accounts">
             <input type="checkbox" checked={showRelations} onChange={(e) => setShowRelations(e.target.checked)} />
             Relations
           </label>
@@ -375,7 +507,8 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
               onPointerUp={onSvgPointerUp}
               onPointerCancel={onSvgPointerUp}
             >
-              <g transform={`translate(${transform.x + width / 2},${transform.y + height / 2}) scale(${transform.scale})`}>
+              <g className={gliding ? styles.glide : undefined}
+                style={{ transform: `translate(${transform.x + width / 2}px, ${transform.y + height / 2}px) scale(${transform.scale})` }}>
                 {links.map((l, i) => {
                   const s = l.source as SimNode, t = l.target as SimNode;
                   if (typeof s !== "object" || typeof t !== "object") return null;
@@ -385,7 +518,7 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
                 })}
                 {nodes.map((n) => {
                   const r = nodeRadius(n.degree);
-                  const named = n.degree >= floor || n.id === centre;
+                  const named = n.id === centre || (placed ? placed.has(n.id) : n.degree >= floor);
                   const color = colorBy === "none" ? null : colorOf(n, colorBy, legend);
                   const isCentre = n.id === centre;
                   const dim = n.distance !== undefined && n.distance > 1 ? 1 - (n.distance - 1) * 0.2 : 1;
@@ -407,14 +540,21 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
                       {/* A name the graph has no room for is still there for
                           the pointer: CSS shows it on hover, so pointing at a
                           node costs nothing to draw. */}
-                      <text y={r + 12} textAnchor="middle" className={`${styles.nodeLabel} ${named ? "" : styles.nodeLabelQuiet}`}>
-                        {n.title.length > 18 ? n.title.slice(0, 16) + "…" : n.title}
+                      <text y={r + (LABEL_PX.gap + LABEL_PX.height - 3) / transform.scale} textAnchor="middle" fontSize={labelSize}
+                        strokeWidth={3 / transform.scale}
+                        className={`${styles.nodeLabel} ${named ? "" : styles.nodeLabelQuiet}`}>
+                        {labelText(n.title)}
                       </text>
                     </g>
                   );
                 })}
               </g>
             </svg>
+            <div className={styles.zoom} role="group" aria-label="Zoom">
+              <button className={styles.zoomBtn} onClick={() => zoomBy(ZOOM_STEP)} title="Zoom in" aria-label="Zoom in"><ZoomInIcon /></button>
+              <button className={styles.zoomBtn} onClick={() => zoomBy(1 / ZOOM_STEP)} title="Zoom out" aria-label="Zoom out"><ZoomOutIcon /></button>
+              <button className={styles.zoomBtn} onClick={fitButton} title="Fit the graph to the window" aria-label="Fit to window"><FitIcon /></button>
+            </div>
             {model.nodes.length === 0 && (
               <div className={styles.empty}>
                 {filter.trim() ? "No notes match this filter." : localMode ? "This note has no links yet." : "No notes to show."}

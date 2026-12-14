@@ -18,6 +18,7 @@ import {
   GettingStarted, GettingStartedStep, loadGettingStartedDismissed, saveGettingStartedDismissed,
 } from "./GettingStarted";
 import { TreeRow, useRovingRows, useTypeAhead } from "./treeRows";
+import { folderLabel } from "../../lib/results";
 import {
   CloseIcon, StarFilledIcon, PlusIcon, SearchIcon, GraphIcon, GearIcon, ChevronRightIcon,
   FolderPlusIcon, FileIcon, DatabaseIcon, TrashIcon, SparkleIcon, SortIcon,
@@ -605,13 +606,15 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
           <input
             ref={searchRef}
             className={styles.searchInput}
-            placeholder={`Search…  /`}
+            placeholder="Search…"
             title={`Search notes (/ from the tree · ${shortcutFor("quick-switcher")} to jump anywhere)`}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleSearchKeyDown}
           />
-          {query && <button className={styles.clearBtn} tabIndex={-1} onClick={() => setQuery("")} title="Clear search"><CloseIcon size={13} /></button>}
+          {query
+            ? <button className={styles.clearBtn} tabIndex={-1} onClick={() => setQuery("")} title="Clear search"><CloseIcon size={13} /></button>
+            : <kbd className={`${styles.searchKey} kbd-hint`} aria-hidden>/</kbd>}
         </div>
       </div>
 
@@ -635,15 +638,15 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
                   selected={n.path === selectedPath}
                   icon={n.icon ? <span className={styles.emoji}>{n.icon}</span> : <FileIcon />}
                   label={displayTitle(n)}
-                  hint={dirOf(n.path).replace(/\/$/, "")}
                   title={n.path}
                   onClick={() => onSelect(n.path)}
                 />
-                {n.snippet && (
-                  <div className={styles.resultSnippet} onClick={() => onSelect(n.path)}>
-                    <Snippet text={n.snippet} />
-                  </div>
-                )}
+                {/* The title keeps the row's full width; where it lives and the
+                    matched line go underneath. */}
+                <div className={styles.resultSnippet} onClick={() => onSelect(n.path)}>
+                  {folderLabel(n.path) && <span className={styles.resultFolder}>{folderLabel(n.path)}</span>}
+                  {n.snippet && <Snippet text={n.snippet} />}
+                </div>
               </Fragment>
             ))}
           </div>

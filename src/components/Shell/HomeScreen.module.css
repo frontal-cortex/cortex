@@ -1,6 +1,5 @@
-/* The page you land on with no note open. Quiet enough to be a background on a
-   desktop, and on a phone the only thing standing between a thumb and the
-   three or four places it ever goes. */
+/* The page you land on with no note open: a start page, centred, that reads
+   as composed on a wide window and collapses to one column on a phone. */
 .home {
   flex: 1;
   min-width: 0;
@@ -12,118 +11,229 @@
 
 .inner {
   width: 100%;
-  max-width: 640px;
-  padding: var(--space-6) var(--page-inset) var(--space-6);
+  max-width: 920px;
+  padding: clamp(var(--space-6), 7vh, 72px) var(--page-inset) var(--space-6);
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
+  gap: 36px;
+}
+
+/* ── Header ─────────────────────────────────────────────────────────────── */
+.header { display: flex; flex-direction: column; gap: var(--space-1); }
+
+.eyebrow {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-tertiary);
 }
 
 .title {
-  font-family: var(--font-prose);
-  font-size: var(--text-xl);
-  font-weight: 700;
-  color: var(--text-primary);
   margin: 0;
+  font-size: var(--text-2xl);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+  color: var(--text-primary);
 }
 
+/* ── Actions ────────────────────────────────────────────────────────────── */
 /* Today, Capture, New note: the three a thumb should never have to hunt for. */
 .actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
 }
 
 .action {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 14px;
-  min-height: 44px;
+  gap: var(--space-3);
+  min-height: 64px;
+  padding: var(--space-3) var(--space-4);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--bg-panel);
+  box-shadow: var(--shadow-sm);
   color: var(--text-primary);
-  font-family: var(--font-sans);
-  font-size: var(--text-sm);
-  font-weight: 500;
+  text-align: left;
   cursor: pointer;
+  transition: background var(--motion-fast), border-color var(--motion-fast);
+}
+.action:hover { background: var(--bg-hover); border-color: var(--border-focus); }
+
+.actionIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-md);
+  background: var(--accent-light);
+  color: var(--accent);
 }
 
-.action:hover {
-  background: var(--bg-hover);
-  border-color: var(--border-focus);
+.actionText { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.actionLabel { font-size: var(--text-sm); font-weight: 600; }
+.actionHint {
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.sectionLabel {
-  margin: 0;
+.actionKeys {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
   font-family: var(--font-sans);
   font-size: var(--text-2xs);
+  color: var(--text-tertiary);
+}
+
+/* ── Sections ───────────────────────────────────────────────────────────── */
+.section { display: flex; flex-direction: column; gap: var(--space-3); }
+
+.sectionLabel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-tertiary);
 }
 
-.rows {
-  display: flex;
-  flex-direction: column;
+.sectionCount {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  font-size: var(--text-2xs);
+  line-height: 16px;
+  text-align: center;
+  letter-spacing: 0;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
-.row {
+/* ── Note cards (jump back in, favourites) ──────────────────────────────── */
+.noteGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: var(--space-2);
+}
+
+.noteCard {
   display: flex;
   align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 44px;
-  padding: 8px 10px;
-  border: none;
+  gap: var(--space-3);
+  min-height: 52px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
   background: none;
   color: var(--text-primary);
-  font-family: var(--font-sans);
-  font-size: var(--text-base);
   text-align: left;
   cursor: pointer;
+  transition: background var(--motion-fast), border-color var(--motion-fast);
 }
+.noteCard:hover { background: var(--bg-hover); border-color: var(--border); }
 
-.row:hover {
-  background: var(--bg-hover);
-}
-
-.rowIcon {
+.noteIcon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  flex: none;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-md);
+  background: var(--bg-hover);
   color: var(--text-tertiary);
 }
+.noteCard:hover .noteIcon { background: var(--bg-active); }
 
-.emoji {
-  font-size: var(--text-base);
-  line-height: 1;
-}
-
-.rowTitle {
-  min-width: 0;
+.noteText { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.noteTitle, .noteMeta {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.noteTitle { font-size: var(--text-sm); font-weight: 500; }
+.noteMeta { font-size: var(--text-xs); color: var(--text-tertiary); }
+.noteMeta:empty { display: none; }
 
+.emoji { font-size: 16px; line-height: 1; }
+
+/* ── Database cards ─────────────────────────────────────────────────────── */
+.dbGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: var(--space-3);
+}
+
+.dbCard {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: 104px;
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-sm);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--motion-fast), border-color var(--motion-fast), box-shadow var(--motion-fast);
+}
+.dbCard:hover { border-color: var(--border-focus); box-shadow: var(--shadow-md); }
+
+.dbIcon {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  margin-bottom: var(--space-2);
+  color: var(--text-tertiary);
+}
+.dbEmoji { font-size: 24px; line-height: 1; }
+
+.dbTitle {
+  max-width: 100%;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dbMeta {
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* ── Phone ──────────────────────────────────────────────────────────────── */
 :root[data-viewport="phone"] .inner {
-  padding-top: var(--space-4);
-  gap: var(--space-5);
+  padding-top: var(--space-5);
+  gap: var(--space-6);
 }
-
+:root[data-viewport="phone"] .title { font-size: var(--text-xl); }
+/* Three equal tiles, icon over label: no hints, no keys, no wrapping 2 + 1. */
+:root[data-viewport="phone"] .actions { gap: var(--space-2); }
 :root[data-viewport="phone"] .action {
-  flex: 1 1 auto;
+  flex-direction: column;
   justify-content: center;
+  gap: var(--space-1);
+  min-height: 76px;
+  padding: var(--space-2);
+  text-align: center;
 }
+:root[data-viewport="phone"] .actionText { flex: none; align-items: center; }
+:root[data-viewport="phone"] .actionHint { display: none; }
+:root[data-viewport="phone"] .noteGrid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+:root[data-viewport="phone"] .dbGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+:root[data-viewport="phone"] .dbCard { min-height: 92px; padding: var(--space-3); }

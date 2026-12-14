@@ -2,10 +2,15 @@
 //
 // It used to say "No note open — select a note from the sidebar, or press
 // Ctrl+N", which on a phone is a blank page, an invisible sidebar and a key
-// that isn't there. This is the same moment answered with somewhere to go:
-// today, the things you pinned, your databases, and what you were last reading.
-import { useMemo } from "react";
+// that isn't there. This is the same moment answered with somewhere to go: a
+// start page — the day, the three things you do most, what you were last
+// working on, the things you pinned, and every database as a card.
+import { ReactNode, useMemo } from "react";
 import { NoteEntry } from "../../lib/commands";
+import { displayTitle, relativeTime } from "../../lib/fileTree";
+import { homeDatabases, databaseSummary, jumpBackIn, greeting } from "../../lib/home";
+import { folderLabel } from "../../lib/results";
+import { shortcutFor } from "../../lib/keymap";
 import { TodayIcon, PlusIcon, DatabaseIcon, StarFilledIcon, FileIcon, SparkleIcon } from "./icons";
 import styles from "./HomeScreen.module.css";
 
@@ -20,71 +25,94 @@ interface Props {
   onCapture: () => void;
 }
 
-/** The handful of rows under a heading, or nothing at all when there are none. */
-function Section({ label, children }: { label: string; children: React.ReactNode[] }) {
+/** A heading and its content, or nothing at all when there is none. */
+function Section({ label, count, children }: { label: string; count?: number; children: ReactNode[] }) {
   if (!children.length) return null;
   return (
     <section className={styles.section}>
-      <h2 className={styles.sectionLabel}>{label}</h2>
-      <div className={styles.rows}>{children}</div>
+      <h2 className={styles.sectionLabel}>
+        {label}
+        {count !== undefined && <span className={styles.sectionCount}>{count}</span>}
+      </h2>
+      {children}
     </section>
   );
 }
 
 export function HomeScreen({ vaultName, notes, favorites, recent, onOpen, onToday, onNew, onCapture }: Props) {
   const byPath = useMemo(() => new Map(notes.map((n) => [n.path, n])), [notes]);
+  const databases = useMemo(() => homeDatabases(notes), [notes]);
+  const pinned = favorites.map((p) => byPath.get(p)).filter((n): n is NoteEntry => !!n);
+  const latest = useMemo(() => jumpBackIn(notes, recent, favorites), [notes, recent, favorites]);
 
-  // A pack's dashboard is a database page with nothing above it: Budget,
-  // Habits, Nutrition. The collections underneath them carry a `parent:` and
-  // stay where they are, in the tree.
-  const dashboards = useMemo(
-    () => notes
-      .filter((n) => n.note_type === "database" && n.path.endsWith("/_index.md") && !n.parent)
-      .sort((a, b) => a.title.localeCompare(b.title))
-      .slice(0, 8),
-    [notes],
+  const now = new Date();
+  const date = now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+
+  const noteCard = (note: NoteEntry, fallbackIcon: ReactNode) => (
+    <button key={note.path} className={styles.noteCard} onClick={() => onOpen(note.path)} title={note.path}>
+      <span className={styles.noteIcon}>{note.icon ? <span className={styles.emoji}>{note.icon}</span> : fallbackIcon}</span>
+      <span className={styles.noteText}>
+        <span className={styles.noteTitle}>{displayTitle(note)}</span>
+        <span className={styles.noteMeta}>
+          {[folderLabel(note.path), note.modified ? relativeTime(note.modified) : ""].filter(Boolean).join(" · ")}
+        </span>
+      </span>
+    </button>
   );
-
-  const row = (path: string, fallbackIcon: React.ReactNode) => {
-    const note = byPath.get(path);
-    if (!note) return null;
-    return (
-      <button key={path} className={styles.row} onClick={() => onOpen(path)}>
-        <span className={styles.rowIcon}>{note.icon ? <span className={styles.emoji}>{note.icon}</span> : fallbackIcon}</span>
-        <span className={styles.rowTitle}>{note.title || path}</span>
-      </button>
-    );
-  };
 
   return (
     <div className={styles.home}>
       <div className={styles.inner}>
-        <h1 className={styles.title}>{vaultName}</h1>
+        <header className={styles.header}>
+          <p className={styles.eyebrow}>{date} · {vaultName}</p>
+          <h1 className={styles.title}>{greeting(now.getHours())}</h1>
+        </header>
 
         <div className={styles.actions}>
-          <button className={styles.action} onClick={onToday}>
-            <TodayIcon size={18} /> Today
-          </button>
-          <button className={styles.action} onClick={onCapture}>
-            <SparkleIcon size={18} /> Capture
-          </button>
-          <button className={styles.action} onClick={onNew}>
-            <PlusIcon size={18} /> New note
-          </button>
+          <Action icon={<TodayIcon size={18} />} label="Today" hint="Open today's note" keys={shortcutFor("today")} onClick={onToday} />
+          <Action icon={<SparkleIcon size={18} />} label="Capture" hint="A line to today" keys={shortcutFor("quick-capture")} onClick={onCapture} />
+          <Action icon={<PlusIcon size={18} />} label="New note" hint="A blank page" keys={shortcutFor("new-note")} onClick={onNew} />
         </div>
 
-        <Section label="Pinned">
-          {favorites.map((p) => row(p, <StarFilledIcon size={15} />)).filter(Boolean)}
+        <Section label="Jump back in">
+          {latest.length ? [<div key="g" className={styles.noteGrid}>{latest.map((n) => noteCard(n, <FileIcon size={15} />))}</div>] : []}
         </Section>
 
-        <Section label="Databases">
-          {dashboards.map((d) => row(d.path, <DatabaseIcon size={15} />)).filter(Boolean)}
+        <Section label="Favorites">
+          {pinned.length ? [<div key="g" className={styles.noteGrid}>{pinned.map((n) => noteCard(n, <StarFilledIcon size={15} />))}</div>] : []}
         </Section>
 
-        <Section label="Recent">
-          {recent.filter((p) => !favorites.includes(p)).slice(0, 6).map((p) => row(p, <FileIcon size={15} />)).filter(Boolean)}
+        <Section label="Databases" count={databases.length}>
+          {databases.length ? [
+            <div key="g" className={styles.dbGrid}>
+              {databases.map(({ note, rows, children }) => (
+                <button key={note.path} className={styles.dbCard} onClick={() => onOpen(note.path)} title={note.path}>
+                  <span className={styles.dbIcon}>
+                    {note.icon ? <span className={styles.dbEmoji}>{note.icon}</span> : <DatabaseIcon size={20} />}
+                  </span>
+                  <span className={styles.dbTitle}>{displayTitle(note)}</span>
+                  <span className={styles.dbMeta}>{databaseSummary({ rows, children })}</span>
+                </button>
+              ))}
+            </div>,
+          ] : []}
         </Section>
       </div>
     </div>
+  );
+}
+
+function Action({ icon, label, hint, keys, onClick }: {
+  icon: ReactNode; label: string; hint: string; keys: string; onClick: () => void;
+}) {
+  return (
+    <button className={styles.action} onClick={onClick}>
+      <span className={styles.actionIcon}>{icon}</span>
+      <span className={styles.actionText}>
+        <span className={styles.actionLabel}>{label}</span>
+        <span className={styles.actionHint}>{hint}</span>
+      </span>
+      <kbd className={`${styles.actionKeys} kbd-hint`}>{keys}</kbd>
+    </button>
   );
 }

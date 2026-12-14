@@ -11,7 +11,8 @@
 
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChartResult } from "../../lib/commands";
-import { compactNumber, fullNumber, niceTicks, orderSeries, sortXs, toggleSelection, xLabel } from "../../lib/chartMath";
+import { allIntegers, compactNumber, fullNumber, niceTicks, orderSeries, sortXs, toggleSelection, xLabel } from "../../lib/chartMath";
+import { displayName } from "../../lib/displayName";
 import styles from "./XYChart.module.css";
 
 const PALETTE = Array.from({ length: 12 }, (_, i) => `var(--chart-${i + 1})`);
@@ -24,6 +25,9 @@ export function seriesColor(i: number): string {
 }
 
 const HEIGHT: Record<string, number> = { small: 160, medium: 260, large: 380 };
+
+/** The widest a bar (or a group of side-by-side bars) gets, in pixels. */
+const BAND_MAX = 64;
 
 /** The element's width, following resizes (a dashboard column, a window). */
 function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
@@ -78,15 +82,21 @@ export function XYChart({ chart }: { chart: ChartResult }) {
   // weight charted from zero is a flat line at the top of an empty picture.
   const baseline = isBar || isArea || stacked ? "zero" : "fit";
   const span = peaks.length ? peaks : [0];
-  const ticks = niceTicks(Math.min(...span), Math.max(...span), 4, baseline);
+  // A count of things has a whole-number axis: never 0 · 0.3 · 0.5 tasks.
+  const whole = allIntegers(all.flatMap((s) => s.points.map((p) => p.y)));
+  const ticks = niceTicks(Math.min(...span), Math.max(...span), 4, baseline, whole);
   const lo = ticks[0], hi = ticks[ticks.length - 1];
   const yAt = (v: number) => padT + innerH - ((v - lo) / (hi - lo || 1)) * innerH;
 
   const n = xs.length;
-  const slot = innerW / Math.max(1, n);
-  const xMid = (i: number) => (isBar ? padL + slot * i + slot / 2 : padL + (n <= 1 ? innerW / 2 : (i / (n - 1)) * innerW));
   const perSlot = isBar && !stacked ? shown.length : 1;
-  const bw = Math.max(2, Math.min(96, (slot * 0.62) / perSlot));
+  // Two bars do not stretch across a wide column: a band is at most
+  // BAND_MAX wide with a bar's gap either side, and the few there are sit
+  // together in the middle rather than at the far ends of the axis.
+  const slot = isBar ? Math.min(innerW / Math.max(1, n), BAND_MAX * 1.8) : innerW / Math.max(1, n);
+  const barsFrom = padL + (innerW - slot * n) / 2;
+  const xMid = (i: number) => (isBar ? barsFrom + slot * i + slot / 2 : padL + (n <= 1 ? innerW / 2 : (i / (n - 1)) * innerW));
+  const bw = Math.max(2, Math.min(BAND_MAX, slot * 0.62) / perSlot);
   const labelEvery = Math.max(1, Math.ceil(n / Math.max(1, Math.floor(innerW / 72))));
 
   const place = (e: React.MouseEvent) => {
@@ -121,7 +131,7 @@ export function XYChart({ chart }: { chart: ChartResult }) {
   return (
     <div className={`${styles.wrap}`} ref={wrapRef} onMouseLeave={() => { setTip(null); setHoverSeries(null); }}>
       <svg className={styles.svg} width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="img"
-        aria-label={`${chart.yLabel} by ${chart.xLabel}${selected.length ? `, showing ${selected.join(", ")}` : ""}`}>
+        aria-label={`${displayName(chart.yLabel)} by ${displayName(chart.xLabel)}${selected.length ? `, showing ${selected.join(", ")}` : ""}`}>
         {ticks.map((t) => (
           <g key={t}>
             <line x1={padL} x2={W - padR} y1={yAt(t)} y2={yAt(t)} className={t === 0 ? styles.zero : styles.grid} />
@@ -214,10 +224,11 @@ export function XYChart({ chart }: { chart: ChartResult }) {
           )}
         </div>
       )}
-      <div className={styles.caption}>
-        {chart.yLabel} by {chart.xLabel}
-        {selected.length > 0 ? ` · showing ${selected.length} of ${all.length}` : multi ? ` · ${all.length} series` : ` · ${n} point${n === 1 ? "" : "s"}`}
-      </div>
+      {/* The block's heading names the chart; a caption only says what the
+          reader changed, so a narrowed chart is never mistaken for the whole. */}
+      {selected.length > 0 && (
+        <div className={styles.caption}>Showing {selected.length} of {all.length}</div>
+      )}
     </div>
   );
 }

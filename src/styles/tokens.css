@@ -1,25 +1,48 @@
 :root {
-  /* Surfaces */
+  /* Surfaces. The sidebar is a warm tint of the page so the two read as
+     separate planes without a heavy rule; hover and active step down from it. */
   --bg-app:       #ffffff;
-  --bg-sidebar:   #ffffff;
-  --bg-hover:     #f0eeea;
-  --bg-active:    #e6e4df;
+  --bg-sidebar:   #f7f6f3;
+  --bg-hover:     #efede8;
+  --bg-active:    #e6e4de;
   --bg-panel:     #ffffff;
 
-  /* Text */
+  /* Text. Every text tone holds 4.5:1 on the page and the sidebar, tertiary
+     included: it labels things (counts, paths, section heads) and has to be
+     read. Faintness for its own sake — placeholders of placeholders, inert
+     marks, empty tracker dots — is --text-disabled / --mark-faint, which
+     carry no contrast promise and must not hold information alone. */
   --text-primary:   #191918;
-  --text-secondary: #6a6860;
-  --text-tertiary:  #a09e97;
+  --text-secondary: #4f4d47;
+  --text-tertiary:  #6b6962;
+  --text-disabled:  #a09e97;
+  --mark-faint:     var(--text-disabled);
   --text-inverse:   #ffffff;
 
   /* Borders */
   --border:       #e3e1dc;
   --border-focus: #adadaa;
 
-  /* Accents */
-  --accent:       #2383e2;
-  --accent-light: #ebf3fc;
-  --danger:       #eb5757;
+  /* Accents. Deep enough to hold 4.5:1 as link text on white and as a fill
+     behind white text. */
+  --accent:       #2370c8;
+  --accent-light: #e8f0fa;
+  --danger:       #d64545;
+
+  /* Focus: one ring for every keyboard-focused control, drawn as an outline
+     (`outline: var(--focus-ring)`) so it follows the element's radius. Only
+     ever on :focus-visible — a click or a programmatic focus shows nothing. */
+  --focus-ring-color: color-mix(in srgb, var(--accent) 70%, transparent);
+  --focus-ring:       2px solid var(--focus-ring-color);
+  --selection:        color-mix(in srgb, var(--accent) 28%, transparent);
+
+  /* Elevation. Overlays sit on a scrim that recedes the page (a wash of the
+     page colour plus a blur, never a grey veil) and float on one shadow. */
+  --scrim:          color-mix(in srgb, var(--bg-app) 55%, transparent);
+  --scrim-blur:     3px;
+  --shadow-sm:      0 1px 2px rgba(25, 25, 24, 0.06), 0 1px 3px rgba(25, 25, 24, 0.05);
+  --shadow-md:      0 4px 14px rgba(25, 25, 24, 0.08), 0 1px 3px rgba(25, 25, 24, 0.06);
+  --shadow-overlay: 0 24px 64px rgba(25, 25, 24, 0.16), 0 2px 8px rgba(25, 25, 24, 0.08);
 
   /* Git status */
   --git-clean:    #0f9960;
@@ -45,12 +68,15 @@
   --font-sans: "Inter", "Noto Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-prose: "Ysabeau", "Inter", "Noto Sans", system-ui, sans-serif;
   --font-mono: ui-monospace, monospace, monospace;
-  --text-2xs:  10px;
-  --text-xs:   11px;
+  /* One scale, each step ~1.1–1.25× the last. Nothing in the chrome goes
+     below 11px: smaller is a drawing, not text. */
+  --text-2xs:  11px;
+  --text-xs:   12px;
   --text-sm:   13px;
   --text-base: 15px;
   --text-lg:   18px;
   --text-xl:   24px;
+  --text-2xl:  30px;
 
   /* Motion. Every transition in the app is one of these two, so turning
      animation off is one switch rather than a hunt: `data-animations="off"`
@@ -89,9 +115,9 @@
   /* Chart series: twelve hues far enough apart to tell a dozen categories
      apart. The tag palette is tuned for text on a pill, where neighbours may
      be close; a stacked bar needs every colour to differ from the next. */
-  --chart-1:  #4e79a7;  --chart-2:  #e8853a;  --chart-3:  #59a14f;  --chart-4:  #d9534f;
-  --chart-5:  #9b6fb0;  --chart-6:  #c9a227;  --chart-7:  #4ea8a0;  --chart-8:  #d7719a;
-  --chart-9:  #8c6d56;  --chart-10: #7b8fa6;  --chart-11: #a3b83b;  --chart-12: #5b62d6;
+  --chart-1:  #3a7cc4;  --chart-2:  #e57a33;  --chart-3:  #3e9a5a;  --chart-4:  #d4484f;
+  --chart-5:  #8b5fc7;  --chart-6:  #cc9a12;  --chart-7:  #23999a;  --chart-8:  #d45d92;
+  --chart-9:  #93684a;  --chart-10: #5f7896;  --chart-11: #7fa52d;  --chart-12: #5459d6;
 
   /* Code blocks. shiki's CSS-variables theme (Shell/codeBlock.ts) colours
      tokens with these, so highlighting follows the theme without a re-render.
@@ -146,19 +172,26 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]):not([data-theme="dark"]) {
     --bg-app:       #191918;
-    --bg-sidebar:   #191918;
-    --bg-hover:     #252421;
-    --bg-active:    #2d2b27;
-    --bg-panel:     #191918;
+    --bg-sidebar:   #1d1d1b;
+    --bg-hover:     #262522;
+    --bg-active:    #2e2c28;
+    --bg-panel:     #1f1e1c;
 
     --text-primary:   #e8e6e0;
-    --text-secondary: #928f87;
-    --text-tertiary:  #5c5a54;
+    --text-secondary: #b0ada5;
+    --text-tertiary:  #8e8b83;
+    --text-disabled:  #5c5a54;
 
-    --border:       #252422;
+    --border:       #2c2b28;
     --border-focus: #4a4844;
 
+    --accent:       #3b8be6;
     --accent-light: #1c2c3e;
+
+    --scrim:          color-mix(in srgb, #000 45%, transparent);
+    --shadow-sm:      0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-md:      0 4px 14px rgba(0, 0, 0, 0.35), 0 1px 3px rgba(0, 0, 0, 0.3);
+    --shadow-overlay: 0 24px 64px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.35);
 
     --code-background:              #1f1e1c;
     --code-token-keyword:           #c678dd;
@@ -172,19 +205,26 @@
 
 :root[data-theme="dark"] {
   --bg-app:       #191918;
-  --bg-sidebar:   #191918;
-  --bg-hover:     #252421;
-  --bg-active:    #2d2b27;
-  --bg-panel:     #191918;
+  --bg-sidebar:   #1d1d1b;
+  --bg-hover:     #262522;
+  --bg-active:    #2e2c28;
+  --bg-panel:     #1f1e1c;
 
   --text-primary:   #e8e6e0;
-  --text-secondary: #928f87;
-  --text-tertiary:  #5c5a54;
+  --text-secondary: #b0ada5;
+  --text-tertiary:  #8e8b83;
+  --text-disabled:  #5c5a54;
 
-  --border:       #252422;
+  --border:       #2c2b28;
   --border-focus: #4a4844;
 
+  --accent:       #3b8be6;
   --accent-light: #1c2c3e;
+
+  --scrim:          color-mix(in srgb, #000 45%, transparent);
+  --shadow-sm:      0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md:      0 4px 14px rgba(0, 0, 0, 0.35), 0 1px 3px rgba(0, 0, 0, 0.3);
+  --shadow-overlay: 0 24px 64px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.35);
 
   --code-background:              #1f1e1c;
   --code-token-keyword:           #c678dd;
@@ -208,10 +248,21 @@
   --bg-hover:   color-mix(in srgb, var(--palette-background) 90%, var(--palette-foreground));
   --bg-active:  var(--palette-selection, color-mix(in srgb, var(--palette-background) 82%, var(--palette-foreground)));
 
+  /* Muted text is mixed in linear light on a dark palette: an sRGB mix
+     comes out darker than it looks on paper, and at the old 44% tertiary fell
+     under 3:1 on half of Omarchy's themes. These hold 4.5:1 (tertiary) and
+     6:1 (secondary) on every bundled dark theme; light palettes override
+     below. The old faint tone stays for decoration only. */
   --text-primary:   var(--palette-foreground);
-  --text-secondary: color-mix(in srgb, var(--palette-foreground) 66%, var(--palette-background));
-  --text-tertiary:  color-mix(in srgb, var(--palette-foreground) 44%, var(--palette-background));
+  --text-secondary: color-mix(in srgb-linear, var(--palette-foreground) 80%, var(--palette-background));
+  --text-tertiary:  color-mix(in srgb-linear, var(--palette-foreground) 60%, var(--palette-background));
+  --text-disabled:  color-mix(in srgb, var(--palette-foreground) 40%, var(--palette-background));
   --text-inverse:   var(--palette-background);
+
+  --scrim:          color-mix(in srgb, var(--palette-darker-background, var(--palette-background)) 60%, transparent);
+  --shadow-sm:      0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md:      0 4px 14px rgba(0, 0, 0, 0.35), 0 1px 3px rgba(0, 0, 0, 0.3);
+  --shadow-overlay: 0 24px 64px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.35);
 
   --border:       color-mix(in srgb, var(--palette-muted, var(--palette-foreground)) 45%, var(--palette-background));
   --border-focus: var(--palette-muted, color-mix(in srgb, var(--palette-foreground) 50%, var(--palette-background)));
@@ -273,6 +324,27 @@
   --code-token-parameter:         var(--palette-red);
 }
 
+/* A light palette: mixing in linear light washes text out on a pale ground,
+   so the mixes go back to sRGB and lean harder on the foreground (rose-pine
+   and Catppuccin Latte ship a foreground only ~7:1 on their background). */
+:root[data-palette][data-theme="light"] {
+  --text-secondary: color-mix(in srgb, var(--palette-foreground) 92%, var(--palette-background));
+  --text-tertiary:  color-mix(in srgb, var(--palette-foreground) 84%, var(--palette-background));
+  --text-disabled:  color-mix(in srgb, var(--palette-foreground) 50%, var(--palette-background));
+  --scrim:          color-mix(in srgb, var(--palette-background) 55%, transparent);
+  --bg-sidebar:     color-mix(in srgb, var(--palette-background) 96%, var(--palette-foreground));
+  --shadow-sm:      0 1px 2px rgba(0, 0, 0, 0.06), 0 1px 3px rgba(0, 0, 0, 0.05);
+  --shadow-md:      0 4px 14px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.06);
+  --shadow-overlay: 0 24px 64px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+/* Native controls (scrollbars, date pickers, checkboxes) follow the theme. */
+:root { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { color-scheme: dark; }
+}
+
 /* ── Viewport ───────────────────────────────────────────────────────────────
    `data-viewport` is stamped on <html> by useViewport; lib/breakpoints.ts is
    the one source of the numbers (`--bp-phone` / `--bp-compact` are mirrored
@@ -301,6 +373,7 @@
   --text-base: 17px;
   --text-lg:   20px;
   --text-xl:   26px;
+  --text-2xl:  32px;
 }
 
 /* ── Motion off ─────────────────────────────────────────────────────────────

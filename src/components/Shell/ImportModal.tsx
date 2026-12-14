@@ -12,7 +12,8 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
   commands, CsvImportPlan, CsvImportReport, ImportColumn, MarkdownImportReport, NotionImportReport,
 } from "../../lib/commands";
-import { CloseIcon, DatabaseIcon, FolderIcon, FileIcon } from "./icons";
+import { DatabaseIcon, FolderIcon, FileIcon } from "./icons";
+import { Modal, ModalHeader, ModalFooter, modal } from "./Modal";
 import styles from "./ImportModal.module.css";
 import { isDesktop } from "../../lib/transport";
 
@@ -232,283 +233,276 @@ export function ImportModal({ onClose, onChanged, onOpenNote }: Props) {
   const notionReady = !!notionPlan && !busy && !notionReport && notionCount(notionPlan) > 0;
 
   return (
-    <div className={styles.overlay} onClick={onClose}>
-      <div className={styles.modal} role="dialog" aria-label="Import" onClick={(e) => e.stopPropagation()}>
-        <div className={styles.header}>
-          <span className={styles.headIcon}><DatabaseIcon size={15} /></span>
-          <span className={styles.title}>Import</span>
-          <button className={styles.closeBtn} onClick={onClose} title="Close (Esc)"><CloseIcon size={15} /></button>
+    <Modal label="Import" onClose={onClose} width={720}>
+      <ModalHeader icon={<DatabaseIcon size={15} />} title="Import" onClose={onClose} />
+
+      <div className={styles.body}>
+        <div className={styles.kinds} role="tablist">
+          <button role="tab" aria-selected={kind === "csv"} className={`${styles.kind} ${kind === "csv" ? styles.kindOn : ""}`} onClick={() => switchKind("csv")}>
+            <FileIcon size={14} /> CSV into a collection
+          </button>
+          {isDesktop() && (
+            <button role="tab" aria-selected={kind === "markdown"} className={`${styles.kind} ${kind === "markdown" ? styles.kindOn : ""}`} onClick={() => switchKind("markdown")}>
+              <FolderIcon size={14} /> Folder of Markdown
+            </button>
+          )}
+          <button role="tab" aria-selected={kind === "notion"} className={`${styles.kind} ${kind === "notion" ? styles.kindOn : ""}`} onClick={() => switchKind("notion")}>
+            <DatabaseIcon size={14} /> Notion export
+          </button>
         </div>
 
-        <div className={styles.body}>
-          <div className={styles.kinds} role="tablist">
-            <button role="tab" aria-selected={kind === "csv"} className={`${styles.kind} ${kind === "csv" ? styles.kindOn : ""}`} onClick={() => switchKind("csv")}>
-              <FileIcon size={14} /> CSV into a collection
-            </button>
-            {isDesktop() && (
-              <button role="tab" aria-selected={kind === "markdown"} className={`${styles.kind} ${kind === "markdown" ? styles.kindOn : ""}`} onClick={() => switchKind("markdown")}>
-                <FolderIcon size={14} /> Folder of Markdown
-              </button>
-            )}
-            <button role="tab" aria-selected={kind === "notion"} className={`${styles.kind} ${kind === "notion" ? styles.kindOn : ""}`} onClick={() => switchKind("notion")}>
-              <DatabaseIcon size={14} /> Notion export
-            </button>
-          </div>
+        {kind === "csv" && (
+          <>
+            <p className={styles.lead}>
+              Each record becomes a row note under <code>collections/{collection.trim() || "<name>"}/</code>, named from the
+              title column, with the other columns as typed properties. The schema is written or merged; rows that already
+              exist are skipped, never overwritten.
+            </p>
 
-          {kind === "csv" && (
-            <>
-              <p className={styles.lead}>
-                Each record becomes a row note under <code>collections/{collection.trim() || "<name>"}/</code>, named from the
-                title column, with the other columns as typed properties. The schema is written or merged; rows that already
-                exist are skipped, never overwritten.
-              </p>
-
-              <div className={styles.fields}>
-                <label className={styles.field}>
-                  <span className={styles.fieldLabel}>File</span>
-                  <span className={styles.fieldRow}>
-                    <button className={styles.pick} onClick={pickCsv}>{csvPath ? "Change…" : "Choose CSV…"}</button>
-                    <span className={styles.path} title={csvPath}>{csvPath ? baseName(csvPath) : "No file chosen"}</span>
-                  </span>
-                </label>
-                <label className={styles.field}>
-                  <span className={styles.fieldLabel}>Collection</span>
-                  <span className={styles.fieldRow}>
-                    <input
-                      className={styles.input}
-                      list="import-collections"
-                      value={collection}
-                      placeholder="new or existing"
-                      onChange={(e) => { setCollection(e.target.value); setCsvReport(null); }}
-                      spellCheck={false}
-                    />
-                    <datalist id="import-collections">
-                      {collections.map((c) => <option key={c} value={c} />)}
-                    </datalist>
-                    {plan && <span className={styles.tag}>{plan.exists ? "existing" : "new"}</span>}
-                  </span>
-                </label>
-                {plan && (
-                  <label className={styles.field}>
-                    <span className={styles.fieldLabel}>Title from</span>
-                    <span className={styles.fieldRow}>
-                      <select className={styles.select} value={plan.title_column} onChange={(e) => { setTitleColumn(e.target.value); setCsvReport(null); }}>
-                        {plan.columns.map((c) => <option key={c.header} value={c.header}>{c.header}</option>)}
-                      </select>
-                    </span>
-                  </label>
-                )}
-              </div>
-
+            <div className={styles.fields}>
+              <label className={styles.field}>
+                <span className={styles.fieldLabel}>File</span>
+                <span className={styles.fieldRow}>
+                  <button className={styles.pick} onClick={pickCsv}>{csvPath ? "Change…" : "Choose CSV…"}</button>
+                  <span className={styles.path} title={csvPath}>{csvPath ? baseName(csvPath) : "No file chosen"}</span>
+                </span>
+              </label>
+              <label className={styles.field}>
+                <span className={styles.fieldLabel}>Collection</span>
+                <span className={styles.fieldRow}>
+                  <input
+                    className={styles.input}
+                    list="import-collections"
+                    value={collection}
+                    placeholder="new or existing"
+                    onChange={(e) => { setCollection(e.target.value); setCsvReport(null); }}
+                    spellCheck={false}
+                  />
+                  <datalist id="import-collections">
+                    {collections.map((c) => <option key={c} value={c} />)}
+                  </datalist>
+                  {plan && <span className={styles.tag}>{plan.exists ? "existing" : "new"}</span>}
+                </span>
+              </label>
               {plan && (
-                <section className={styles.section}>
-                  <h3 className={styles.sectionTitle}>Columns</h3>
-                  <div className={styles.tableWrap}>
-                    <table className={styles.table}>
-                      <thead>
-                        <tr><th>Column</th><th>Property</th><th>Type</th><th>Options</th></tr>
-                      </thead>
-                      <tbody>
-                        {plan.columns.map((c) => {
-                          const isTitle = c.header === plan.title_column;
-                          return (
-                            <tr key={c.header} className={c.property ? "" : styles.rowOff}>
-                              <td className={styles.mono}>{c.header}</td>
-                              <td>
-                                <input
-                                  className={`${styles.input} ${styles.inputCell}`}
-                                  value={c.property}
-                                  placeholder="(skip)"
-                                  disabled={isTitle}
-                                  onChange={(e) => { setOverride(c.header, { property: e.target.value.trim() }); setCsvReport(null); }}
-                                  spellCheck={false}
-                                />
-                              </td>
-                              <td>
-                                <select
-                                  className={styles.select}
-                                  value={c.type}
-                                  disabled={isTitle || !c.property}
-                                  onChange={(e) => { setOverride(c.header, { type: e.target.value }); setCsvReport(null); }}
-                                >
-                                  {[...new Set([...TYPES, c.type])].map((t) => <option key={t} value={t}>{t}</option>)}
-                                </select>
-                              </td>
-                              <td className={styles.dim}>{(c.options ?? []).join(", ")}</td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                  {plan.schema_added.length > 0 && (
-                    <p className={styles.hint}>
-                      Schema <code>.cortex/schemas/{plan.collection}.yaml</code> {plan.schema_exists ? "gains" : "is created with"}:{" "}
-                      {plan.schema_added.join(", ")}.
-                    </p>
-                  )}
-                </section>
+                <label className={styles.field}>
+                  <span className={styles.fieldLabel}>Title from</span>
+                  <span className={styles.fieldRow}>
+                    <select className={styles.select} value={plan.title_column} onChange={(e) => { setTitleColumn(e.target.value); setCsvReport(null); }}>
+                      {plan.columns.map((c) => <option key={c.header} value={c.header}>{c.header}</option>)}
+                    </select>
+                  </span>
+                </label>
               )}
+            </div>
 
-              {plan && !csvReport && (
-                <section className={styles.section}>
-                  <h3 className={styles.sectionTitle}>
-                    First {plan.preview.length} of {plan.rows} row{plan.rows === 1 ? "" : "s"}
-                    {plan.skipped.length > 0 && <span className={styles.dim}> · {plan.skipped.length} already exist and will be skipped</span>}
-                  </h3>
-                  <div className={styles.tableWrap}>
-                    <table className={styles.table}>
-                      <thead>
-                        <tr><th>Path</th>{previewKeys.map((k) => <th key={k}>{k}</th>)}</tr>
-                      </thead>
-                      <tbody>
-                        {plan.preview.map((r) => (
-                          <tr key={r.path}>
-                            <td className={styles.mono}>{r.path.replace(/^collections\//, "")}</td>
-                            {previewKeys.map((k) => <td key={k}>{cell(r.frontmatter[k])}</td>)}
+            {plan && (
+              <section className={styles.section}>
+                <h3 className={styles.sectionTitle}>Columns</h3>
+                <div className={styles.tableWrap}>
+                  <table className={styles.table}>
+                    <thead>
+                      <tr><th>Column</th><th>Property</th><th>Type</th><th>Options</th></tr>
+                    </thead>
+                    <tbody>
+                      {plan.columns.map((c) => {
+                        const isTitle = c.header === plan.title_column;
+                        return (
+                          <tr key={c.header} className={c.property ? "" : styles.rowOff}>
+                            <td className={styles.mono}>{c.header}</td>
+                            <td>
+                              <input
+                                className={`${styles.input} ${styles.inputCell}`}
+                                value={c.property}
+                                placeholder="(skip)"
+                                disabled={isTitle}
+                                onChange={(e) => { setOverride(c.header, { property: e.target.value.trim() }); setCsvReport(null); }}
+                                spellCheck={false}
+                              />
+                            </td>
+                            <td>
+                              <select
+                                className={styles.select}
+                                value={c.type}
+                                disabled={isTitle || !c.property}
+                                onChange={(e) => { setOverride(c.header, { type: e.target.value }); setCsvReport(null); }}
+                              >
+                                {[...new Set([...TYPES, c.type])].map((t) => <option key={t} value={t}>{t}</option>)}
+                              </select>
+                            </td>
+                            <td className={styles.dim}>{(c.options ?? []).join(", ")}</td>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </section>
-              )}
-
-              {csvReport && (
-                <section className={`${styles.section} ${styles.outcome} ${styles.outcomeOk}`}>
-                  <p>
-                    Wrote {csvReport.written.length} row{csvReport.written.length === 1 ? "" : "s"} to{" "}
-                    <button className={styles.link} onClick={() => { onOpenNote(`collections/${csvReport.collection}/_index.md`); onClose(); }}>
-                      collections/{csvReport.collection}/
-                    </button>
-                    {csvReport.index_created && " (new collection)"}
-                    {csvReport.schema_added.length > 0 && `; schema: +${csvReport.schema_added.join(", +")}`}
-                    {csvReport.skipped.length > 0 && `; ${csvReport.skipped.length} skipped (already there)`}.
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                {plan.schema_added.length > 0 && (
+                  <p className={styles.hint}>
+                    Schema <code>.cortex/schemas/{plan.collection}.yaml</code> {plan.schema_exists ? "gains" : "is created with"}:{" "}
+                    {plan.schema_added.join(", ")}.
                   </p>
-                </section>
-              )}
-            </>
-          )}
+                )}
+              </section>
+            )}
 
-          {kind === "markdown" && (
-            <>
-              <p className={styles.lead}>
-                Every <code>.md</code> file under the folder is copied to <code>notes/{into.trim() || "<name>"}/</code>, frontmatter and{" "}
-                <code>[[links]]</code> kept as they are. Images the notes reference go to <code>assets/</code> and their paths are
-                rewritten. <code>.obsidian/</code> and other dot-folders are skipped. The source folder is not modified.
-              </p>
+            {plan && !csvReport && (
+              <section className={styles.section}>
+                <h3 className={styles.sectionTitle}>
+                  First {plan.preview.length} of {plan.rows} row{plan.rows === 1 ? "" : "s"}
+                  {plan.skipped.length > 0 && <span className={styles.dim}> · {plan.skipped.length} already exist and will be skipped</span>}
+                </h3>
+                <div className={styles.tableWrap}>
+                  <table className={styles.table}>
+                    <thead>
+                      <tr><th>Path</th>{previewKeys.map((k) => <th key={k}>{k}</th>)}</tr>
+                    </thead>
+                    <tbody>
+                      {plan.preview.map((r) => (
+                        <tr key={r.path}>
+                          <td className={styles.mono}>{r.path.replace(/^collections\//, "")}</td>
+                          {previewKeys.map((k) => <td key={k}>{cell(r.frontmatter[k])}</td>)}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            )}
 
-              <div className={styles.fields}>
-                <label className={styles.field}>
-                  <span className={styles.fieldLabel}>Folder</span>
-                  <span className={styles.fieldRow}>
-                    <button className={styles.pick} onClick={pickFolder}>{mdPath ? "Change…" : "Choose folder…"}</button>
-                    <span className={styles.path} title={mdPath}>{mdPath || "No folder chosen"}</span>
-                  </span>
-                </label>
-                <label className={styles.field}>
-                  <span className={styles.fieldLabel}>Into</span>
-                  <span className={styles.fieldRow}>
-                    <span className={styles.prefix}>notes/</span>
-                    <input className={styles.input} value={into} placeholder="folder name" onChange={(e) => { setInto(e.target.value); setMdReport(null); }} spellCheck={false} />
-                  </span>
-                </label>
-              </div>
+            {csvReport && (
+              <section className={`${styles.section} ${styles.outcome} ${styles.outcomeOk}`}>
+                <p>
+                  Wrote {csvReport.written.length} row{csvReport.written.length === 1 ? "" : "s"} to{" "}
+                  <button className={styles.link} onClick={() => { onOpenNote(`collections/${csvReport.collection}/_index.md`); onClose(); }}>
+                    collections/{csvReport.collection}/
+                  </button>
+                  {csvReport.index_created && " (new collection)"}
+                  {csvReport.schema_added.length > 0 && `; schema: +${csvReport.schema_added.join(", +")}`}
+                  {csvReport.skipped.length > 0 && `; ${csvReport.skipped.length} skipped (already there)`}.
+                </p>
+              </section>
+            )}
+          </>
+        )}
 
-              {mdPlan && !mdReport && (
-                <section className={styles.section}>
-                  <h3 className={styles.sectionTitle}>
-                    {mdPlan.notes.length} note{mdPlan.notes.length === 1 ? "" : "s"} and {mdPlan.assets.length} image{mdPlan.assets.length === 1 ? "" : "s"} will be copied
-                  </h3>
-                  {mdPlan.notes.length > 0 && (
-                    <ul className={styles.list}>
-                      {mdPlan.notes.slice(0, 40).map((n) => <li key={n} className={styles.mono}>{n}</li>)}
-                      {mdPlan.notes.length > 40 && <li className={styles.dim}>… and {mdPlan.notes.length - 40} more</li>}
-                    </ul>
-                  )}
-                  <SkippedList skipped={mdPlan.skipped} unresolved={mdPlan.unresolved} />
-                </section>
-              )}
+        {kind === "markdown" && (
+          <>
+            <p className={styles.lead}>
+              Every <code>.md</code> file under the folder is copied to <code>notes/{into.trim() || "<name>"}/</code>, frontmatter and{" "}
+              <code>[[links]]</code> kept as they are. Images the notes reference go to <code>assets/</code> and their paths are
+              rewritten. <code>.obsidian/</code> and other dot-folders are skipped. The source folder is not modified.
+            </p>
 
-              {mdReport && (
-                <section className={`${styles.section} ${styles.outcome} ${styles.outcomeOk}`}>
-                  <p>
-                    Copied {mdReport.notes.length} note{mdReport.notes.length === 1 ? "" : "s"} to <code>{mdReport.dest}/</code> and{" "}
-                    {mdReport.assets.length} image{mdReport.assets.length === 1 ? "" : "s"} to <code>assets/</code>
-                    {mdReport.skipped.length > 0 && `; ${mdReport.skipped.length} skipped`}.
-                    {mdReport.notes[0] && <> <button className={styles.link} onClick={() => { onOpenNote(mdReport.notes[0]); onClose(); }}>Open the first one</button>.</>}
-                  </p>
-                  <SkippedList skipped={mdReport.skipped} unresolved={mdReport.unresolved} />
-                </section>
-              )}
-            </>
-          )}
+            <div className={styles.fields}>
+              <label className={styles.field}>
+                <span className={styles.fieldLabel}>Folder</span>
+                <span className={styles.fieldRow}>
+                  <button className={styles.pick} onClick={pickFolder}>{mdPath ? "Change…" : "Choose folder…"}</button>
+                  <span className={styles.path} title={mdPath}>{mdPath || "No folder chosen"}</span>
+                </span>
+              </label>
+              <label className={styles.field}>
+                <span className={styles.fieldLabel}>Into</span>
+                <span className={styles.fieldRow}>
+                  <span className={styles.prefix}>notes/</span>
+                  <input className={styles.input} value={into} placeholder="folder name" onChange={(e) => { setInto(e.target.value); setMdReport(null); }} spellCheck={false} />
+                </span>
+              </label>
+            </div>
 
-          {kind === "notion" && (
-            <>
-              <p className={styles.lead}>
-                A Notion <em>Markdown &amp; CSV</em> export, the zip or its unpacked folder. Pages go under{" "}
-                <code>notes/{notionInto.trim() || "<name>"}/</code> with Notion's hash suffixes stripped, every database becomes a
-                collection with its schema inferred from the cells, links between pages become <code>[[Title]]</code>, images go to{" "}
-                <code>assets/</code>, and an import report note lists what could not be mapped. Nothing already in the vault is overwritten.
-              </p>
+            {mdPlan && !mdReport && (
+              <section className={styles.section}>
+                <h3 className={styles.sectionTitle}>
+                  {mdPlan.notes.length} note{mdPlan.notes.length === 1 ? "" : "s"} and {mdPlan.assets.length} image{mdPlan.assets.length === 1 ? "" : "s"} will be copied
+                </h3>
+                {mdPlan.notes.length > 0 && (
+                  <ul className={styles.list}>
+                    {mdPlan.notes.slice(0, 40).map((n) => <li key={n} className={styles.mono}>{n}</li>)}
+                    {mdPlan.notes.length > 40 && <li className={styles.dim}>… and {mdPlan.notes.length - 40} more</li>}
+                  </ul>
+                )}
+                <SkippedList skipped={mdPlan.skipped} unresolved={mdPlan.unresolved} />
+              </section>
+            )}
 
-              <div className={styles.fields}>
-                <label className={styles.field}>
-                  <span className={styles.fieldLabel}>Export</span>
-                  <span className={styles.fieldRow}>
-                    <button className={styles.pick} onClick={() => pickNotion(false)}>{notionPath ? "Change…" : "Choose zip…"}</button>
-                    {isDesktop() && <button className={styles.pick} onClick={() => pickNotion(true)}>Folder…</button>}
-                    <span className={styles.path} title={notionPath}>{notionPath ? baseName(notionPath) : "No export chosen"}</span>
-                  </span>
-                </label>
-                <label className={styles.field}>
-                  <span className={styles.fieldLabel}>Pages into</span>
-                  <span className={styles.fieldRow}>
-                    <span className={styles.prefix}>notes/</span>
-                    <input className={styles.input} value={notionInto} placeholder="folder name" onChange={(e) => { setNotionInto(e.target.value); setNotionReport(null); }} spellCheck={false} />
-                  </span>
-                </label>
-              </div>
+            {mdReport && (
+              <section className={`${styles.section} ${styles.outcome} ${styles.outcomeOk}`}>
+                <p>
+                  Copied {mdReport.notes.length} note{mdReport.notes.length === 1 ? "" : "s"} to <code>{mdReport.dest}/</code> and{" "}
+                  {mdReport.assets.length} image{mdReport.assets.length === 1 ? "" : "s"} to <code>assets/</code>
+                  {mdReport.skipped.length > 0 && `; ${mdReport.skipped.length} skipped`}.
+                  {mdReport.notes[0] && <> <button className={styles.link} onClick={() => { onOpenNote(mdReport.notes[0]); onClose(); }}>Open the first one</button>.</>}
+                </p>
+                <SkippedList skipped={mdReport.skipped} unresolved={mdReport.unresolved} />
+              </section>
+            )}
+          </>
+        )}
 
-              {(notionReport ?? notionPlan) && (
-                <NotionSummary r={notionReport ?? notionPlan!} done={!!notionReport} onOpenNote={(p) => { onOpenNote(p); onClose(); }} />
-              )}
-            </>
-          )}
+        {kind === "notion" && (
+          <>
+            <p className={styles.lead}>
+              A Notion <em>Markdown &amp; CSV</em> export, the zip or its unpacked folder. Pages go under{" "}
+              <code>notes/{notionInto.trim() || "<name>"}/</code> with Notion's hash suffixes stripped, every database becomes a
+              collection with its schema inferred from the cells, links between pages become <code>[[Title]]</code>, images go to{" "}
+              <code>assets/</code>, and an import report note lists what could not be mapped. Nothing already in the vault is overwritten.
+            </p>
 
-          {error && (
-            <section className={`${styles.section} ${styles.outcome} ${styles.outcomeError}`}>
-              <p>{error}</p>
-            </section>
-          )}
-        </div>
+            <div className={styles.fields}>
+              <label className={styles.field}>
+                <span className={styles.fieldLabel}>Export</span>
+                <span className={styles.fieldRow}>
+                  <button className={styles.pick} onClick={() => pickNotion(false)}>{notionPath ? "Change…" : "Choose zip…"}</button>
+                  {isDesktop() && <button className={styles.pick} onClick={() => pickNotion(true)}>Folder…</button>}
+                  <span className={styles.path} title={notionPath}>{notionPath ? baseName(notionPath) : "No export chosen"}</span>
+                </span>
+              </label>
+              <label className={styles.field}>
+                <span className={styles.fieldLabel}>Pages into</span>
+                <span className={styles.fieldRow}>
+                  <span className={styles.prefix}>notes/</span>
+                  <input className={styles.input} value={notionInto} placeholder="folder name" onChange={(e) => { setNotionInto(e.target.value); setNotionReport(null); }} spellCheck={false} />
+                </span>
+              </label>
+            </div>
 
-        <div className={styles.footer}>
-          <span className={styles.footHint}>
-            {kind === "csv"
-              ? (csvReport ? "Done." : "Nothing is written until you press Import.")
-              : kind === "markdown"
-                ? (mdReport ? "Done." : "A dry run above; nothing is written until you press Import.")
-                : (notionReport ? "Done." : "A dry run above; nothing is written until you press Import.")}
-          </span>
-          <button className={styles.cancel} onClick={onClose}>{csvReport || mdReport || notionReport ? "Close" : "Cancel"}</button>
-          {kind === "csv" ? (
-            <button className={styles.primary} disabled={!csvReady} onClick={runCsv}>
-              {busy ? "Importing…" : plan ? `Import ${plan.rows - plan.skipped.length} row${plan.rows - plan.skipped.length === 1 ? "" : "s"}` : "Import"}
-            </button>
-          ) : kind === "markdown" ? (
-            <button className={styles.primary} disabled={!mdReady} onClick={runMarkdown}>
-              {busy ? "Importing…" : mdPlan ? `Import ${mdPlan.notes.length} note${mdPlan.notes.length === 1 ? "" : "s"}` : "Import"}
-            </button>
-          ) : (
-            <button className={styles.primary} disabled={!notionReady} onClick={runNotion}>
-              {busy ? "Importing…" : notionPlan ? `Import ${notionCount(notionPlan)} note${notionCount(notionPlan) === 1 ? "" : "s"}` : "Import"}
-            </button>
-          )}
-        </div>
+            {(notionReport ?? notionPlan) && (
+              <NotionSummary r={notionReport ?? notionPlan!} done={!!notionReport} onOpenNote={(p) => { onOpenNote(p); onClose(); }} />
+            )}
+          </>
+        )}
+
+        {error && (
+          <section className={`${styles.section} ${styles.outcome} ${styles.outcomeError}`}>
+            <p>{error}</p>
+          </section>
+        )}
       </div>
-    </div>
+
+      <ModalFooter hint={<>
+          {kind === "csv"
+            ? (csvReport ? "Done." : "Nothing is written until you press Import.")
+            : kind === "markdown"
+              ? (mdReport ? "Done." : "A dry run above; nothing is written until you press Import.")
+              : (notionReport ? "Done." : "A dry run above; nothing is written until you press Import.")}
+      </>}>
+        <button className={modal.secondary} onClick={onClose}>{csvReport || mdReport || notionReport ? "Close" : "Cancel"}</button>
+        {kind === "csv" ? (
+          <button className={modal.primary} disabled={!csvReady} onClick={runCsv}>
+            {busy ? "Importing…" : plan ? `Import ${plan.rows - plan.skipped.length} row${plan.rows - plan.skipped.length === 1 ? "" : "s"}` : "Import"}
+          </button>
+        ) : kind === "markdown" ? (
+          <button className={modal.primary} disabled={!mdReady} onClick={runMarkdown}>
+            {busy ? "Importing…" : mdPlan ? `Import ${mdPlan.notes.length} note${mdPlan.notes.length === 1 ? "" : "s"}` : "Import"}
+          </button>
+        ) : (
+          <button className={modal.primary} disabled={!notionReady} onClick={runNotion}>
+            {busy ? "Importing…" : notionPlan ? `Import ${notionCount(notionPlan)} note${notionCount(notionPlan) === 1 ? "" : "s"}` : "Import"}
+          </button>
+        )}
+      </ModalFooter>
+    </Modal>
   );
 }
 

@@ -140,7 +140,14 @@ export function BacklinksPanel({ path, saving = false, onNavigate }: Props) {
   );
 }
 
+/** Lines shown under a referrer before "N more": the first says where the
+ *  link is; a wall of them buried the next note. */
+const CONTEXTS_SHOWN = 2;
+
 function Referrer({ note, onNavigate, action }: { note: Backlink; onNavigate: (path: string) => void; action?: React.ReactNode }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? note.contexts : note.contexts.slice(0, CONTEXTS_SHOWN);
+  const more = note.contexts.length - shown.length;
   return (
     <div className={styles.entry}>
       <div className={styles.row}>
@@ -155,11 +162,16 @@ function Referrer({ note, onNavigate, action }: { note: Backlink; onNavigate: (p
       </div>
       {note.contexts.length > 0 && (
         <div className={styles.contexts}>
-          {note.contexts.map((line, i) => (
+          {shown.map((line, i) => (
             <button key={i} className={styles.context} onClick={() => onNavigate(note.path)} title={note.path}>
               <Snippet text={line} />
             </button>
           ))}
+          {more > 0 && (
+            <button type="button" className={styles.more} onClick={() => setAll(true)}>
+              {more} more {more === 1 ? "mention" : "mentions"}
+            </button>
+          )}
         </div>
       )}
     </div>

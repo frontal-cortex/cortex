@@ -1,7 +1,8 @@
 .overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.32);
+  background: var(--scrim);
+  backdrop-filter: blur(var(--scrim-blur));
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -15,7 +16,7 @@
   background: var(--bg-panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  box-shadow: 0 12px 48px rgba(0, 0, 0, 0.28);
+  box-shadow: var(--shadow-overlay);
   padding: var(--space-4);
 }
 

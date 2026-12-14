@@ -2,7 +2,10 @@ import { useEffect, useMemo, useRef, useState, KeyboardEvent as ReactKeyboardEve
 import { NoteEntry, TagNode } from "../../lib/commands";
 import { displayTitle } from "../../lib/fileTree";
 import { findTag, hasTag } from "../../lib/tags";
-import { CloseIcon, FileIcon, TagIcon, ChevronRightIcon } from "./icons";
+import { FileIcon, TagIcon, ChevronRightIcon } from "./icons";
+import { folderLabel } from "../../lib/results";
+import { Modal, ModalHeader, Kbd } from "./Modal";
+import { ResultRow, ResultKeys } from "./ResultRow";
 import styles from "./TagView.module.css";
 
 // ── Tag page ──────────────────────────────────────────────────────────────────
@@ -55,82 +58,77 @@ export function TagView({ tag, tags, notes, onOpenTag, onNavigate, onClose }: Pr
   };
 
   return (
-    <div className={styles.overlay} onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={styles.modal} role="dialog" aria-label={`Notes tagged ${display}`}>
-        <div className={styles.toolbar}>
-          <span className={styles.toolbarIcon}><TagIcon size={14} /></span>
-          <span className={styles.crumbs}>
-            {segments.map((seg, i) => {
-              const path = segments.slice(0, i + 1).join("/");
-              const last = i === segments.length - 1;
-              return (
-                <span key={path} className={styles.crumb}>
-                  {i > 0 && <span className={styles.crumbSep} aria-hidden><ChevronRightIcon size={11} /></span>}
-                  {last
-                    ? <span className={styles.crumbCurrent}>{i === 0 ? "#" : ""}{seg}</span>
-                    : <button className={styles.crumbBtn} onClick={() => onOpenTag(path)} title={`#${path}`}>{i === 0 ? "#" : ""}{seg}</button>}
-                </span>
-              );
-            })}
-          </span>
-          <span className={styles.toolbarHint}>{matching.length} note{matching.length === 1 ? "" : "s"}</span>
-          <button className={styles.closeBtn} onClick={onClose} title="Close (Esc)"><CloseIcon size={15} /></button>
-        </div>
-
-        {node && node.children.length > 0 && (
-          <div className={styles.children}>
-            {node.children.map((c) => (
-              <button key={c.path} className={styles.chip} onClick={() => onOpenTag(c.path)} title={`#${c.path}`}>
-                {c.name}<span className={styles.chipCount}>{c.count}</span>
-              </button>
-            ))}
-          </div>
-        )}
-
-        <div ref={listRef} className={styles.list} tabIndex={0} onKeyDown={onKeyDown} role="listbox" aria-activedescendant={matching[active] ? `tag-note-${active}` : undefined}>
-          {matching.length === 0 && (
-            <p className={styles.empty}>No notes carry <code>#{display}</code>. Type it in a note's body, or add it to <code>tags:</code>.</p>
-          )}
-          {matching.map((n, i) => {
-            const folder = n.path.slice(0, n.path.lastIndexOf("/"));
-            const others = n.tags.filter((t) => t.toLowerCase() !== display.toLowerCase());
+    <Modal label={`Notes tagged ${display}`} onClose={onClose} width={680} layer={3000}>
+      <ModalHeader
+        icon={<TagIcon size={15} />}
+        meta={`${matching.length} note${matching.length === 1 ? "" : "s"}`}
+        onClose={onClose}
+      >
+        <span className={styles.crumbs}>
+          {segments.map((seg, i) => {
+            const path = segments.slice(0, i + 1).join("/");
+            const last = i === segments.length - 1;
             return (
-              <div
-                key={n.path}
-                id={`tag-note-${i}`}
-                data-idx={i}
-                role="option"
-                aria-selected={i === active}
-                className={`${styles.row} ${i === active ? styles.rowActive : ""}`}
-                onMouseEnter={() => setActive(i)}
-                onClick={() => onNavigate(n.path)}
-                title={n.path}
-              >
-                <span className={styles.rowIcon}>{n.icon ? <span className={styles.emoji}>{n.icon}</span> : <FileIcon />}</span>
-                <span className={styles.rowTitle}>{displayTitle(n)}</span>
-                <span className={styles.rowFolder}>{folder}</span>
-                {others.length > 0 && (
-                  <span className={styles.rowTags}>
-                    {others.slice(0, 4).map((t) => (
-                      <button
-                        key={t}
-                        className={styles.rowTag}
-                        tabIndex={-1}
-                        onClick={(e) => { e.stopPropagation(); onOpenTag(t); }}
-                        title={`Open #${t}`}
-                      >#{t}</button>
-                    ))}
-                  </span>
-                )}
-              </div>
+              <span key={path} className={styles.crumb}>
+                {i > 0 && <span className={styles.crumbSep} aria-hidden><ChevronRightIcon size={11} /></span>}
+                {last
+                  ? <span className={styles.crumbCurrent}>{i === 0 ? "#" : ""}{seg}</span>
+                  : <button className={styles.crumbBtn} onClick={() => onOpenTag(path)} title={`#${path}`}>{i === 0 ? "#" : ""}{seg}</button>}
+              </span>
             );
           })}
-        </div>
+        </span>
+      </ModalHeader>
 
-        <div className={styles.hint}>
-          <kbd>↑↓</kbd> move · <kbd>Enter</kbd> open · {segments.length > 1 && <><kbd>h</kbd> parent tag · </>}<kbd>Esc</kbd> close
+      {node && node.children.length > 0 && (
+        <div className={styles.children}>
+          <span className={styles.childrenLabel}>Subtags</span>
+          {node.children.map((c) => (
+            <button key={c.path} className={styles.chip} onClick={() => onOpenTag(c.path)} title={`#${c.path}`}>
+              #{c.name}<span className={styles.chipCount}>{c.count}</span>
+            </button>
+          ))}
         </div>
+      )}
+
+      <div ref={listRef} className={styles.list} tabIndex={0} onKeyDown={onKeyDown} role="listbox" aria-label={`Notes tagged ${display}`} aria-activedescendant={matching[active] ? `tag-note-${active}` : undefined}>
+        {matching.length === 0 && (
+          <p className={styles.empty}>No notes carry <code>#{display}</code>. Type it in a note's body, or add it to <code>tags:</code>.</p>
+        )}
+        {matching.map((n, i) => {
+          const others = n.tags.filter((t) => t.toLowerCase() !== display.toLowerCase());
+          return (
+            <ResultRow
+              key={n.path}
+              id={`tag-note-${i}`}
+              index={i}
+              active={i === active}
+              icon={n.icon ? <span className={styles.emoji}>{n.icon}</span> : <FileIcon />}
+              title={displayTitle(n)}
+              detail={folderLabel(n.path) || undefined}
+              tooltip={n.path}
+              onActivate={() => setActive(i)}
+              onPick={() => onNavigate(n.path)}
+              trail={others.length > 0 && others.slice(0, 3).map((t) => (
+                <button
+                  key={t}
+                  className={styles.rowTag}
+                  tabIndex={-1}
+                  onClick={(e) => { e.stopPropagation(); onOpenTag(t); }}
+                  title={`Open #${t}`}
+                >#{t}</button>
+              ))}
+            />
+          );
+        })}
       </div>
-    </div>
+
+      <ResultKeys>
+        <span><Kbd>↑</Kbd><Kbd>↓</Kbd> move</span>
+        <span><Kbd>↵</Kbd> open</span>
+        {segments.length > 1 && <span><Kbd>h</Kbd> parent tag</span>}
+        <span><Kbd>Esc</Kbd> close</span>
+      </ResultKeys>
+    </Modal>
   );
 }

@@ -28,18 +28,40 @@ html, body {
   padding: env(safe-area-inset-top, 0) env(safe-area-inset-right, 0) env(safe-area-inset-bottom, 0) env(safe-area-inset-left, 0);
 }
 
+/* The chrome speaks one face: the UI sans is set once here and inherited by
+   everything, form controls included (below). The page body switches to
+   --font-prose in the editor's own stylesheet, and only there. */
 body {
   font-family: var(--font-sans);
   font-size: var(--text-base);
   line-height: 1.5;
+  color: var(--text-primary);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+  accent-color: var(--accent);
 }
 
-/* Focus: no ring for mouse clicks, a clear accent ring for keyboard users.
-   Element+pseudo selectors (specificity 0,1,1) intentionally override the
-   per-component `outline: none` declared on inputs/buttons (0,1,0). */
+/* Form controls don't inherit type by default: WebKitGTK draws buttons,
+   inputs and selects in the toolkit's face (an Arial look-alike) at its own
+   size and colour. Inherit, so a button is set like the text around it. */
+button, input, select, textarea {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+}
+
+::selection {
+  background: var(--selection);
+}
+
+/* Focus: no ring for mouse clicks or programmatic focus, one accent ring for
+   keyboard users. Element+pseudo selectors (specificity 0,1,1) intentionally
+   override the per-component `outline: none` declared on inputs/buttons
+   (0,1,0). A component that draws its own ring instead (a search field inside
+   a bordered box, an inset ring on a tree row) overrides with a class plus the
+   element or attribute — this file loads after the components' styles, so a
+   tie with `[tabindex]:focus-visible` (0,2,0) goes to the ring here. */
 :focus {
   outline: none;
 }
@@ -50,9 +72,22 @@ textarea:focus-visible,
 select:focus-visible,
 a:focus-visible,
 [tabindex]:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: var(--focus-ring);
   outline-offset: 1px;
-  border-radius: var(--radius-sm);
+}
+
+/* A dialog takes focus so Tab starts inside it, not to invite typing: the
+   dialog itself is never ringed, its controls are. */
+[role="dialog"]:focus,
+[role="dialog"]:focus-visible {
+  outline: none;
+}
+
+/* Keyboard hints (Esc, /, Ctrl+K) mean nothing on a touch screen, nor at
+   phone width, where the layout is the touch one. Mark a hint `kbd-hint`. */
+:root[data-viewport="phone"] .kbd-hint { display: none !important; }
+@media (hover: none) and (pointer: coarse) {
+  .kbd-hint { display: none !important; }
 }
 
 /* The rich-text editor is a focusable contenteditable — it must never get the

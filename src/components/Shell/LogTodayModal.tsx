@@ -8,7 +8,8 @@
 import { useEffect, useState } from "react";
 import { commands, TrackerRef } from "../../lib/commands";
 import { TrackerView } from "./TrackerView";
-import { CloseIcon, TrackerIcon } from "./icons";
+import { TrackerIcon } from "./icons";
+import { Modal, ModalHeader, Kbd } from "./Modal";
 import styles from "./LogTodayModal.module.css";
 
 export function LogTodayModal({ onClose, onChanged }: { onClose: () => void; onChanged?: () => void }) {
@@ -28,14 +29,14 @@ export function LogTodayModal({ onClose, onChanged }: { onClose: () => void; onC
   const todaySpec = (spec: string) => spec.split("\n").filter((l) => !/^range:/.test(l) && l.trim()).concat("range: today").join("\n") + "\n";
 
   return (
-    <div className={styles.backdrop} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className={styles.modal} role="dialog" aria-label="Log today">
-        <div className={styles.head}>
-          <TrackerIcon size={15} />
-          <span className={styles.title}>Today</span>
-          <span className={styles.hint}>1–9 tick · Esc close</span>
-          <button className={styles.close} onClick={onClose} title="Close (Esc)"><CloseIcon size={15} /></button>
-        </div>
+    <Modal label="Log today" onClose={onClose} layer={90} className={styles.panel}>
+      <ModalHeader
+        icon={<TrackerIcon size={15} />}
+        title="Today"
+        meta={<span className="kbd-hint"><Kbd>1</Kbd>–<Kbd>9</Kbd> tick · <Kbd>Esc</Kbd> close</span>}
+        onClose={onClose}
+      />
+      <div className={styles.body}>
         {trackers === null ? (
           <div className={styles.stub}>Loading…</div>
         ) : byCollection.size === 0 ? (
@@ -51,7 +52,7 @@ export function LogTodayModal({ onClose, onChanged }: { onClose: () => void; onC
           ))
         )}
       </div>
-    </div>
+    </Modal>
   );
 }
 

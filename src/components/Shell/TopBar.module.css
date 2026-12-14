@@ -38,6 +38,9 @@
   align-self: stretch;
 }
 
+/* The phone's stand-in for the breadcrumb: the page's own name. */
+.phoneTitle { display: none; }
+
 .actions {
   display: flex;
   align-items: center;
@@ -56,7 +59,7 @@
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
   cursor: pointer;
-  transition: background 0.1s, color 0.1s;
+  transition: background var(--motion-fast), color var(--motion-fast);
 }
 
 .action:hover:not(:disabled) {
@@ -121,6 +124,20 @@
 
 :root[data-viewport="phone"] .phoneHidden {
   display: none;
+}
+
+:root[data-viewport="phone"] .spacer { display: none; }
+:root[data-viewport="phone"] .phoneTitle {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  padding: 0 var(--space-1);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* The bar's icons are the whole of it — at phone size they carry the label's

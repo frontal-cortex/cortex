@@ -308,3 +308,84 @@ export function labelFloor(nodeCount: number, scale: number): number {
 export function nodeRadius(degree: number): number {
   return Math.min(24, 7 + Math.sqrt(degree) * 3);
 }
+
+// ── Fit and labels ────────────────────────────────────────────────────────────
+// The view draws in graph units, centred on the origin, under one pan/zoom
+// transform; labels stay a constant size on screen, so their boxes in graph
+// units shrink as the view zooms in. Both helpers are plain geometry.
+
+export interface Bounds { minX: number; minY: number; maxX: number; maxY: number }
+export interface ViewTransform { x: number; y: number; scale: number }
+
+/** The box around every node's circle and the label hanging under it. */
+export function graphBounds(nodes: Array<{ x?: number; y?: number; r: number }>, below = 20): Bounds | null {
+  if (nodes.length === 0) return null;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const n of nodes) {
+    const x = n.x ?? 0, y = n.y ?? 0;
+    minX = Math.min(minX, x - n.r);
+    maxX = Math.max(maxX, x + n.r);
+    minY = Math.min(minY, y - n.r);
+    maxY = Math.max(maxY, y + n.r + below);
+  }
+  return { minX, minY, maxX, maxY };
+}
+
+/** The transform that shows `bounds` whole inside a `width`×`height` view with
+ *  `padding` on every side. The view's origin is its centre, so the offset
+ *  moves the middle of the bounds there. A tiny graph is not blown up past
+ *  `maxScale`: nine notes at 4× read as a diagram of circles, not a graph. */
+export function fitTransform(bounds: Bounds, width: number, height: number, padding: number, minScale = 0.2, maxScale = 1.6): ViewTransform {
+  const bw = Math.max(1, bounds.maxX - bounds.minX);
+  const bh = Math.max(1, bounds.maxY - bounds.minY);
+  const room = (n: number) => Math.max(1, n - padding * 2);
+  const scale = Math.min(maxScale, Math.max(minScale, Math.min(room(width) / bw, room(height) / bh)));
+  const cx = (bounds.minX + bounds.maxX) / 2;
+  const cy = (bounds.minY + bounds.maxY) / 2;
+  return { x: -cx * scale, y: -cy * scale, scale };
+}
+
+/** A label clipped to what a graph label should ever need. */
+export function labelText(title: string, max = 28): string {
+  return title.length > max ? title.slice(0, max - 1).trimEnd() + "…" : title;
+}
+
+export interface LabelCandidate {
+  id: string;
+  x: number;
+  y: number;
+  /** Node radius, graph units. */
+  r: number;
+  text: string;
+  /** Higher keeps its label first (the centre, then hubs). */
+  priority: number;
+}
+
+/** Screen metrics of a label: an average glyph advance and a line height,
+ *  for the 12px UI face. Estimated, not measured — close enough to keep
+ *  boxes apart, and it runs without a DOM. */
+export const LABEL_PX = { char: 6.4, height: 14, gap: 3 };
+
+/** Which labels to draw: greedily, highest priority first, a label is kept
+ *  when its box clears every label already kept and every other node's
+ *  circle. Hubs say what a cluster is; the names that would collide wait for
+ *  a zoom (or the pointer). */
+export function placeLabels(cands: LabelCandidate[], scale: number, px = LABEL_PX): Set<string> {
+  const k = 1 / Math.max(0.05, scale);
+  type Box = { x0: number; y0: number; x1: number; y1: number };
+  const hit = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+  const circles = cands.map((c) => ({ id: c.id, box: { x0: c.x - c.r, y0: c.y - c.r, x1: c.x + c.r, y1: c.y + c.r } }));
+  const kept: Box[] = [];
+  const out = new Set<string>();
+  const order = [...cands].sort((a, b) => b.priority - a.priority || a.text.localeCompare(b.text));
+  for (const c of order) {
+    const w = c.text.length * px.char * k;
+    const top = c.y + c.r + px.gap * k;
+    const box = { x0: c.x - w / 2, y0: top, x1: c.x + w / 2, y1: top + px.height * k };
+    if (kept.some((b) => hit(b, box))) continue;
+    if (circles.some((o) => o.id !== c.id && hit(o.box, box))) continue;
+    kept.push(box);
+    out.add(c.id);
+  }
+  return out;
+}

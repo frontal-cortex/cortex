@@ -2,6 +2,8 @@
 // tested without a DOM (chartMath.test.ts): round axis ticks, short value
 // labels, readable x labels, and the order series stack and take colours in.
 
+import { plainNumber } from "./numberFormat.ts";
+
 /** Where a chart's axis starts: at zero, or at the data. */
 export type Baseline = "zero" | "fit";
 
@@ -10,13 +12,18 @@ export type Baseline = "zero" | "fit";
  *
  *  A bar is read as an area from zero, so its axis includes zero. A line is
  *  read by its shape, and a weight charted from zero is a flat line across the
- *  top of an empty picture — `fit` gives those the data's own range. */
-export function niceTicks(min: number, max: number, target = 4, baseline: Baseline = "zero"): number[] {
+ *  top of an empty picture — `fit` gives those the data's own range.
+ *
+ *  `integers` is for data that only holds whole numbers (a count of tasks):
+ *  its axis steps by whole numbers too, so it never reads 0 · 0.3 · 0.5. */
+export function niceTicks(min: number, max: number, target = 4, baseline: Baseline = "zero", integers = false): number[] {
   const lo = baseline === "zero" ? Math.min(0, min) : min;
   const hi = max > lo ? max : lo + 1;
   const raw = (hi - lo) / Math.max(1, target);
   const mag = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? 10 * mag;
+  const nice = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? 10 * mag;
+  // 2.5 × 10ⁿ is whole only from 25 up; below that the next whole step is 5.
+  const step = integers ? (nice < 1 ? 1 : Number.isInteger(nice) ? nice : Math.ceil(nice / 5) * 5) : nice;
   const start = Math.floor(lo / step) * step;
   const ticks: number[] = [];
   for (let v = start; v < hi + step * 0.999; v += step) ticks.push(Math.round(v / step) * step);
@@ -31,15 +38,19 @@ export function compactNumber(n: number): string {
   if (a >= 1e6) return `${trim((n / 1e6).toFixed(a >= 1e7 ? 0 : 1))}M`;
   if (a >= 1e4) return `${trim((n / 1e3).toFixed(0))}k`;
   if (a >= 1e3) return `${trim((n / 1e3).toFixed(1))}k`;
-  return Number.isInteger(n) ? String(n) : n.toFixed(a >= 100 ? 0 : 1);
+  if (Number.isInteger(n)) return String(n);
+  // Under ten a second decimal still matters: 0.25 is not 0.3.
+  return a >= 100 ? n.toFixed(0) : trim(n.toFixed(a >= 10 ? 1 : 2).replace(/(\.\d)0$/, "$1"));
 }
 
-const FULL = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
-
-/** A value in full for a tooltip: 1,549.09. */
+/** A value in full for a tooltip: 1,549.09 — the same text a stat tile shows. */
 export function fullNumber(n: number): string {
-  if (!isFinite(n)) return "—";
-  return FULL.format(n);
+  return plainNumber(n);
+}
+
+/** Whether every value is a whole number, so the axis should be too. */
+export function allIntegers(values: number[]): boolean {
+  return values.every((v) => Number.isInteger(v));
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

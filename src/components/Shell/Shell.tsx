@@ -13,7 +13,7 @@ import { useViewport } from "../../hooks/useViewport";
 import { useEdgeSwipe } from "../../hooks/useEdgeSwipe";
 import { useSidebarWidth, SIDEBAR_MIN, SIDEBAR_MAX } from "../../hooks/useSidebarWidth";
 import { useRecentNotes } from "../../hooks/useRecentNotes";
-import { ExplorerSort, DEFAULT_SORT, parseExplorerSort, formatExplorerSort } from "../../lib/fileTree";
+import { ExplorerSort, DEFAULT_SORT, parseExplorerSort, formatExplorerSort, displayTitle } from "../../lib/fileTree";
 import { useComments } from "../../hooks/useComments";
 import { ChevronRightIcon, CloseIcon, OpenIcon } from "./icons";
 import { capabilities } from "../../lib/host";
@@ -216,9 +216,19 @@ export function Shell({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [drawerOpen, closeLeft, focusEditor]);
+  // Keyboard-first start: with no note open, the first arrow (or j/k) lands in
+  // the sidebar. Focusing the tree on load instead painted a focus ring on its
+  // first row — the Databases header — before anyone had touched a key.
   useEffect(() => {
-    const t = setTimeout(() => { if (!selectedPathRefForFocus.current) leftRef.current?.focus(); }, 250);
-    return () => clearTimeout(t);
+    const onKey = (e: KeyboardEvent) => {
+      if (selectedPathRefForFocus.current || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (document.activeElement && document.activeElement !== document.body) return;
+      if (!["ArrowDown", "ArrowUp", "j", "k"].includes(e.key)) return;
+      e.preventDefault();
+      leftRef.current?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
   /** Open a note and land in its body (or title, for a fresh one). */
   const openNote = useCallback((path: string, where: "title" | "body" = "body") => {
@@ -795,6 +805,12 @@ export function Shell({
             onOpenCollection={handleOpenCollection}
           />
         ) : undefined}
+        pageTitle={
+          showSettings ? "Settings"
+          : showMarketplace ? "Templates"
+          : selectedPath ? (() => { const n = notes.find((x) => x.path === selectedPath); return n ? displayTitle(n) : ""; })()
+          : vault.name
+        }
         status={status}
         syncing={syncing}
         hasRemote={vault.has_remote}

@@ -18,7 +18,7 @@ import { Dropdown } from "./Dropdown";
 import { MiniMarkdown, renderInline } from "./MiniMarkdown";
 import {
   CloseIcon, SearchIcon, SyncIcon, TemplateIcon, DatabaseIcon, SparkleIcon, ChevronLeftIcon, ChevronRightIcon,
-  OpenIcon, TagsListIcon, CheckSquareIcon, FolderIcon, TextLinesIcon,
+  OpenIcon, TagsListIcon, CheckIcon, CheckSquareIcon, FolderIcon, TextLinesIcon,
   TableIcon, BoardIcon, CalendarIcon, GalleryIcon, ListIcon, ChartIcon, TrackerIcon, TimelineIcon,
 } from "./icons";
 import styles from "./MarketplaceView.module.css";
@@ -328,7 +328,12 @@ function Card({ entry, onOpen, onChanged }: { entry: PackEntry; onOpen: () => vo
       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}
     >
       {hero && isOfficialSource(entry.source) ? (
-        <img className={styles.cardImage} src={hero} alt="" loading="lazy" />
+        // A window-sized screenshot shrunk to a card is texture, not a
+        // picture: the frame shows its top-left corner (title, view tabs,
+        // first rows) at a readable scale, on a tinted mat.
+        <div className={`${styles.cardImage} ${styles.cardFrame}`}>
+          <img className={styles.cardShot} src={hero} alt="" loading="lazy" />
+        </div>
       ) : entry.excerpt ? (
         <CardExcerpt entry={entry} />
       ) : (
@@ -337,23 +342,20 @@ function Card({ entry, onOpen, onChanged }: { entry: PackEntry; onOpen: () => vo
       <div className={styles.cardBody}>
         <div className={styles.cardHead}>
           <span className={styles.cardName}>{entry.name}</span>
-          <TierBadge tier={entry.tier} />
+          {/* Provenance only when it tells packs apart: every bundled pack is
+              official, so the badge marks the exceptions instead. */}
+          {entry.tier !== "official" && <TierBadge tier={entry.tier} />}
           {!isOfficialSource(entry.source) && <SourceBadge />}
         </div>
         <p className={styles.cardSummary}>{entry.summary}</p>
-        <div className={styles.cardMeta}>
-          <span>{KIND_ONE[entry.kind]}</span>
-          <span>·</span>
-          <span>{entry.author.name || "unknown author"}</span>
-          <span>·</span>
-          <span className={styles.mono}>v{entry.version}</span>
-        </div>
         <div className={styles.cardFoot}>
-          <span className={styles.cardTags}>{entry.tags.slice(0, 3).map((t) => <span key={t} className={styles.tag}>{t}</span>)}</span>
+          <span className={styles.cardMeta} title={entry.tags.length ? entry.tags.join(", ") : undefined}>
+            {KIND_ONE[entry.kind]} · {entry.author.name || "unknown author"} · v{entry.version}
+          </span>
           {entry.needs_newer_app ? (
             <span className={styles.note} title={`Needs Cortex ${entry.min_cortex ?? ""} or newer`}>Needs a newer app</span>
           ) : state === "installed" ? (
-            <span className={styles.installedMark}><CheckSquareIcon size={12} /> Installed</span>
+            <span className={styles.installedMark}><CheckIcon size={13} /> Installed</span>
           ) : (
             <button className={`${styles.btn} ${state === "new" ? styles.btnPrimary : ""}`} disabled={busy} onClick={quickInstall}
               title={state === "update" ? `Update to v${entry.version}; files you edited are kept` : "Install into this vault; never overwrites your files"}>
@@ -542,10 +544,12 @@ function PackPage({ entry, onBack, onChanged }: { entry: PackEntry; onBack: () =
     <section className={styles.section} aria-label={entry.name}>
       <button className={styles.back} onClick={onBack}><ChevronLeftIcon size={13} /> All templates</button>
       <div className={styles.packHead}>
-        <span className={styles.packGlyph}><KindIcon kind={entry.kind} size={20} /></span>
+        <span className={styles.packGlyph}>
+          {preview?.collections[0]?.icon ? <span className={styles.packEmoji}>{preview.collections[0].icon}</span> : <KindIcon kind={entry.kind} size={20} />}
+        </span>
         <div className={styles.packTitle}>
           <h2 className={styles.sectionTitle}>{entry.name} <TierBadge tier={entry.tier} />{!official && <> <SourceBadge /></>}</h2>
-          <div className={styles.cardMeta}>
+          <div className={styles.packMeta}>
             <span>{KIND_ONE[entry.kind]}</span>
             <span>·</span>
             <span className={styles.mono}>v{entry.version}</span>
@@ -753,6 +757,7 @@ function Gallery({ images, name }: { images: string[]; name: string }) {
           onClick={() => setBig(true)}
           title="Click to enlarge"
         />
+        <button className={styles.galleryExpand} onClick={() => setBig(true)} tabIndex={-1}>Enlarge</button>
         {n > 1 && (
           <>
             <button className={`${styles.galleryArrow} ${styles.galleryPrev}`} onClick={() => go(-1)} aria-label="Previous screenshot" tabIndex={-1}><ChevronLeftIcon size={16} /></button>
@@ -863,18 +868,35 @@ function Glance({ preview }: { preview: PackPreview }) {
   const seeds = preview.collections.reduce((n, c) => n + c.seeds, 0);
   const views = preview.collections.flatMap((c) => c.views.map((v) => ({ ...v, coll: c.title || c.name })));
   const manyColls = preview.collections.length > 1;
+  // Two labelled rows: the views you get, then what else comes with them, so
+  // a view name is not mistaken for a count (or a button).
+  const contents = [
+    manyColls && <span key="colls" className={styles.chip}><DatabaseIcon size={12} /> {plural(preview.collections.length, "collection")}</span>,
+    props > 0 && <span key="props" className={styles.chip}><TextLinesIcon size={12} /> {plural(props, "property", "properties")}</span>,
+    seeds > 0 && <span key="seeds" className={styles.chip}><DatabaseIcon size={12} /> {plural(seeds, "example row")}</span>,
+    preview.templates.length > 0 && <span key="tpls" className={styles.chip}><TemplateIcon size={12} /> {plural(preview.templates.length, "note template")}</span>,
+    ...preview.includes.map((id) => <span key={`inc-${id}`} className={styles.chip}><FolderIcon size={12} /> {id}</span>),
+  ].filter(Boolean);
   return (
     <div className={styles.glance} aria-label="At a glance">
-      {manyColls && <span className={styles.chip}><DatabaseIcon size={12} /> {plural(preview.collections.length, "collection")}</span>}
-      {props > 0 && <span className={styles.chip}><TextLinesIcon size={12} /> {plural(props, "property", "properties")}</span>}
-      {views.map((v, i) => (
-        <span key={`${v.coll}-${v.name}-${i}`} className={`${styles.chip} ${styles.chipView}`} title={`${v.type} view${manyColls ? ` in ${v.coll}` : ""}`}>
-          {viewTypeIcon(v.type)} {v.name}
-        </span>
-      ))}
-      {seeds > 0 && <span className={styles.chip}><DatabaseIcon size={12} /> {plural(seeds, "example row")}</span>}
-      {preview.templates.length > 0 && <span className={styles.chip}><TemplateIcon size={12} /> {plural(preview.templates.length, "note template")}</span>}
-      {preview.includes.map((id) => <span key={id} className={styles.chip}><FolderIcon size={12} /> {id}</span>)}
+      {views.length > 0 && (
+        <div className={styles.glanceRow}>
+          <span className={styles.glanceLabel}>Views</span>
+          <div className={styles.glanceItems}>
+            {views.map((v, i) => (
+              <span key={`${v.coll}-${v.name}-${i}`} className={styles.viewName} title={`${v.type} view${manyColls ? ` in ${v.coll}` : ""}`}>
+                {viewTypeIcon(v.type)} {v.name}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+      {contents.length > 0 && (
+        <div className={styles.glanceRow}>
+          <span className={styles.glanceLabel}>Includes</span>
+          <div className={styles.glanceItems}>{contents}</div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { niceTicks, compactNumber, fullNumber, xLabel, sortXs, orderSeries, toggleSelection } from "./chartMath.ts";
+import { niceTicks, compactNumber, fullNumber, allIntegers, xLabel, sortXs, orderSeries, toggleSelection } from "./chartMath.ts";
 
 test("axis ticks land on round numbers past the maximum", () => {
   assert.deepEqual(niceTicks(0, 6900), [0, 2000, 4000, 6000, 8000]);
@@ -59,4 +59,21 @@ test("a fitted axis with one point still has a range", () => {
   const ticks = niceTicks(72, 72, 4, "fit");
   assert.ok(ticks.length >= 2, "never a zero-height axis");
   assert.ok(ticks[0] <= 72 && ticks[ticks.length - 1] >= 72, "and the point is on it");
+});
+
+test("a count axis steps by whole numbers", () => {
+  assert.deepEqual(niceTicks(0, 1, 4, "zero", true), [0, 1]);
+  assert.deepEqual(niceTicks(0, 3, 4, "zero", true), [0, 1, 2, 3]);
+  assert.deepEqual(niceTicks(0, 7, 4, "zero", true), [0, 2, 4, 6, 8]);
+  assert.deepEqual(niceTicks(0, 9, 4, "zero", true), [0, 5, 10]);
+  assert.deepEqual(niceTicks(0, 38, 4, "zero", true), [0, 10, 20, 30, 40]);
+  assert.ok(niceTicks(0, 0, 4, "zero", true).every(Number.isInteger));
+  assert.equal(allIntegers([0, 2, 5]), true);
+  assert.equal(allIntegers([0, 2.5]), false);
+});
+
+test("a small fraction keeps its second decimal", () => {
+  assert.equal(compactNumber(0.25), "0.25");
+  assert.equal(compactNumber(0.5), "0.5");
+  assert.equal(compactNumber(7.5), "7.5");
 });

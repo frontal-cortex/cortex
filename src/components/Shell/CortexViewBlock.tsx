@@ -12,7 +12,7 @@ import { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, use
 import { insertOrUpdateBlockForSlashMenu } from "@blocknote/core/extensions";
 import { createReactBlockSpec, DefaultReactSuggestionItem } from "@blocknote/react";
 import { commands, ViewTable, ViewColumn, ViewGroup, PropType, PropertyDef, ChartResult, Stat, StatsResult } from "../../lib/commands";
-import { CloseIcon, OpenIcon, PanelRightIcon, TableIcon, BoardIcon, CalendarIcon, GalleryIcon, ListIcon, ChartIcon, StatsIcon, TrackerIcon, TimelineIcon, CheckIcon, GearIcon, MinusIcon } from "./icons";
+import { CloseIcon, OpenIcon, PanelRightIcon, TableIcon, BoardIcon, CalendarIcon, GalleryIcon, ListIcon, ChartIcon, StatsIcon, TrackerIcon, TimelineIcon, CheckIcon, GearIcon, MinusIcon, MoreIcon } from "./icons";
 import { SelectCell } from "./SelectCell";
 import { TrackerView } from "./TrackerView";
 import { TimelineView } from "./TimelineView";
@@ -30,6 +30,10 @@ import { NotePathContext, NoteTitleContext } from "./ButtonBlock";
 import { StatsEditor } from "./StatsEditor";
 import { Deferred } from "./Deferred";
 import { friendlyDateValue } from "../../lib/displayDate";
+import { numberFormat as sharedNumberFormat, percentNumber, plainNumber } from "../../lib/numberFormat";
+import { displayName, inlineName } from "../../lib/displayName";
+import { fitColumns } from "../../lib/fitColumns";
+import { useElementWidth } from "./useElementWidth";
 import { resolveSeedValue } from "../../lib/seedValues";
 import { XYChart, seriesColor } from "./XYChart";
 import { FilterText } from "./FilterBuilder";
@@ -131,7 +135,7 @@ function ColumnHeader({ col, canType, onSetType, onSetFormat, onRename, onDelete
     if (name && name !== col.key) { onRename(name); setOpen(false); }
   };
 
-  if (!canType) return <span>{col.key}</span>;
+  if (!canType) return <span title={col.key}>{displayName(col.key)}</span>;
 
   const current = col.schema?.type;
   const computed = isComputedColumn(col);
@@ -147,8 +151,8 @@ function ColumnHeader({ col, canType, onSetType, onSetFormat, onRename, onDelete
   const blurOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); };
   return (
     <div className={styles.colHeader} ref={ref}>
-      <button className={styles.colHeaderBtn} onClick={() => setOpen((o) => !o)} title={computed ? computedLabel : "Property type"}>
-        {col.key}
+      <button className={styles.colHeaderBtn} onClick={() => setOpen((o) => !o)} title={computed ? computedLabel : `${col.key} · property type`}>
+        {displayName(col.key)}
       </button>
       {open && (
         <div className={styles.colMenu}>
@@ -462,20 +466,10 @@ function formatCell(v: unknown): string {
   return String(v);
 }
 
-function fmtNum(n: number): string {
-  if (!isFinite(n)) return "—";
-  return Number.isInteger(n) ? String(n) : n.toFixed(1);
-}
-
-/** Building an Intl.NumberFormat is far dearer than using one: a table of
- *  amounts made one per cell. One per option set, made once. */
-const numberFormats = new Map<string, Intl.NumberFormat>();
-function nf(min: number, max: number): Intl.NumberFormat {
-  const key = `${min}:${max}`;
-  let f = numberFormats.get(key);
-  if (!f) { f = new Intl.NumberFormat(undefined, { minimumFractionDigits: min, maximumFractionDigits: max }); numberFormats.set(key, f); }
-  return f;
-}
+/** Every number a view shows goes through lib/numberFormat, so a donut's
+ *  total and the stat tile beside it say the same 1,549.09. */
+const fmtNum = plainNumber;
+const nf = sharedNumberFormat;
 
 /** Number display formats a schema can declare (`format:`). */
 const NUMBER_FORMATS: { value: string; label: string }[] = [
@@ -505,7 +499,7 @@ function numberFormat(c: ViewColumn): string | undefined {
 export function formatNumber(n: number, schema: PropertyDef | undefined): string {
   const unit = schema?.unit ?? "";
   switch (schema?.format) {
-    case "percent": return `${fmtNum(n)}%`;
+    case "percent": return percentNumber(n);
     case "currency": return `${unit}${nf(2, 2).format(n)}`;
     case "integer": return nf(0, 0).format(n);
     case "decimal": return nf(1, 1).format(n);
@@ -681,7 +675,7 @@ function RoundChart({ chart }: { chart: ChartResult }) {
       : `M${cx},${cy} L${pt(R, a0)} A${R},${R} 0 ${large} 1 ${pt(R, a1)} Z`;
   };
   const active = hover ?? focus;
-  const pct = (y: number) => `${fmtNum((y / total) * 100)}%`;
+  const pct = (y: number) => percentNumber((y / total) * 100);
   const labelText = (arc: { x: string; y: number }) => {
     switch (chart.labels) {
       case "value": return fmtNum(arc.y);
@@ -702,7 +696,23 @@ function RoundChart({ chart }: { chart: ChartResult }) {
   const current = active !== null ? arcs[active] : null;
   const caption = current
     ? `${current.x}: ${fmtNum(current.y)} · ${pct(current.y)}`
-    : `${chart.yLabel} by ${chart.xLabel} · ${slices.length} slice${slices.length === 1 ? "" : "s"} · total ${fmtNum(total)}`;
+    : `${displayName(chart.yLabel)} by ${displayName(chart.xLabel)}, total ${fmtNum(total)}`;
+  // A slice's label is drawn whole or not at all: a cut name ("Groceri…") is
+  // worse than none. Whatever does not fit is said by the legend instead,
+  // which then shows even when the spec turned it off.
+  const rad = donut ? (R + r) / 2 : R * 0.62;
+  const sliceText = arcs.map((arc) => {
+    if (chart.labels === "none" || arc.y / total < 0.06) return "";
+    const mid = (arc.a0 + arc.a1) / 2;
+    // About 6.5 units a character. The text runs horizontally: at the ring's
+    // sides that is across the band, whose width is the ring's thickness; at
+    // the top and bottom, along it.
+    const across = donut ? (R - r) / Math.max(0.25, Math.abs(Math.cos(mid))) : 2 * (R - rad * Math.abs(Math.cos(mid)));
+    const room = Math.floor(Math.min(donut ? 60 : 90, rad * (arc.a1 - arc.a0), across - 4) / 6.5);
+    const full = labelText(arc);
+    return full.length <= room ? full : "";
+  });
+  const showLegend = chart.legend || (chart.labels !== "none" && sliceText.some((t) => !t));
   if (arcs.length === 0) return <div className={styles.stub}>Nothing to draw — every value is zero or empty.</div>;
   return (
     <div className={`${styles.chartWrap} ${styles.roundWrap} ${chartHeightClass(chart)}`}>
@@ -735,18 +745,9 @@ function RoundChart({ chart }: { chart: ChartResult }) {
             </path>
           );
         })}
-        {chart.labels !== "none" && arcs.map((arc) => {
-          if (arc.y / total < 0.06) return null;
+        {arcs.map((arc) => {
+          const text = sliceText[arc.i];
           const mid = (arc.a0 + arc.a1) / 2;
-          const rad = donut ? (R + r) / 2 : R * 0.62;
-          // As many characters as fit inside the slice (about 6.5 units a
-          // character), and none when that is under three. The text runs
-          // horizontally: at the ring's sides that is across the band, whose
-          // width is the ring's thickness; at the top and bottom, along it.
-          const across = donut ? (R - r) / Math.max(0.25, Math.abs(Math.cos(mid))) : 2 * (R - rad * Math.abs(Math.cos(mid)));
-          const room = Math.floor(Math.min(donut ? 60 : 90, rad * (arc.a1 - arc.a0), across - 4) / 6.5);
-          const full = labelText(arc);
-          const text = full.length > room ? (room >= 3 ? full.slice(0, room - 1) + "…" : "") : full;
           return text ? (
             // Kept inside the drawing: a label on the left or right of the ring
             // would otherwise run past the edge and be cut off.
@@ -762,7 +763,7 @@ function RoundChart({ chart }: { chart: ChartResult }) {
           </>
         )}
       </svg>
-      {chart.legend && (
+      {showLegend && (
         <ul className={styles.legend}>
           {arcs.map((arc) => (
             <li
@@ -779,7 +780,9 @@ function RoundChart({ chart }: { chart: ChartResult }) {
           ))}
         </ul>
       )}
-      <div className={styles.count}>{caption}</div>
+      {/* The heading above names the chart; a pie (no centre to say it in)
+          names the slice being pointed at. */}
+      {!donut && current && <div className={styles.count}>{caption}</div>}
     </div>
   );
 }
@@ -794,7 +797,7 @@ function statText(s: Stat): string {
   if (s.value === null) return friendlyDateValue(s.text) ?? s.text;
   const n = s.value;
   switch (s.format) {
-    case "percent": case "progress": case "ring": return `${fmtNum(n)}%`;
+    case "percent": case "progress": case "ring": return percentNumber(n);
     case "currency": return nf(2, 2).format(n);
     case "integer": return nf(0, 0).format(n);
     case "decimal": return nf(1, 1).format(n);
@@ -812,7 +815,7 @@ export function StatsView({ stats }: { stats: StatsResult }) {
         <div key={`${s.label}-${i}`} className={`${styles.statTile} ${s.error ? styles.statError : ""}`} title={s.error ?? undefined}>
           <div className={styles.statValue}>
             {s.format === "ring" && s.value !== null
-              ? <Ring inside size={56} pct={s.value} text={`${fmtNum(s.value)}%`} />
+              ? <Ring inside size={56} pct={s.value} text={percentNumber(s.value)} />
               : statText(s)}
           </div>
           <div className={styles.statLabel}>{s.label}</div>
@@ -1003,6 +1006,33 @@ function colClass(c: ViewColumn): string {
   return styles.colText;
 }
 
+/** The width a list row's actions take: open-to-the-side, open and the menu,
+ *  or the menu alone. Fixed, so a heading row can line up with the rows. */
+const LIST_ACTIONS_OPEN = 64;
+const LIST_ACTIONS = 24;
+
+/** About how wide a list line's field runs. */
+function listFieldWidth(c: ViewColumn): number {
+  if (alignsRight(c)) return 72;
+  if (isDateColumn(c)) return 90;
+  return isSelectColumn(c) ? 104 : 120;
+}
+
+/** Below this width a table is in a dashboard column, not on its own page:
+ *  it fits its columns to the room instead of scrolling sideways. */
+const FIT_BELOW = 720;
+
+/** About how wide a column's cells run, by what they hold — enough to decide
+ *  which columns fit without measuring a table that has not been drawn. */
+function estimateWidth(c: ViewColumn): number {
+  const t = c.schema?.type;
+  if (c.ty === "bool" || t === "checkbox") return 56;
+  if (isDateColumn(c)) return 96;
+  if (alignsRight(c)) return 84;
+  if (isSelectColumn(c)) return 112;
+  return 140;
+}
+
 /** A column of plain numbers — its header, cells and totals sit on the right, so
  *  the digits line up. A bar, ring or stars keeps its own layout. */
 function alignsRight(c: ViewColumn): boolean {
@@ -1074,7 +1104,7 @@ function formatSummary(c: ViewColumn, func: string, v: unknown): string {
   if (v === null || v === undefined || v === "") return "—";
   const n = toNumber(v);
   if (n === null) return formatCell(v);
-  if (func === "percent_checked") return `${fmtNum(n)}%`;
+  if (func === "percent_checked") return percentNumber(n);
   if (func === "count" || func === "empty" || func === "not_empty") return fmtNum(n);
   return c.schema && numberFormat(c) && !["stars", "progress", "ring"].includes(c.schema.format ?? "")
     ? formatNumber(n, c.schema)
@@ -1217,7 +1247,7 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
   // reorder (a reload) or the rows above it fold away.
   const activeRowId = useRef<string | null>(null);
 
-  const cols = table.columns;
+  const allCols = table.columns;
   const schemaKey = collectionKey(source);
   const canOpen = source.startsWith("collections/");
 
@@ -1237,6 +1267,22 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
   const [live, setLive] = useState<{ key: string; width: number } | null>(null);
   useEffect(() => { setLive(null); }, [spec]);
   const widthOf = (c: ViewColumn): number | undefined => (live?.key === c.key ? live.width : specWidths[c.key]);
+
+  // In a dashboard column a table keeps its title readable and leaves out the
+  // columns that do not fit, whole and from the end, instead of showing a
+  // half-cut column at the edge; the header says how many are left out. A
+  // page-wide table scrolls sideways as before.
+  const [wrapRef, wrapWidth] = useElementWidth<HTMLDivElement>();
+  const cols = useMemo(() => {
+    if (wrapWidth === 0 || wrapWidth >= FIT_BELOW || allCols.length < 2) return allCols;
+    const [first, ...rest] = allCols;
+    const n = fitColumns(wrapWidth, rest.map((c) => specWidths[c.key] ?? estimateWidth(c)), {
+      reserved: 28 + 52 + (schemaKey ? 36 : 0),
+      titleMin: Math.min(specWidths[first.key] ?? 160, 160),
+    });
+    return [first, ...rest.slice(0, n)];
+  }, [allCols, wrapWidth, specWidths, schemaKey]);
+  const leftOut = allCols.filter((c) => !cols.includes(c));
   const writeWidth = (key: string, width: number | null) => {
     if (!onSpecChange) return;
     commands.parseViewSpec(spec)
@@ -1292,7 +1338,7 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
   // ── Grouping: one section per value of `group:`, in the property's option
   // order, then other values, then the rows with none. Same buckets as the board.
   const groupField = peek(spec, "group");
-  const groupCol = groupField ? cols.find((c) => c.key === groupField) : undefined;
+  const groupCol = groupField ? allCols.find((c) => c.key === groupField) : undefined;
   // `rows` is the table as shown, top to bottom — group by group, a folded
   // group left out. The keyboard's row index is an index into this list, so
   // arrows, Tab and the focus effect see one flat grid across every <tbody>.
@@ -1782,7 +1828,7 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
         <BulkBar
           count={selected.size}
           busy={bulkBusy}
-          columns={cols.filter((c) => cellEditable(c) && !isRangeColumn(c) && c.schema?.type !== "files")}
+          columns={allCols.filter((c) => cellEditable(c) && !isRangeColumn(c) && c.schema?.type !== "files")}
           onSet={setSelectedCells}
           onDuplicate={duplicateSelected}
           onDelete={deleteSelected}
@@ -1801,8 +1847,8 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
 
   if (isPhone) {
     // The title, then the first three other columns that carry a value.
-    const titleCol = cols.find((c) => c.key === "title") ?? cols.find((c) => c.key !== "$body" && c.key !== "id");
-    const cardCols = cols.filter((c) => c !== titleCol && c.key !== "$body" && c.key !== "id").slice(0, 3);
+    const titleCol = allCols.find((c) => c.key === "title") ?? allCols.find((c) => c.key !== "$body" && c.key !== "id");
+    const cardCols = allCols.filter((c) => c !== titleCol && c.key !== "$body" && c.key !== "id").slice(0, 3);
     const renderCard = (row: ViewTable["rows"][number]) => (
       <div key={row.id} className={styles.rowCard} role="listitem">
         <div
@@ -1815,7 +1861,7 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
           <div className={styles.rowCardTitle}>{(titleCol && formatCell(row.cells[titleCol.key])) || "Untitled"}</div>
           {cardCols.filter((c) => hasValue(row.cells[c.key])).map((c) => (
             <div key={c.key} className={styles.rowCardField}>
-              <span className={styles.rowCardKey}>{c.key}</span>
+              <span className={styles.rowCardKey}>{displayName(c.key)}</span>
               {isSelectColumn(c)
                 ? <SelectCell value={row.cells[c.key]} options={c.schema!.options ?? []} multi={c.schema!.type === "multi_select"} editable={false} onChange={() => {}} />
                 : <span className={styles.rowCardValue}>{displayCell(c, row.cells[c.key])}</span>}
@@ -1835,14 +1881,14 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
       </div>
     );
     return (
-      <div className={styles.tableWrap}>
+      <div className={styles.tableWrap} ref={wrapRef}>
         <div className={styles.cardList} role="list" aria-label="Rows">
           {!groupField && rows.map(renderCard)}
           {groupField && sections.map((s) => (
             <div key={s.key} className={styles.cardGroup}>
               <button className={styles.groupToggle} onClick={() => toggleGroup(s.key)} aria-expanded={!s.folded}>
                 <span className={`${styles.groupChevron} ${s.folded ? styles.groupChevronFolded : ""}`}>▾</span>
-                <span className={styles.groupTitle}>{s.key === "—" ? `No ${groupField}` : s.label}</span>
+                <span className={styles.groupTitle}>{s.key === "—" ? `No ${inlineName(groupField)}` : s.label}</span>
                 <span className={styles.groupCount}>{s.rows.length}</span>
                 {s.summary && <span className={styles.groupSummaryInline}>{groupSummaryText(cols, table.summaryFunctions, s.summary)}</span>}
               </button>
@@ -1865,7 +1911,7 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
   }
 
   return (
-    <div className={styles.tableWrap}>
+    <div className={`${styles.tableWrap} ${leftOut.length ? styles.tableFitted : ""}`} ref={wrapRef}>
       <table
         className={`${styles.table} ${selected.size > 0 ? styles.hasSelection : ""}`}
         ref={tableRef}
@@ -1916,14 +1962,20 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
             {schemaKey && (
               <th className={styles.addPropCol}>
                 <AddPropertyHeader
-                  columns={cols}
+                  columns={allCols}
                   onAdd={(prop) =>
                     commands.upsertProperty(schemaKey, prop)
                       .then(onChanged).catch((e) => setErr(String(e)))}
                 />
               </th>
             )}
-            <th className={styles.rowActionCol} />
+            <th className={styles.rowActionCol}>
+              {leftOut.length > 0 && (
+                <span className={styles.moreCols} title={`Not shown at this width: ${leftOut.map((c) => displayName(c.key)).join(", ")}`}>
+                  +{leftOut.length}
+                </span>
+              )}
+            </th>
           </tr>
         </thead>
         {!groupField && <tbody>{rows.map(renderRow)}</tbody>}
@@ -1933,7 +1985,7 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
               <td colSpan={colCount}>
                 <button className={styles.groupToggle} onClick={() => toggleGroup(s.key)} aria-expanded={!s.folded}>
                   <span className={`${styles.groupChevron} ${s.folded ? styles.groupChevronFolded : ""}`}>▾</span>
-                  <span className={styles.groupTitle}>{s.key === "—" ? `No ${groupField}` : s.label}</span>
+                  <span className={styles.groupTitle}>{s.key === "—" ? `No ${inlineName(groupField)}` : s.label}</span>
                   <span className={styles.groupCount}>{s.rows.length}</span>
                   {s.folded && s.summary && <span className={styles.groupSummaryInline}>{groupSummaryText(cols, table.summaryFunctions, s.summary)}</span>}
                 </button>
@@ -2390,7 +2442,7 @@ export function BoardView({ table, spec, source, onChanged }: {
                 </div>
                 {fieldCols.filter((c) => hasValue(row.cells[c.key])).map((c) => (
                   <div key={c.key} className={styles.boardCardField}>
-                    <span className={styles.boardCardKey}>{c.key}</span>
+                    <span className={styles.boardCardKey}>{displayName(c.key)}</span>
                     {isSelectColumn(c) ? (
                       <SelectCell
                         value={row.cells[c.key]}
@@ -2756,7 +2808,7 @@ export function CalendarView({ table, spec, source, onChanged, onModeChange }: {
             ))}
           </div>
         )}
-        <span className={styles.calField}>by {dateField}{endField ? ` → ${endField}` : ""}</span>
+        <span className={styles.calField}>by {inlineName(dateField)}{endField ? ` → ${inlineName(endField)}` : ""}</span>
       </div>
       {isPhone ? (
         <>
@@ -2875,7 +2927,7 @@ export function GalleryView({ table, spec, source, onChanged }: {
                   )}
                   {rest.map((c) => (
                     <div key={c.key} className={`${styles.galleryField} ${styles.galleryLine}`}>
-                      <span className={styles.galleryKey}>{c.key}</span>
+                      <span className={styles.galleryKey}>{displayName(c.key)}</span>
                       {isSelectColumn(c)
                         ? <SelectCell value={row.cells[c.key]} options={c.schema!.options ?? []}
                             multi={c.schema!.type === "multi_select"} editable={false} onChange={() => {}} />
@@ -2934,7 +2986,7 @@ export function GalleryView({ table, spec, source, onChanged }: {
                   {isSelectColumn(c)
                     ? <SelectCell value={row.cells[c.key]} options={c.schema!.options ?? []}
                         multi={c.schema!.type === "multi_select"} editable={false} onChange={() => {}} />
-                    : <span><span className={styles.galleryKey}>{c.key}</span>{displayCell(c, row.cells[c.key])}</span>}
+                    : <span><span className={styles.galleryKey}>{displayName(c.key)}</span>{displayCell(c, row.cells[c.key])}</span>}
                 </div>
               ))}
             </div>
@@ -2966,7 +3018,16 @@ export function ListView({ table, spec, source, onChanged, onFind }: {
   // Pills and text first, then dates, numbers last: the numbers end every line
   // at the same edge, so a column of amounts reads down the right.
   const rank = (c: ViewColumn) => (alignsRight(c) ? 2 : isDateColumn(c) ? 1 : 0);
-  const fieldCols = cardFields(table, spec, [titleField], 3).slice(0, 3).sort((a, b) => rank(a) - rank(b));
+  // In a narrow column the title keeps 40% of the line and the fields that do
+  // not fit beside it are left out, in reverse of their order, rather than
+  // squeezing every name to "Almon…".
+  const [listRef, listWidth] = useElementWidth<HTMLDivElement>();
+  const fieldCols = useMemo(() => {
+    const candidates = cardFields(table, spec, [titleField], 3).slice(0, 3);
+    const n = fitColumns(listWidth, candidates.map(listFieldWidth), { reserved: (canOpen ? LIST_ACTIONS_OPEN : LIST_ACTIONS) + 16, titleMin: 96 });
+    return candidates.slice(0, n).sort((a, b) => rank(a) - rank(b));
+  }, [table, spec, titleField, listWidth, canOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  const numberCols = fieldCols.filter(alignsRight);
   const [menuRow, setMenuRow] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [templatesVersion, setTemplatesVersion] = useState(0);
@@ -3002,7 +3063,8 @@ export function ListView({ table, spec, source, onChanged, onFind }: {
             <span className={styles.listTitle}>{formatCell(row.cells[titleField])}</span>
           )}
           <span className={styles.listChips}>
-            {fieldCols.filter((c) => hasValue(row.cells[c.key])).map((c) => (
+            {/* A number keeps its slot when empty, so a column of amounts lines up. */}
+            {fieldCols.filter((c) => alignsRight(c) || hasValue(row.cells[c.key])).map((c) => (
               isSelectColumn(c)
                 ? <span key={c.key} className={styles.listPills}>
                     <SelectCell value={row.cells[c.key]} options={c.schema!.options ?? []}
@@ -3010,11 +3072,11 @@ export function ListView({ table, spec, source, onChanged, onFind }: {
                   </span>
                 : alignsRight(c) || isDateColumn(c)
                   // A number or a date says what it is: no box, no label (it is in the tooltip).
-                  ? <span key={c.key} className={alignsRight(c) ? styles.listNumber : styles.listDate} title={c.key}>
-                      {displayCell(c, row.cells[c.key])}
+                  ? <span key={c.key} className={alignsRight(c) ? styles.listNumber : styles.listDate} title={displayName(c.key)}>
+                      {hasValue(row.cells[c.key]) && displayCell(c, row.cells[c.key])}
                     </span>
-                  : <span key={c.key} className={styles.listChip} title={c.key}>
-                      <span className={styles.listChipKey}>{c.key}</span>{displayCell(c, row.cells[c.key])}
+                  : <span key={c.key} className={styles.listChip} title={displayName(c.key)}>
+                      <span className={styles.listChipKey}>{displayName(c.key)}</span>{displayCell(c, row.cells[c.key])}
                     </span>
             ))}
           </span>
@@ -3042,7 +3104,23 @@ export function ListView({ table, spec, source, onChanged, onFind }: {
   );
 
   return (
-    <div className={styles.list} data-find-scope={onFind ? "" : undefined} onKeyDown={(e) => { findKey(e, onFind); }}>
+    <div
+      ref={listRef}
+      className={styles.list}
+      style={{ "--list-actions": `${canOpen ? LIST_ACTIONS_OPEN : LIST_ACTIONS}px` } as React.CSSProperties}
+      data-find-scope={onFind ? "" : undefined}
+      onKeyDown={(e) => { findKey(e, onFind); }}
+    >
+      {/* Numbers in a column get a heading, so "173" says what it counts. */}
+      {numberCols.length > 0 && table.rows.length > 0 && (
+        <div className={`${styles.listRow} ${styles.listHead}`} aria-hidden="true">
+          <span className={styles.listHeadTitle}>{displayName(titleField)}</span>
+          <span className={styles.listChips}>
+            {numberCols.map((c) => <span key={c.key} className={styles.listNumber}>{displayName(c.key)}</span>)}
+          </span>
+          <span className={styles.rowActions} />
+        </div>
+      )}
       {!sections && table.rows.map(renderRow)}
       {sections && sections.map((s) => {
         const folded = collapsed.has(s.key);
@@ -3051,7 +3129,7 @@ export function ListView({ table, spec, source, onChanged, onFind }: {
           <div key={s.key} className={styles.listGroup}>
             <button className={styles.groupToggle} onClick={() => toggleGroup(s.key)} aria-expanded={!folded}>
               <span className={`${styles.groupChevron} ${folded ? styles.groupChevronFolded : ""}`}>▾</span>
-              <span className={styles.groupTitle}>{s.key === "—" ? `No ${groupField}` : s.label}</span>
+              <span className={styles.groupTitle}>{s.key === "—" ? `No ${inlineName(groupField ?? "")}` : s.label}</span>
               <span className={styles.groupCount}>{s.rows.length}</span>
               {summary && <span className={styles.groupSummaryInline}>{summary}</span>}
             </button>
@@ -3317,11 +3395,22 @@ function CortexViewBody({ block, editor }: { block: any; editor: any }) {
   // floats in on hover, or stays while it is being used, so a page of views
   // reads as its data and not as ten toolbars.
   const chromeStuck = editing || settingsOpen || !!error || needsGroup || needsChartFields;
+  // Touch has no hover: there the chrome waits behind one small button.
+  const [chromeOpen, setChromeOpen] = useState(false);
   const hasSettings = isChart || isStats || (!isTracker && !needsGroup);
   const shaped = !!peek(spec, "filter") || !!peek(spec, "sort") || !!search.trim();
 
   return (
-    <div className={`${styles.card} ${chromeStuck ? styles.cardActive : ""}`} contentEditable={false} {...BLOCK_CHROME}>
+    <div className={`${styles.card} ${chromeStuck ? styles.cardActive : ""} ${chromeOpen ? styles.chromeOpen : ""}`} contentEditable={false} {...BLOCK_CHROME}>
+      <button
+        type="button"
+        className={styles.chromeToggle}
+        aria-expanded={chromeOpen || chromeStuck}
+        title="View options"
+        onClick={() => setChromeOpen((o) => !o)}
+      >
+        <MoreIcon size={14} />
+      </button>
       <div className={styles.chrome}>
         <ViewTypeSwitcher current={declaredType} onChange={(t) => applySpec(specWithType(spec, t, table))} />
         <SourcePicker source={source} onPick={(next) => applySpec(specRemove(specSet(spec, "source", next), "columns"))} />
