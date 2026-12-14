@@ -1,6 +1,6 @@
 .embed {
   border: 1px solid var(--border);
-  border-left: 3px solid var(--accent);
+  border-left: 2px solid var(--border-focus);
   border-radius: var(--radius-md);
   background: var(--bg-panel);
   padding: var(--space-2) var(--space-3);
@@ -15,7 +15,7 @@
   margin-bottom: var(--space-1);
 }
 
-/* A quiet kind label: the accent border already says "this is borrowed". */
+/* A quiet kind label: with the frame, it says "this is borrowed". */
 .badge {
   font-family: var(--font-sans);
   font-size: var(--text-2xs);
@@ -84,23 +84,18 @@
   flex: 1;
   font-size: var(--text-sm);
   font-family: var(--font-sans);
-  border: 1px solid var(--border-focus);
+  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--bg-app);
   color: var(--text-primary);
   padding: 4px 8px;
 }
 
-.input:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-
-/* The borrowed note in the page's own face, a step smaller than the page. */
+/* The borrowed note in the page's own face and size: it is text to read,
+   not a thumbnail of it. */
 .content {
-  font-size: 0.9em;
-  color: var(--text-primary);
-  line-height: 1.55;
+  color: var(--text-body);
+  line-height: 1.6;
 }
 
 .content p {

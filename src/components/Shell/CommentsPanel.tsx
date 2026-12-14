@@ -90,6 +90,11 @@ export function CommentsPanel({
               : "Everything is resolved."}
           </p>
         )}
+        {threads.length === 0 && !draft && (
+          <button className={styles.emptyAction} onClick={onNewComment}>
+            <PlusIcon size={12} /> Add comment
+          </button>
+        )}
 
         {shown.map((t) => (
           <ThreadCard

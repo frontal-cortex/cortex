@@ -15,6 +15,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ViewTable, ViewColumn } from "../../lib/commands";
 import { openRow } from "../../lib/rows";
 import { DRAG_THRESHOLD_PX, Point, clamp, distance, pinchFactor, wheelZoomFactor, zoomAnchored } from "../../lib/gestures";
+import { displayName, inlineName } from "../../lib/displayName";
+import { monthSpans, monthLabel, barLabelInside, labelWidth } from "../../lib/timelineAxis";
 import { rangeOf, rangeEnd } from "./PropertyInputs";
 import { TimelineIcon } from "./icons";
 import styles from "./TimelineView.module.css";
@@ -24,7 +26,8 @@ const DAY_PX = 18;
 const MIN_DAY_PX = 4;
 const MAX_DAY_PX = 60;
 const MIN_WEEKS = 8;
-const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** Below this many pixels a day, weekends are too thin to shade. */
+const WEEKEND_MIN_PX = 8;
 
 function parseYmd(s: string): Date {
   const [y, m, d] = s.split("-").map(Number);
@@ -93,8 +96,18 @@ export function TimelineView({ table, spec, source, onStartChange }: Props) {
   const { start: startField, end: endField } = timelineFields(table, spec);
   const canOpen = source.startsWith("collections/");
   const scrollRef = useRef<HTMLDivElement>(null);
+  const headLabelRef = useRef<HTMLDivElement>(null);
   const [focus, setFocus] = useState<number | null>(null);
   const [dayPx, setDayPx] = useState(DAY_PX);
+  // The axis's scroll offset, so the month scrolled partly under the labels
+  // is named for what is left of it rather than cut off mid-word.
+  const [scrollX, setScrollX] = useState(0);
+  const scrollFrame = useRef(0);
+  const onScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    cancelAnimationFrame(scrollFrame.current);
+    scrollFrame.current = requestAnimationFrame(() => setScrollX(el.scrollLeft));
+  };
   const WEEK_PX = dayPx * 7;
 
   // Bar colour: the first select/status property's option colour for the row.
@@ -128,10 +141,14 @@ export function TimelineView({ table, spec, source, onStartChange }: Props) {
 
   const width = weeks * WEEK_PX;
   const xOf = (day: string) => daysBetween(axisStart, parseYmd(day)) * dayPx;
+  const spans = useMemo(() => monthSpans(axisStart, weeks * 7), [axisStart, weeks]);
+  // The label column is as wide as the titles need, within bounds; the CSS
+  // caps it further in a narrow column (--label-cap).
+  const labelFit = useMemo(() => labelWidth([...scheduled, ...unscheduled].map((i) => i.title)), [scheduled, unscheduled]);
 
   const scrollToToday = () => {
     const el = scrollRef.current;
-    if (el) el.scrollLeft = Math.max(0, todayIdx * dayPx - el.clientWidth / 3);
+    if (el) el.scrollLeft = Math.max(0, todayIdx * dayPx - (el.clientWidth - labelW()) / 3);
   };
   // Open on today, and again only when the axis itself moves — a reload with
   // the same span keeps the user's scroll position.
@@ -141,10 +158,7 @@ export function TimelineView({ table, spec, source, onStartChange }: Props) {
   // ── Zoom + pan ──────────────────────────────────────────────────────────────
   // The day under the pointer (or between the fingers) stays put while the
   // scale changes: the scroll position is corrected in the same frame.
-  const labelW = () => {
-    const el = scrollRef.current;
-    return el ? parseFloat(getComputedStyle(el).getPropertyValue("--label-w")) || 0 : 0;
-  };
+  const labelW = () => headLabelRef.current?.offsetWidth ?? 0;
   // The corrected scroll position lands after the render that resizes the
   // axis — set before it, a zoom-in would be clamped to the old width.
   const pendingScroll = useRef<number | null>(null);
@@ -267,35 +281,51 @@ export function TimelineView({ table, spec, source, onStartChange }: Props) {
   const barStyle = (it: Item): React.CSSProperties | undefined =>
     it.color ? { "--bar-bg": `var(--tag-${it.color}-bg)`, "--bar-fg": `var(--tag-${it.color}-fg)` } as React.CSSProperties : undefined;
 
-  const row = (it: Item, idx: number) => (
-    <div
-      key={it.id}
-      className={`${styles.row} ${focus === idx ? styles.rowFocus : ""}`}
-      onMouseEnter={() => setFocus(idx)}
-    >
+  const row = (it: Item, idx: number) => {
+    const left = it.start ? xOf(it.start) : 0;
+    const days = it.start ? daysBetween(parseYmd(it.start), parseYmd(it.end!)) + 1 : 0;
+    // A one-day item is a milestone: a diamond on its day, not a sliver.
+    const milestone = days === 1;
+    const barW = days * dayPx;
+    const inside = !milestone && barLabelInside(barW, it.title);
+    const open = canOpen ? () => openRow(source, it.id) : undefined;
+    return (
       <div
-        className={`${styles.label} ${canOpen ? styles.labelOpen : ""}`}
-        title={it.title}
-        onClick={canOpen ? () => openRow(source, it.id) : undefined}
+        key={it.id}
+        className={`${styles.row} ${focus === idx ? styles.rowFocus : ""}`}
+        onMouseEnter={() => setFocus(idx)}
       >
-        {it.title}
+        <div className={`${styles.label} ${canOpen ? styles.labelOpen : ""}`} title={it.title} onClick={open}>
+          <span className={styles.labelText}>{it.title}</span>
+        </div>
+        <div className={styles.lane} style={{ width }}>
+          {it.start && (
+            <button
+              type="button"
+              className={`${styles.bar} ${milestone ? styles.milestone : ""}`}
+              style={{ ...barStyle(it), left: milestone ? left + dayPx / 2 : left, width: milestone ? undefined : barW }}
+              title={milestone ? `${it.title} · ${it.start}` : `${it.title} · ${it.start} → ${it.end}`}
+              onClick={open}
+              tabIndex={-1}
+            >
+              {inside && <span className={styles.barText}>{it.title}</span>}
+            </button>
+          )}
+          {it.start && !inside && (
+            <span className={styles.barOutside} style={{ left: milestone ? left + dayPx / 2 + 12 : left + barW + 6 }} aria-hidden>
+              {it.title}
+            </span>
+          )}
+        </div>
       </div>
-      <div className={styles.lane} style={{ width }}>
-        {it.start && (
-          <button
-            type="button"
-            className={`${styles.bar} ${it.start === it.end ? styles.barDay : ""}`}
-            style={{ ...barStyle(it), left: xOf(it.start), width: Math.max(dayPx, (daysBetween(parseYmd(it.start), parseYmd(it.end!)) + 1) * dayPx) }}
-            title={it.start === it.end ? `${it.title} · ${it.start}` : `${it.title} · ${it.start} → ${it.end}`}
-            onClick={canOpen ? () => openRow(source, it.id) : undefined}
-            tabIndex={-1}
-          >
-            <span className={styles.barText}>{it.title}</span>
-          </button>
-        )}
-      </div>
-    </div>
-  );
+    );
+  };
+
+  const caption = endField && endField !== startField
+    ? `${displayName(startField)} → ${inlineName(endField)}`
+    : displayName(startField);
+  const showToday = todayIdx >= 0 && todayIdx < weeks * 7;
+  const todayX = todayIdx * dayPx + dayPx / 2;
 
   return (
     <div
@@ -308,27 +338,42 @@ export function TimelineView({ table, spec, source, onStartChange }: Props) {
       <div
         className={styles.scroll}
         ref={scrollRef}
-        style={{ "--week-px": `${WEEK_PX}px` } as React.CSSProperties}
+        data-weekends={dayPx >= WEEKEND_MIN_PX ? "" : undefined}
+        style={{ "--week-px": `${WEEK_PX}px`, "--day-px": `${dayPx}px`, "--label-fit": `${labelFit}px` } as React.CSSProperties}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
         onClickCapture={onClickCapture}
+        onScroll={onScroll}
       >
         <div className={styles.body} style={{ width: `calc(var(--label-w) + ${width}px)` }}>
+          {/* Two tiers, like a printed planner: the months, then each week's
+              Monday. Today is a dot on the axis and a line through the rows —
+              never across the labels. */}
           <div className={styles.header}>
-            <div className={`${styles.label} ${styles.headerLabel}`}>
-              {startField}{endField && endField !== startField ? ` → ${endField}` : ""}
+            <div ref={headLabelRef} className={`${styles.label} ${styles.headerLabel}`} title={caption}>
+              <span className={styles.labelText}>{caption}</span>
             </div>
-            <div className={styles.lane} style={{ width }}>
-              {Array.from({ length: weeks }, (_, w) => {
-                const d = addDays(axisStart, w * 7);
-                return (
+            <div className={styles.axis} style={{ width }}>
+              <div className={styles.months}>
+                {spans.map((m) => {
+                  const shown = Math.min(m.days * dayPx, (m.start + m.days) * dayPx - scrollX);
+                  return (
+                    <span key={m.start} className={styles.month} style={{ left: m.start * dayPx, width: m.days * dayPx }}>
+                      <span className={styles.monthText}>{monthLabel(m.month, m.year, shown)}</span>
+                    </span>
+                  );
+                })}
+              </div>
+              <div className={styles.weeks}>
+                {Array.from({ length: weeks }, (_, w) => (
                   <span key={w} className={styles.week} style={{ left: w * WEEK_PX, width: WEEK_PX }}>
-                    {d.getDate()} {MON[d.getMonth()]}
+                    {addDays(axisStart, w * 7).getDate()}
                   </span>
-                );
-              })}
+                ))}
+              </div>
+              {showToday && <span className={styles.todayDot} style={{ left: todayX }} title={`Today · ${ymd(new Date())}`} />}
             </div>
           </div>
           {scheduled.map((it, i) => row(it, i))}
@@ -338,13 +383,13 @@ export function TimelineView({ table, spec, source, onStartChange }: Props) {
             </div>
           )}
           {unscheduled.map((it, i) => row(it, scheduled.length + i))}
-          {todayIdx >= 0 && todayIdx < weeks * 7 && (
-            <div className={styles.today} style={{ left: `calc(var(--label-w) + ${todayIdx * dayPx + dayPx / 2}px)` }} title={ymd(new Date())} />
+          {showToday && (
+            <div className={styles.today} style={{ left: `calc(var(--label-w) + ${todayX}px)` }} />
           )}
         </div>
       </div>
       {scheduled.length === 0 && unscheduled.length === 0 && (
-        <div className={styles.stub}>Nothing here yet — add a row with a {startField} date.</div>
+        <div className={styles.stub}>Nothing here yet — add a row with a {inlineName(startField)}.</div>
       )}
     </div>
   );

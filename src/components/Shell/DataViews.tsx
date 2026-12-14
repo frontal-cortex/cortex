@@ -22,6 +22,7 @@ import { PlusIcon, TableIcon, BoardIcon, CalendarIcon, GalleryIcon, ListIcon, Ch
 import styles from "./DatabaseView.module.css";
 import { StatsEditor } from "./StatsEditor";
 import { useSourceFields } from "./useSourceFields";
+import { useScrollFade, scrollIntoStrip } from "./useScrollFade";
 import { GearIcon } from "./icons";
 import chartStyles from "./ChartSettings.module.css";
 
@@ -70,21 +71,7 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: P
   const tabsRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   // Which ends of the strip have tabs scrolled out of sight: each gets a fade.
-  const [tabsFade, setTabsFade] = useState({ start: false, end: false });
-  const measureTabs = useCallback(() => {
-    const el = tabsRef.current;
-    if (!el) return;
-    const start = el.scrollLeft > 2, end = el.scrollWidth - el.clientWidth - el.scrollLeft > 2;
-    setTabsFade((f) => (f.start === start && f.end === end ? f : { start, end }));
-  }, []);
-  useEffect(() => {
-    measureTabs();
-    const el = tabsRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(measureTabs);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [measureTabs, views]);
+  const tabsFade = useScrollFade(tabsRef, [views]);
   useEffect(() => {
     if (menuFor === null) return;
     const onDoc = (e: MouseEvent) => {
@@ -198,9 +185,9 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: P
   };
 
   return (
-    <>
+    <div className={styles.views}>
       <div className={styles.tabBar} ref={tabBarRef}>
-        <div className={`${styles.tabs} ${tabsFade.end ? styles.tabsFade : ""} ${tabsFade.start ? styles.tabsFadeStart : ""}`} ref={tabsRef} onScroll={measureTabs}>
+        <div className={styles.tabs} ref={tabsRef} onScroll={tabsFade.onScroll} style={tabsFade.style}>
           {views.map((v, i) => (
             <ViewTab
               key={`${v.name}-${i}`}
@@ -293,7 +280,7 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: P
               : loading ? <div className={styles.stub}>Loading…</div> : null)}
        </ErrorBoundary>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -306,12 +293,7 @@ function ViewTab({ view, active, onClick, onToggleMenu }: {
   // Clear of the strip's edge fades, so the active tab is never the faded one.
   useEffect(() => {
     const el = ref.current, strip = el?.parentElement;
-    if (!active || !el || !strip) return;
-    const pad = 32;
-    if (el.offsetLeft - pad < strip.scrollLeft) strip.scrollLeft = Math.max(0, el.offsetLeft - pad);
-    else if (el.offsetLeft + el.offsetWidth + pad > strip.scrollLeft + strip.clientWidth) {
-      strip.scrollLeft = el.offsetLeft + el.offsetWidth + pad - strip.clientWidth;
-    }
+    if (active && el && strip) scrollIntoStrip(strip, el);
   }, [active]);
   return (
     <div className={`${styles.tab} ${active ? styles.tabActive : ""}`} ref={ref}>

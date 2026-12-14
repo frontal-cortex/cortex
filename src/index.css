@@ -76,6 +76,17 @@ a:focus-visible,
   outline-offset: 1px;
 }
 
+/* Disabled: one treatment (tokens.css --disabled-opacity). Element+pseudo
+   selectors, so a component's own `.x:disabled` still wins — it should use
+   the token too. */
+button:disabled,
+input:disabled,
+textarea:disabled,
+select:disabled {
+  opacity: var(--disabled-opacity);
+  cursor: default;
+}
+
 /* A dialog takes focus so Tab starts inside it, not to invite typing: the
    dialog itself is never ringed, its controls are. */
 [role="dialog"]:focus,
@@ -109,12 +120,48 @@ a:focus-visible,
   outline: none !important;
 }
 
-/* BlockNote's checkbox is 12px wide: a fingertip misses it more often than it
-   hits. On a phone give it a box worth aiming at. */
+/* Checklist boxes. BlockNote's native checkbox is a 12px grey square that
+   reads as disabled; this one is an outlined box in the tertiary tone,
+   centred on the first line of its item, filled with the accent once ticked.
+   The wrapper is one line of the item's text tall, whatever the font size. */
+.bn-block-content[data-content-type="checkListItem"] > div:has(> input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  height: 1.6em;
+}
+.bn-block-content[data-content-type="checkListItem"] input[type="checkbox"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: inline-grid;
+  place-content: center;
+  width: 16px;
+  height: 16px;
+  margin: 0 10px 0 2px;
+  border: 1.5px solid var(--text-tertiary);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) ease, border-color var(--motion-fast) ease;
+}
+.bn-block-content[data-content-type="checkListItem"] input[type="checkbox"]:hover {
+  border-color: var(--text-secondary);
+}
+.bn-block-content[data-content-type="checkListItem"] input[type="checkbox"]:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.bn-block-content[data-content-type="checkListItem"] input[type="checkbox"]:checked::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  background: var(--text-inverse);
+  clip-path: polygon(14% 44%, 0 58%, 40% 96%, 100% 22%, 86% 8%, 39% 66%);
+}
+/* A phone needs a box worth aiming at; the gap beside it widens the target. */
 :root[data-viewport="phone"] .bn-block-content[data-content-type="checkListItem"] input[type="checkbox"] {
-  width: 26px;
-  height: 26px;
-  margin-inline-end: 8px;
+  width: 20px;
+  height: 20px;
+  margin-inline-end: 10px;
 }
 
 /* Strike through a ticked todo based on the LIVE checkbox state. BlockNote keys
@@ -122,6 +169,16 @@ a:focus-visible,
    flickered; the checkbox's own `:checked` is always in sync. */
 .bn-block-content[data-content-type="checkListItem"]:has(input[type="checkbox"]:checked) .bn-inline-content {
   text-decoration: line-through !important;
+  text-decoration-color: var(--text-tertiary) !important;
+  color: var(--text-secondary);
+}
+/* A line through an inline code chip breaks at its padding and sits at the
+   mono face's height, so it reads as damage. An inline-block is not crossed
+   by its parent's line: the chip is dimmed with the rest of the item instead. */
+.bn-block-content[data-content-type="checkListItem"]:has(input[type="checkbox"]:checked) .bn-inline-content code {
+  display: inline-block;
+  max-width: 100%;
+  opacity: 0.75;
 }
 
 /* ── Columns ───────────────────────────────────────────────────────────────

@@ -7,6 +7,9 @@
   flex-wrap: wrap;
   gap: 6px;
   padding: 6px 0 2px;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 .control {
@@ -21,8 +24,10 @@
   background: var(--bg-app);
   color: var(--text-secondary);
   border-radius: var(--radius-sm);
-  font-size: var(--text-xs);
-  padding: 3px 9px;
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 1.35;
+  padding: 3px 10px;
   cursor: pointer;
 }
 
@@ -31,9 +36,10 @@
 }
 
 .chipOn {
-  color: var(--accent);
-  border-color: var(--accent);
+  color: color-mix(in srgb, var(--accent) 65%, var(--text-primary));
+  border-color: color-mix(in srgb, var(--accent) 70%, transparent);
   background: var(--accent-light);
+  font-weight: 500;
 }
 
 .panel {

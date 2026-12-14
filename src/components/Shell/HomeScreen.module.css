@@ -9,9 +9,10 @@
   background: var(--bg-app);
 }
 
+/* Wide enough for three action cards to carry their keys beside the hint. */
 .inner {
   width: 100%;
-  max-width: 920px;
+  max-width: 1000px;
   padding: clamp(var(--space-6), 7vh, 72px) var(--page-inset) var(--space-6);
   display: flex;
   flex-direction: column;
@@ -44,7 +45,10 @@
   gap: var(--space-3);
 }
 
+/* Each card is a container, so its keycaps can step aside when the card is
+   too narrow for them and the hint together. */
 .action {
+  container-type: inline-size;
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -75,22 +79,17 @@
 
 .actionText { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .actionLabel { font-size: var(--text-sm); font-weight: 600; }
+/* Short enough to fit beside the keys; if a narrow card still has too
+   little room, it wraps rather than trailing off. */
 .actionHint {
   font-size: var(--text-xs);
   color: var(--text-tertiary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.35;
 }
 
-.actionKeys {
-  flex-shrink: 0;
-  padding: 1px 5px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  font-family: var(--font-sans);
-  font-size: var(--text-2xs);
-  color: var(--text-tertiary);
+.actionKeys { align-self: center; }
+@container (max-width: 250px) {
+  .actionKeys { display: none !important; }
 }
 
 /* ── Sections ───────────────────────────────────────────────────────────── */
@@ -121,10 +120,13 @@
 }
 
 /* ── Note cards (jump back in, favourites) ──────────────────────────────── */
+/* Pulled out by the cards' own padding, so each icon lines up with the
+   section heading and the action cards above. */
 .noteGrid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   gap: var(--space-2);
+  margin-inline: calc(-1 * var(--space-3) - 1px);
 }
 
 .noteCard {
@@ -169,9 +171,11 @@
 .emoji { font-size: 16px; line-height: 1; }
 
 /* ── Database cards ─────────────────────────────────────────────────────── */
+/* The same three columns as the action cards on a desktop page, so a
+   vault's usual six or nine databases fill whole rows. */
 .dbGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: var(--space-3);
 }
 
@@ -235,5 +239,9 @@
 :root[data-viewport="phone"] .actionText { flex: none; align-items: center; }
 :root[data-viewport="phone"] .actionHint { display: none; }
 :root[data-viewport="phone"] .noteGrid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+/* Four recent notes on a phone, so the databases start above the fold. */
+:root[data-viewport="phone"] .recentGrid > :nth-child(n + 5) { display: none; }
 :root[data-viewport="phone"] .dbGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+/* Two columns: an odd last card takes the whole row instead of sitting alone. */
+:root[data-viewport="phone"] .dbCard:last-child:nth-child(odd) { grid-column: 1 / -1; }
 :root[data-viewport="phone"] .dbCard { min-height: 92px; padding: var(--space-3); }

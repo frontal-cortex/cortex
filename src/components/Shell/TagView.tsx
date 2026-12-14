@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { NoteEntry, TagNode } from "../../lib/commands";
-import { displayTitle } from "../../lib/fileTree";
 import { findTag, hasTag } from "../../lib/tags";
 import { FileIcon, TagIcon, ChevronRightIcon } from "./icons";
-import { folderLabel } from "../../lib/results";
-import { Modal, ModalHeader, Kbd } from "./Modal";
+import { folderLabel, noteName } from "../../lib/results";
+import { Modal, ModalHeader } from "./Modal";
+import { Kbd } from "./Kbd";
 import { ResultRow, ResultKeys } from "./ResultRow";
 import styles from "./TagView.module.css";
 
@@ -104,20 +104,26 @@ export function TagView({ tag, tags, notes, onOpenTag, onNavigate, onClose }: Pr
               index={i}
               active={i === active}
               icon={n.icon ? <span className={styles.emoji}>{n.icon}</span> : <FileIcon />}
-              title={displayTitle(n)}
-              detail={folderLabel(n.path) || undefined}
+              title={noteName(n)}
+              meta={folderLabel(n.path) || undefined}
               tooltip={n.path}
               onActivate={() => setActive(i)}
               onPick={() => onNavigate(n.path)}
-              trail={others.length > 0 && others.slice(0, 3).map((t) => (
-                <button
-                  key={t}
-                  className={styles.rowTag}
-                  tabIndex={-1}
-                  onClick={(e) => { e.stopPropagation(); onOpenTag(t); }}
-                  title={`Open #${t}`}
-                >#{t}</button>
-              ))}
+              // The note's other tags, under its title in the Subtags chips'
+              // shape — what else it is filed under, one click away.
+              detail={others.length > 0 && (
+                <span className={styles.rowTags}>
+                  {others.slice(0, 3).map((t) => (
+                    <button
+                      key={t}
+                      className={styles.rowTag}
+                      tabIndex={-1}
+                      onClick={(e) => { e.stopPropagation(); onOpenTag(t); }}
+                      title={`Open #${t}`}
+                    >#{t}</button>
+                  ))}
+                </span>
+              )}
             />
           );
         })}

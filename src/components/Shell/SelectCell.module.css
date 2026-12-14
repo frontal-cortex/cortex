@@ -14,9 +14,11 @@
   width: 100%;
 }
 
+/* `--select-inset` lets a host line the first pill up with its other values'
+   text (the properties panel's inputs start 7px in). */
 .trigger {
   cursor: pointer;
-  padding: 1px 2px;
+  padding: 1px 2px 1px var(--select-inset, 2px);
   border-radius: var(--radius-sm);
 }
 
@@ -30,27 +32,45 @@
   gap: 3px;
   padding: 1px 8px;
   border-radius: 10px;
+  font-family: var(--font-sans);
   font-size: var(--text-xs);
+  font-weight: 500;
   line-height: 1.5;
   white-space: nowrap;
 }
 
+/* A multi-value's remove button is for the cell being edited: at rest a
+   column of pills each carrying an "×" is noise. Kept in the layout, so the
+   pill does not grow under the pointer. */
 .pillX {
   display: inline-flex;
   align-items: center;
   border: none;
   background: transparent;
   color: inherit;
-  opacity: 0.6;
+  opacity: 0;
   cursor: pointer;
   padding: 0;
+  transition: opacity var(--motion-fast, 0.1s) ease;
 }
 
-.pillX:hover {
+.trigger:hover .pillX,
+.wrap:focus-within .pillX {
+  opacity: 0.6;
+}
+
+.pillX:hover,
+.pillX:focus-visible {
   opacity: 1;
 }
 
-.placeholder,
+/* "Empty" reads the same as an empty text or date field beside it: the
+   placeholder tone, not a fainter one. */
+.placeholder {
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+}
+
 .empty {
   color: var(--text-tertiary);
   font-size: var(--text-sm);
@@ -67,7 +87,7 @@ tr:hover .placeholderQuiet,
 tr:focus-within .placeholderQuiet,
 [class*="row"]:hover .placeholderQuiet,
 [class*="row"]:focus-within .placeholderQuiet {
-  opacity: 0.6;
+  opacity: 1;
 }
 
 .popover {

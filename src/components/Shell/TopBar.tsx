@@ -47,9 +47,7 @@ export function TopBar({
   const behind = status?.behind ?? 0;
   const unsynced = ahead + behind > 0;
 
-  const syncTitle = !hasRemote
-    ? "No remote configured"
-    : syncing
+  const syncTitle = syncing
       ? "Syncing…"
       : unsynced
         ? `Sync — ${ahead} to push, ${behind} to pull`
@@ -89,10 +87,12 @@ export function TopBar({
         <button className={`${styles.action} ${styles.phoneHidden}`} onClick={onOpenGraph} title={`Graph view (${shortcutFor("graph")})`}>
           <GraphIcon size={15} />
         </button>
-        <button
-          className={`${styles.action} ${unsynced ? styles.actionUnsynced : ""} ${hasRemote ? "" : styles.phoneHidden}`}
+        {/* Actions that cannot act here are not shown greyed out: sync waits
+            for a remote (Settings → Git & sync), comments for an open note. */}
+        {hasRemote && <button
+          className={`${styles.action} ${unsynced ? styles.actionUnsynced : ""}`}
           onClick={onSync}
-          disabled={!hasRemote || syncing}
+          disabled={syncing}
           title={syncTitle}
         >
           <span className={syncing ? styles.spin : undefined}><SyncIcon size={15} /></span>
@@ -102,16 +102,15 @@ export function TopBar({
               {behind > 0 && <span>{behind}↓</span>}
             </span>
           )}
-        </button>
-        <button
-          className={`${styles.action} ${commentsOpen && hasNote ? styles.actionOn : ""} ${hasNote ? "" : styles.phoneHidden}`}
+        </button>}
+        {hasNote && <button
+          className={`${styles.action} ${commentsOpen ? styles.actionOn : ""}`}
           onClick={onToggleComments}
-          disabled={!hasNote}
           title={`Toggle comments (${shortcutFor("toggle-comments")})${unresolvedComments ? ` — ${unresolvedComments} open` : ""}`}
         >
           <CommentIcon size={15} />
           {unresolvedComments > 0 && <span className={styles.syncCounts}>{unresolvedComments}</span>}
-        </button>
+        </button>}
         {capabilities().terminal && (
           <button className={`${styles.action} ${rightOpen ? styles.actionOn : ""}`} onClick={onToggleRight} title={`Toggle terminal (${shortcutFor("toggle-terminal")})`}>
             <TerminalIcon size={15} />

@@ -9,7 +9,11 @@
   cursor: pointer;
   color: var(--text-primary);
 }
-.active { background: var(--bg-active); }
+/* Selected: a quiet fill and an accent edge, not a solid block. */
+.active {
+  background: var(--bg-hover);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
 
 .icon {
   display: inline-flex;
@@ -50,13 +54,34 @@
 }
 .active .detail { color: var(--text-secondary); }
 
-/* The query inside a title, and the backend's <mark> in an excerpt. */
+/* The query inside a title, and the backend's <mark> in an excerpt. On the
+   selected row the accent edge already says "here", so the match turns to
+   full-strength text with an accent underline instead of accent on a fill. */
 .mark,
 .detail mark {
   background: none;
   color: var(--accent);
   font-weight: 600;
 }
+.active .mark,
+.active .detail mark {
+  color: var(--text-primary);
+  text-decoration: underline 2px var(--accent);
+  text-underline-offset: 3px;
+}
+
+/* Where a note lives, on the right where the title leaves room — not a
+   second line repeating the same folder under every match. */
+.meta {
+  flex: 0 1 auto;
+  max-width: 40%;
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.active .meta { color: var(--text-secondary); }
 
 .trail {
   display: inline-flex;

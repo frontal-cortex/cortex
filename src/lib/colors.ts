@@ -23,12 +23,24 @@ function normalize(color: string | undefined): TagColor {
     : "gray";
 }
 
+/** The text colour for a pill of this colour. A desktop palette's tag
+ *  foreground is its hue pulled only a quarter of the way to the text colour,
+ *  which on the pill's own wash fell to 2.3–3:1 on half of Omarchy's themes;
+ *  pulled 60% of the way it holds 4.5:1 on every bundled dark theme while the
+ *  hue still shows. (The light palettes' own foreground is too pale to get
+ *  there from here; that is tokens.css's to fix.) The stock themes'
+ *  foregrounds only gain from the same mix. */
+export function tagText(color: string | undefined): string {
+  const c = normalize(color);
+  return `color-mix(in oklab, var(--tag-${c}-fg) 40%, var(--text-primary))`;
+}
+
 /** Inline style for a colored pill, resolving to theme-aware CSS variables. */
 export function tagStyle(color: string | undefined): React.CSSProperties {
   const c = normalize(color);
   return {
     backgroundColor: `var(--tag-${c}-bg)`,
-    color: `var(--tag-${c}-fg)`,
+    color: tagText(c),
   };
 }
 

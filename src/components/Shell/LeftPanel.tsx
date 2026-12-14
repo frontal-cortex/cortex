@@ -1,6 +1,6 @@
 import {
   useState, useEffect, useRef, useMemo, useCallback, forwardRef, useImperativeHandle,
-  KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, Fragment,
+  KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode,
 } from "react";
 import { shortcutFor, SHORTCUTS, ShortcutId, isMac } from "../../lib/keymap";
 import { NoteEntry, SearchHit, AgentBranch, TrashEntry } from "../../lib/commands";
@@ -18,10 +18,11 @@ import {
   GettingStarted, GettingStartedStep, loadGettingStartedDismissed, saveGettingStartedDismissed,
 } from "./GettingStarted";
 import { TreeRow, useRovingRows, useTypeAhead } from "./treeRows";
-import { folderLabel } from "../../lib/results";
+import { folderLabel, withoutTemplates, noteName } from "../../lib/results";
+import { Kbd } from "./Kbd";
 import {
   CloseIcon, StarFilledIcon, PlusIcon, SearchIcon, GraphIcon, GearIcon, ChevronRightIcon,
-  FolderPlusIcon, FileIcon, DatabaseIcon, TrashIcon, SparkleIcon, SortIcon,
+  FolderPlusIcon, FileIcon, DatabaseIcon, TrashIcon, PackageIcon, SortIcon,
 } from "./icons";
 import styles from "./LeftPanel.module.css";
 // The sort menu borrows the context menu's look, so every popover in the tree matches.
@@ -112,10 +113,11 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
     if (!query.trim()) { setSearchResults(null); return; }
     searchTimer.current = setTimeout(async () => {
       try {
-        setSearchResults(await commands.searchNotes(query));
+        // Templates are moulds, not notes: only a query for templates/ finds them.
+        setSearchResults(withoutTemplates(await commands.searchNotes(query), query));
       } catch {
         const q = query.toLowerCase();
-        setSearchResults(notes.filter((n) =>
+        setSearchResults(withoutTemplates(notes, query).filter((n) =>
           n.title.toLowerCase().includes(q) || n.tags.some((t) => t.toLowerCase().includes(q)),
         ).map((n) => ({ ...n, snippet: "" })));
       }
@@ -378,7 +380,7 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
 
     if (searchResults) {
       for (const n of searchResults) {
-        out.push({ id: `result:${n.path}`, kind: "note", label: displayTitle(n), depth: 0, parentId: null, path: n.path, folder: dirOf(n.path) });
+        out.push({ id: `result:${n.path}`, kind: "note", label: noteName(n), depth: 0, parentId: null, path: n.path, folder: dirOf(n.path) });
       }
       return out;
     }
@@ -418,7 +420,7 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
         const note = notes.find((n) => n.path === path);
         if (!note) continue;
         out.push({
-          id: `fav:${path}`, kind: "note", label: displayTitle(note), depth: 1, parentId: pid, path, folder: dirOf(path),
+          id: `fav:${path}`, kind: "note", label: noteName(note), depth: 1, parentId: pid, path, folder: dirOf(path),
           remove: () => onToggleFavorite(path),
         });
       }
@@ -434,7 +436,7 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
     if (recentNotes.length > 0) {
       const pid = section("recent", "Recent");
       if (pid) for (const note of recentNotes) {
-        out.push({ id: `recent:${note.path}`, kind: "note", label: displayTitle(note), depth: 1, parentId: pid, path: note.path, folder: dirOf(note.path) });
+        out.push({ id: `recent:${note.path}`, kind: "note", label: noteName(note), depth: 1, parentId: pid, path: note.path, folder: dirOf(note.path) });
       }
     }
 
@@ -614,7 +616,7 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
           />
           {query
             ? <button className={styles.clearBtn} tabIndex={-1} onClick={() => setQuery("")} title="Clear search"><CloseIcon size={13} /></button>
-            : <kbd className={`${styles.searchKey} kbd-hint`} aria-hidden>/</kbd>}
+            : <Kbd className={styles.searchKey}>/</Kbd>}
         </div>
       </div>
 
@@ -629,25 +631,31 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
         {searchResults ? (
           <div className={styles.searchResults}>
             {searchResults.length === 0 && <p className={styles.empty}>No matches for "{query}"</p>}
+            {searchResults.length > 0 && (
+              <p className={styles.resultCount}>{searchResults.length} {searchResults.length === 1 ? "note" : "notes"}</p>
+            )}
             {searchResults.map((n) => (
-              <Fragment key={n.path}>
-                <LeafRow
-                  id={`result:${n.path}`}
-                  a11y={a11y}
-                  depth={-1}
-                  selected={n.path === selectedPath}
-                  icon={n.icon ? <span className={styles.emoji}>{n.icon}</span> : <FileIcon />}
-                  label={displayTitle(n)}
-                  title={n.path}
-                  onClick={() => onSelect(n.path)}
-                />
-                {/* The title keeps the row's full width; where it lives and the
-                    matched line go underneath. */}
-                <div className={styles.resultSnippet} onClick={() => onSelect(n.path)}>
-                  {folderLabel(n.path) && <span className={styles.resultFolder}>{folderLabel(n.path)}</span>}
-                  {n.snippet && <Snippet text={n.snippet} />}
-                </div>
-              </Fragment>
+              <LeafRow
+                key={n.path}
+                id={`result:${n.path}`}
+                a11y={a11y}
+                depth={-1}
+                selected={n.path === selectedPath}
+                icon={n.icon ? <span className={styles.emoji}>{n.icon}</span> : <FileIcon />}
+                label={noteName(n)}
+                title={n.path}
+                className={styles.resultRow}
+                onClick={() => onSelect(n.path)}
+              >
+                {/* One row, one selection: where the note lives and the
+                    matched line wrap under the title, inside the row. */}
+                {(folderLabel(n.path) || n.snippet) && (
+                  <div className={styles.resultSnippet}>
+                    {folderLabel(n.path) && <span className={styles.resultFolder}>{folderLabel(n.path)}</span>}
+                    {n.snippet && <Snippet text={n.snippet} />}
+                  </div>
+                )}
+              </LeafRow>
             ))}
           </div>
         ) : (
@@ -665,7 +673,7 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
                       depth={0}
                       selected={path === selectedPath}
                       icon={note.icon ? <span className={styles.emoji}>{note.icon}</span> : <FileIcon />}
-                      label={displayTitle(note)}
+                      label={noteName(note)}
                       title={`${path} · Delete unpins`}
                       onClick={() => onSelect(path)}
                       trailing={
@@ -710,7 +718,7 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
                     depth={0}
                     selected={note.path === selectedPath}
                     icon={note.icon ? <span className={styles.emoji}>{note.icon}</span> : <FileIcon />}
-                    label={displayTitle(note)}
+                    label={noteName(note)}
                     hint={dirOf(note.path).replace(/\/$/, "")}
                     title={note.path}
                     onClick={() => onSelect(note.path)}
@@ -768,7 +776,7 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
               label="Templates"
               count={templateTree.length}
               actions={[
-                ...(onOpenMarketplace ? [{ title: `Browse templates (${shortcutFor("marketplace")})`, icon: <SparkleIcon size={13} />, run: onOpenMarketplace }] : []),
+                ...(onOpenMarketplace ? [{ title: `Browse templates (${shortcutFor("marketplace")})`, icon: <PackageIcon size={13} />, run: onOpenMarketplace }] : []),
                 { title: "New template", icon: <PlusIcon size={13} />, run: () => onNewNote("templates") },
               ]}
             >
@@ -798,7 +806,7 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
                   id="action:templates-more"
                   a11y={a11y}
                   depth={0}
-                  icon={<SparkleIcon size={12} />}
+                  icon={<PackageIcon size={12} />}
                   action="Get more templates"
                   title="Browse the template marketplace — note templates and collections, installed as plain files"
                   onClick={onOpenMarketplace}
@@ -861,7 +869,7 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
             onClick={onOpenMarketplace}
             title={`Browse templates (${shortcutFor("marketplace")}) — note templates and collections, installed as plain files`}
           >
-            <SparkleIcon size={15} />
+            <PackageIcon size={15} />
             <span>Templates</span>
           </button>
         )}

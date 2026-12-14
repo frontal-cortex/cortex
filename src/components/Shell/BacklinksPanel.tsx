@@ -144,6 +144,12 @@ export function BacklinksPanel({ path, saving = false, onNavigate }: Props) {
  *  link is; a wall of them buried the next note. */
 const CONTEXTS_SHOWN = 2;
 
+/** A referrer's kind is worth a pill only when it is not a plain note: on a
+ *  list of notes a "note" pill on every row is noise. */
+function kindLabel(type: string | null | undefined): string | null {
+  return type && type !== "note" ? type : null;
+}
+
 function Referrer({ note, onNavigate, action }: { note: Backlink; onNavigate: (path: string) => void; action?: React.ReactNode }) {
   const [all, setAll] = useState(false);
   const shown = all ? note.contexts : note.contexts.slice(0, CONTEXTS_SHOWN);
@@ -154,8 +160,8 @@ function Referrer({ note, onNavigate, action }: { note: Backlink; onNavigate: (p
         <button className={styles.item} onClick={() => onNavigate(note.path)}>
           <LinkIcon />
           <span className={styles.title}>{note.title || "Untitled"}</span>
-          {note.note_type && (
-            <span className={styles.type}>{note.note_type}</span>
+          {kindLabel(note.note_type) && (
+            <span className={styles.type}>{kindLabel(note.note_type)}</span>
           )}
         </button>
         {action}
@@ -195,8 +201,8 @@ function Target({ link, onNavigate }: { link: Outlink; onNavigate: (target: stri
           <LinkIcon />
           <span className={styles.title}>{label || "Untitled"}</span>
           {link.count > 1 && <span className={styles.times}>×{link.count}</span>}
-          {found && link.note_type && (
-            <span className={styles.type}>{link.note_type}</span>
+          {found && kindLabel(link.note_type) && (
+            <span className={styles.type}>{kindLabel(link.note_type)}</span>
           )}
         </button>
         {!found && (

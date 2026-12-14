@@ -16,8 +16,9 @@
   /* The box grows with the dialog, not by a grip in its corner. */
   resize: none;
 }
+/* Focused: the same ring every field in the app wears. */
 .input:focus { border-color: var(--border-focus); }
-.input:focus-visible { outline: none; }
+.input:focus-visible { outline: none; box-shadow: 0 0 0 1px var(--focus-ring-color); }
 .input::placeholder { color: var(--text-tertiary); }
 
 .saved {
@@ -30,3 +31,5 @@
   font-size: var(--text-sm);
 }
 .saved svg { color: var(--git-clean); }
+
+.keys { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; }

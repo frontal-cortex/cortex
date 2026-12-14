@@ -1,7 +1,7 @@
 // Run with `npm run test:lib` (node's built-in runner; no bundler needed).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildGraph, buildLegend, colorOf, parseFilter, resolveLinks, nodeRadius, labelFloor, fitTransform, graphBounds, placeLabels, labelText } from "./graph.ts";
+import { buildGraph, buildLegend, colorOf, parseFilter, resolveLinks, nodeRadius, labelEligible, fitTransform, graphBounds, placeLabels, labelText } from "./graph.ts";
 import type { GraphOptions } from "./graph.ts";
 import type { NoteEntry } from "./commands";
 
@@ -131,16 +131,35 @@ test("legend ranks keys by count and colours wrap past the palette", () => {
 });
 
 test("node radius grows with the square root of the link count, capped", () => {
-  assert.equal(nodeRadius(0), 7);
+  assert.equal(nodeRadius(0), 5);
   assert.equal(nodeRadius(4), 13);
-  assert.equal(nodeRadius(400), 24);
+  assert.equal(nodeRadius(400), 26);
 });
 
-test("labels thin out as the graph grows and come back on zoom", () => {
-  assert.equal(labelFloor(20, 1), 0, "a small graph names every node");
-  assert.ok(labelFloor(300, 1) > 0, "three hundred nodes cannot all be named");
-  assert.ok(labelFloor(300, 3) < labelFloor(300, 1), "zooming in names more of them");
-  assert.equal(labelFloor(300, 4), 0, "and at full zoom (the view's maximum), all of them");
+test("names go to hubs at fit zoom, to every node when zoomed in", () => {
+  const nodes = Array.from({ length: 300 }, (_, i) => ({ id: `n${i}`, degree: i < 10 ? 20 - i : i % 3 }));
+  assert.equal(labelEligible(nodes.slice(0, 20), 1).size, 20, "a small graph names every node");
+  const atRest = labelEligible(nodes, 1);
+  assert.ok(atRest.size <= 40, "three hundred nodes cannot all be named");
+  assert.ok(atRest.has("n0") && atRest.has("n9"), "the hubs are");
+  assert.ok([...atRest].every((id) => nodes.find((n) => n.id === id)!.degree >= 2), "never a leaf");
+  assert.ok(labelEligible(nodes, 3).size > atRest.size, "zooming in names more of them");
+  assert.equal(labelEligible(nodes, 4).size, 300, "and at full zoom (the view's maximum), all of them");
+  const withOpen = labelEligible(nodes, 1, new Set(["n299", "gone"]));
+  assert.ok(withOpen.has("n299"), "the open note and its neighbours are always named");
+  assert.ok(!withOpen.has("gone"), "but only if they are drawn");
+});
+
+test("templates stay out of the graph unless asked for", () => {
+  const withTpl = [...notes, note("templates/daily.md", "{{date}}")];
+  const rows: Array<[string, string]> = [...raw, ["templates/daily.md", "Hub"]];
+  const off = buildGraph(withTpl, rows, opts());
+  assert.equal(off.nodes.some((n) => n.id.startsWith("templates/")), false);
+  assert.equal(off.total, 5);
+  assert.equal(off.nodes.find((n) => n.title === "Hub")?.degree, 3, "a template's link is not counted");
+  const on = buildGraph(withTpl, rows, opts({ showTemplates: true }));
+  assert.equal(on.nodes.find((n) => n.id === "templates/daily.md")?.title, "Daily", "named for its file, not its placeholder");
+  assert.equal(on.total, 6);
 });
 
 test("fitTransform centres the bounds and fits them inside the padding", () => {
@@ -150,7 +169,12 @@ test("fitTransform centres the bounds and fits them inside the padding", () => {
   assert.equal(t.y, -50 * 1.6);
   const big = fitTransform({ minX: -1000, minY: -500, maxX: 1000, maxY: 500 }, 1040, 600, 20);
   assert.equal(big.scale, 0.5, "width-bound: (1040 - 40) / 2000");
-  assert.equal(big.x, -0);
+  assert.equal(big.x, 0);
+  // A legend in the bottom 100px: the graph fits above it and centres there.
+  const inset = fitTransform({ minX: -100, minY: -100, maxX: 100, maxY: 100 }, 400, 500, { top: 0, right: 0, bottom: 100, left: 0 }, 0.2, 4);
+  assert.equal(inset.scale, 2);
+  assert.equal(inset.y, -50);
+  assert.equal(inset.x, 0);
 });
 
 test("graphBounds covers circles and the label space under them", () => {
@@ -168,6 +192,12 @@ test("placeLabels keeps the higher-priority label when two collide", () => {
   assert.ok(shown.has("b") && !shown.has("a"), "the hub wins the overlap");
   assert.ok(shown.has("c"), "a label with room is always drawn");
   assert.ok(placeLabels(cands, 8).has("a"), "zoomed in, the boxes shrink apart");
+  // An unnamed node still keeps labels off its circle.
+  const blocked = placeLabels([
+    { id: "hub", x: 0, y: 0, r: 7, text: "Hub", priority: 3 },
+    { id: "leaf", x: 0, y: 16, r: 7, text: "Leaf", priority: 0, named: false },
+  ], 1);
+  assert.deepEqual([...blocked], [], "the hub's label would land on the leaf");
 });
 
 test("labelText clips long titles", () => {

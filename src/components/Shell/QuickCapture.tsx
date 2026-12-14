@@ -4,7 +4,8 @@
 // tauri-plugin-global-shortcut plugin; this is the in-app core.)
 
 import { useState, useRef, useEffect, KeyboardEvent } from "react";
-import { Modal, ModalHeader, ModalFooter, Kbd, modal } from "./Modal";
+import { Modal, ModalHeader, ModalFooter, modal } from "./Modal";
+import { Kbd } from "./Kbd";
 import { CheckIcon, SparkleIcon } from "./icons";
 import styles from "./QuickCapture.module.css";
 
@@ -61,7 +62,7 @@ export function QuickCapture({ onCapture, onClose }: Props) {
               onKeyDown={onKeyDown}
             />
           </div>
-          <ModalFooter hint={<span className="kbd-hint"><Kbd>↵</Kbd> save · <Kbd>Shift</Kbd><Kbd>↵</Kbd> new line · <Kbd>Esc</Kbd> cancel</span>}>
+          <ModalFooter hint={<span className={`${styles.keys} kbd-hint`}><Kbd>↵</Kbd> capture · <Kbd>Shift</Kbd><Kbd>↵</Kbd> new line · <Kbd>Esc</Kbd> cancel</span>}>
             <button className={modal.primary} disabled={!text.trim() || busy} onClick={submit}>
               Capture
             </button>

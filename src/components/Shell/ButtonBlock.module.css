@@ -1,49 +1,77 @@
-/* A button block: an accent pill, a small edit affordance on hover, and an
-   inline settings panel. Consecutive button blocks flow in one row — see the
+/* A button block: a tonal button (the accent as a wash, the accent as text)
+   at the radius of every other button, so a row of quick actions reads as
+   tools beside the data rather than the loudest thing on the page. Its edit
+   affordance is a small badge on its corner, out of the flow, so consecutive
+   button blocks pack into one wrapping row — see the
    `.bn-block-outer:has(… cortexButton)` rule in index.css. */
 
 .wrap {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
   margin: 2px 0;
   user-select: none;
+  font-family: var(--font-sans);
 }
 
 .pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 14px;
+  gap: 5px;
+  padding: 4px 10px;
   font: inherit;
   font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--text-inverse);
-  background: var(--accent);
-  border: 1px solid color-mix(in srgb, var(--accent) 75%, var(--text-primary));
-  border-radius: 999px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--accent) 72%, var(--text-primary));
+  background: var(--accent-light);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  border-radius: var(--radius-md);
   cursor: pointer;
-  transition: filter 0.12s ease, transform 0.12s ease;
+  transition: background var(--motion-fast) ease, border-color var(--motion-fast) ease;
 }
-.pill:hover:not(:disabled) { filter: brightness(1.06); transform: translateY(-1px); }
-.pill:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.pill:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 26%, var(--bg-app));
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+}
+.pill:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
 .pill:disabled { opacity: 0.6; cursor: default; }
 .pillBroken { background: var(--bg-hover); color: var(--text-secondary); border-style: dashed; border-color: var(--danger); }
 
 .edit {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  z-index: 2;
   display: inline-flex;
-  padding: 4px;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-tertiary);
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-panel);
+  color: var(--text-secondary);
+  box-shadow: var(--shadow-sm);
   cursor: pointer;
   opacity: 0;
-  transition: opacity 0.12s ease;
+  pointer-events: none;
+  transition: opacity var(--motion-fast) ease;
 }
-.wrap:hover .edit, .wrap:focus-within .edit { opacity: 1; }
-.edit:hover { background: var(--bg-hover); color: var(--text-primary); }
+.wrap:focus-within .edit { opacity: 1; pointer-events: auto; }
+@media (pointer: fine) {
+  .wrap:hover .edit { opacity: 1; pointer-events: auto; }
+}
+.edit:hover { color: var(--text-primary); border-color: var(--border-focus); }
+
+/* Touch has no hover, and a "…" beside every button is clutter: a button's
+   settings are edited where there is a pointer (or in the Markdown). */
+@media (pointer: coarse) {
+  .edit { display: none; }
+}
+:root[data-viewport="phone"] .edit { display: none; }
 
 .editor {
   position: absolute;
@@ -99,8 +127,6 @@
 .cancel { background: transparent; color: var(--text-secondary); border: 1px solid var(--border); }
 .hint { color: var(--text-tertiary); font-size: var(--text-xs); }
 
-/* A phone cannot hover: the edit button stays put. */
-:root[data-viewport="phone"] .edit { opacity: 1; min-width: 36px; min-height: 36px; }
 
 /* The values a button writes: property, value, remove — one row each. */
 .values { display: flex; flex-direction: column; gap: 6px; min-width: 0; }

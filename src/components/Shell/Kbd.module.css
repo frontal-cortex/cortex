@@ -1,0 +1,42 @@
+/* A keycap reads as a key: the page colour, a firm border with a deeper
+   bottom edge, the label in the UI face. One size everywhere. */
+.kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-app);
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  font-variant-numeric: lining-nums;
+}
+
+/* A shortcut: its caps a hair apart, alternatives split by a quiet slash. */
+.keys {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 3px;
+  flex-shrink: 0;
+}
+.chord {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.or {
+  margin: 0 2px;
+  font-size: var(--text-2xs);
+  color: var(--text-tertiary);
+}

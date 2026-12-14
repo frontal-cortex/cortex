@@ -27,7 +27,7 @@ export function seriesColor(i: number): string {
 const HEIGHT: Record<string, number> = { small: 160, medium: 260, large: 380 };
 
 /** The widest a bar (or a group of side-by-side bars) gets, in pixels. */
-const BAND_MAX = 64;
+const BAND_MAX = 48;
 
 /** The element's width, following resizes (a dashboard column, a window). */
 function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
@@ -58,7 +58,9 @@ export function XYChart({ chart }: { chart: ChartResult }) {
     () => (multi ? orderSeries(chart.series) : [{ name: chart.yLabel || "value", points: chart.points }]),
     [chart, multi],
   );
-  const colorOf = useMemo(() => new Map(all.map((s, i) => [s.name, multi ? seriesColor(i) : "var(--accent)"])), [all, multi]);
+  // One series is the first chart hue, not the accent: the accent marks what
+  // can be pressed, and bars in it read as one family with the buttons.
+  const colorOf = useMemo(() => new Map(all.map((s, i) => [s.name, seriesColor(i)])), [all]);
   const shown = selected.length ? all.filter((s) => selected.includes(s.name)) : all;
 
   const isBar = chart.chartType === "bar";

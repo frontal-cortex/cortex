@@ -143,18 +143,7 @@
 
 .searchInput::placeholder { color: var(--text-tertiary); }
 
-.searchKey {
-  flex-shrink: 0;
-  min-width: 16px;
-  padding: 0 4px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  font-family: var(--font-sans);
-  font-size: var(--text-2xs);
-  line-height: 15px;
-  text-align: center;
-  color: var(--text-tertiary);
-}
+.searchKey { flex-shrink: 0; }
 
 .clearBtn {
   display: inline-flex;
@@ -177,6 +166,20 @@
   scrollbar-width: thin;
   scrollbar-color: var(--bg-active) transparent;
 }
+/* The last rows fade out above the footer instead of being sliced by its
+   border. A sticky veil rather than a mask: a mask would also clip the
+   context menus the rows open. Its own height is the room the final row
+   scrolls into, clear of the fade. */
+.treeArea::after {
+  content: "";
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: block;
+  height: var(--space-4);
+  background: linear-gradient(to bottom, transparent, var(--bg-sidebar));
+  pointer-events: none;
+}
 
 /* ── Sections ────────────────────────────────────────────────── */
 .section {
@@ -184,6 +187,7 @@
 }
 
 .sectionHeader {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -197,7 +201,7 @@
 
 .sectionHeader:hover { background: var(--bg-hover); }
 .sectionHeader:hover .sectionAction { opacity: 1; }
-.sectionHeader:hover .sectionCount { opacity: 0; }
+.sectionHeader:hover:has(.sectionActions) .sectionCount { opacity: 0; }
 /* Same keyboard ring as the tree rows below it (FileTree.module.css); the
    attribute outranks index.css's `[tabindex]:focus-visible`, which loads later. */
 .sectionHeader[tabindex]:focus-visible {
@@ -206,11 +210,15 @@
 }
 
 
+/* The hover actions share the count's trailing slot (laid over it, shown
+   as it fades), so every section's count sits on the same right edge. */
 .sectionActions {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: var(--space-1);
   display: flex;
   align-items: center;
-  flex-shrink: 0;
-  margin-left: -4px;
 }
 
 .sectionAction {
@@ -343,13 +351,33 @@
 /* ── Search results ──────────────────────────────────────────── */
 .searchResults { padding: var(--space-1) 0; }
 
-/* The matched line of the body, tucked under its row and aligned with the
-   label (row margin + padding + icon + gap). Two lines at most. */
+.resultCount {
+  margin: 0 0 var(--space-1);
+  padding: 0 var(--space-3);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+
+/* A result is one row — title, then where it lives and the matched line —
+   so the selection fill and the hover cover all of it. */
+.searchResults .resultRow {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  column-gap: 6px;
+  row-gap: 1px;
+  padding-top: 4px;
+  padding-bottom: 6px;
+  margin-bottom: 2px;
+}
+
+/* The matched line of the body, under the title and aligned with it. Two
+   lines at most. */
 .resultSnippet {
-  /* Margin, not padding, below: a clamped box's padding shows a sliver of
-     the third line. */
-  margin: -2px var(--space-1) 6px;
-  padding: 0 var(--space-2) 0 calc(var(--space-2) + 14px + 6px);
+  grid-column: 2;
+  min-width: 0;
   font-size: var(--text-xs);
   line-height: 1.4;
   color: var(--text-tertiary);

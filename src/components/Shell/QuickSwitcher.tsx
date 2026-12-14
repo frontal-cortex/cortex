@@ -3,11 +3,16 @@ import { NoteEntry, SearchHit, commands } from "../../lib/commands";
 import { Snippet } from "./Snippet";
 import { shortcutFor } from "../../lib/keymap";
 import { capabilities } from "../../lib/host";
-import { SearchIcon, TemplateIcon, TodayIcon, GraphIcon, PlusIcon, SyncIcon, GearIcon, ThemeIcon, BrainIcon, PanelLeftIcon, TerminalIcon, MonkIcon, TagsListIcon, GlobeIcon, SparkleIcon, TrackerIcon, TextLinesIcon, DatabaseIcon, ClockIcon, KeyboardIcon, CommentIcon, DownloadIcon, FileIcon } from "./icons";
+import {
+  SearchIcon, TemplateIcon, TodayIcon, GraphIcon, LocalGraphIcon, FilePlusIcon, SyncIcon, GearIcon, ThemeIcon, PanelLeftIcon,
+  FocusIcon, TerminalIcon, MonkIcon, TagsListIcon, GlobeIcon, LockIcon, WidthIcon, SparkleIcon, PointerIcon, PackageIcon,
+  TrackerIcon, TextLinesIcon, DatabaseIcon, ImportIcon, ClockIcon, KeyboardIcon, CommentIcon, CommentPlusIcon, DownloadIcon, FileIcon,
+} from "./icons";
 import styles from "./QuickSwitcher.module.css";
-import { Modal, Kbd } from "./Modal";
+import { Modal } from "./Modal";
+import { Kbd, Keys } from "./Kbd";
 import { ResultRow, ResultKeys } from "./ResultRow";
-import { rankNotes, rankByLabel, folderLabel } from "../../lib/results";
+import { rankNotes, rankByLabel, folderLabel, withoutTemplates, isTemplatePath, noteName } from "../../lib/results";
 import { getNoteButtons, subscribeNoteButtons, describeButton } from "../../lib/buttons";
 import { pressButton } from "./ButtonBlock";
 
@@ -97,11 +102,13 @@ export function QuickSwitcher({
   // you want for a note you know by name; within a tier, the notes you opened
   // last come first. When that finds nothing, fall back to the full-text
   // index so a note is reachable by a word in its body. With nothing typed:
-  // the notes you opened last, then the rest by modified.
+  // the notes you opened last, then the rest by modified. Templates stay
+  // out unless the query names templates/ (lib/results.ts).
+  const pool = withoutTemplates(recentFirst(notes, recent), rawQuery);
   const substringResults: NoteResult[] = isActionMode === "notes"
     ? (rawQuery
-        ? rankNotes(recentFirst(notes, recent), rawQuery).map((r) => ({ ...r.item, matchedTag: r.tag }))
-        : recentFirst(notes, recent).slice(0, 12))
+        ? rankNotes(pool, rawQuery).map((r) => ({ ...r.item, matchedTag: r.tag }))
+        : pool.slice(0, 12))
     : [];
   const needsFts = isActionMode === "notes" && !!rawQuery && substringResults.length === 0;
   const [ftsResults, setFtsResults] = useState<SearchHit[]>([]);
@@ -110,7 +117,7 @@ export function QuickSwitcher({
     let cancelled = false;
     const timer = setTimeout(() => {
       commands.searchNotes(rawQuery)
-        .then((hits) => { if (!cancelled) setFtsResults(hits.slice(0, 20)); })
+        .then((hits) => { if (!cancelled) setFtsResults(hits.filter((h) => !isTemplatePath(h.path)).slice(0, 20)); })
         .catch(() => {});
     }, 120);
     return () => { cancelled = true; clearTimeout(timer); };
@@ -126,7 +133,7 @@ export function QuickSwitcher({
       id: `button:${i}:${b.label}`,
       label: b.label,
       description: `Button on this page · ${describeButton(b)}`,
-      icon: <SparkleIcon size={14} />,
+      icon: <PointerIcon size={14} />,
       run: () => { void pressButton(b, noteButtons.path); onClose(); },
     }));
     const base: Action[] = [
@@ -134,7 +141,8 @@ export function QuickSwitcher({
         id: "new-note",
         label: "New note",
         shortcut: shortcutFor("new-note"),
-        icon: <PlusIcon size={14} />,
+        description: "a blank page in notes/, titled as you type",
+        icon: <FilePlusIcon size={14} />,
         run: () => { onNewNote(); onClose(); },
       },
       {
@@ -150,13 +158,14 @@ export function QuickSwitcher({
         label: "Quick capture",
         shortcut: shortcutFor("quick-capture"),
         description: "append a line to today's note",
-        icon: <PlusIcon size={14} />,
+        icon: <SparkleIcon size={14} />,
         run: () => { onQuickCapture(); onClose(); },
       },
       {
         id: "graph",
         label: "Graph view",
         shortcut: shortcutFor("graph"),
+        description: "every note and the links between them",
         icon: <GraphIcon size={14} />,
         run: () => { onOpenGraph(); onClose(); },
       },
@@ -165,14 +174,14 @@ export function QuickSwitcher({
         label: "Local graph",
         shortcut: shortcutFor("local-graph"),
         description: "this note and its neighbours",
-        icon: <GraphIcon size={14} />,
+        icon: <LocalGraphIcon size={14} />,
         run: () => { onOpenLocalGraph(); onClose(); },
       }] : []),
       {
         id: "new-database",
         label: "New collection",
         description: "A folder of notes with table / board / calendar / tracker views — and prose around them",
-        icon: <BrainIcon size={14} />,
+        icon: <DatabaseIcon size={14} />,
         run: () => { onNewCollection(); onClose(); },
       },
       {
@@ -188,7 +197,7 @@ export function QuickSwitcher({
         label: "Browse templates…",
         shortcut: shortcutFor("marketplace"),
         description: "note templates and databases from the marketplace, installed as plain files",
-        icon: <SparkleIcon size={14} />,
+        icon: <PackageIcon size={14} />,
         run: () => { onOpenMarketplace(); onClose(); },
       },
       ...(hasRemote ? [{
@@ -210,6 +219,7 @@ export function QuickSwitcher({
         id: "toggle-sidebar",
         label: "Toggle sidebar",
         shortcut: shortcutFor("toggle-sidebar"),
+        description: "show or hide the notes, databases and search on the left",
         icon: <PanelLeftIcon size={14} />,
         run: () => { onToggleSidebar(); onClose(); },
       },
@@ -218,14 +228,14 @@ export function QuickSwitcher({
         label: "Focus sidebar",
         shortcut: shortcutFor("focus-sidebar"),
         description: "then arrows / j k, Enter to open, n for a new note",
-        icon: <PanelLeftIcon size={14} />,
+        icon: <FocusIcon size={14} />,
         run: () => { onFocusSidebar(); onClose(); },
       },
       {
         id: "import",
         label: "Import…",
         description: "A CSV file into a collection, a folder of Markdown (an Obsidian vault) into notes/, or a Notion export zip",
-        icon: <DatabaseIcon size={14} />,
+        icon: <ImportIcon size={14} />,
         run: () => { onImport(); onClose(); },
       },
       // Publishing writes into a folder or pushes from the serving machine —
@@ -243,7 +253,7 @@ export function QuickSwitcher({
         description: isPublic
           ? "Remove publish: true — the note leaves the site on the next publish"
           : "Set publish: true — the note joins the site on the next publish; nothing is published now",
-        icon: <GlobeIcon size={14} />,
+        icon: <LockIcon size={14} />,
         run: () => { onTogglePublic(); onClose(); },
       }] : []),
       ...(onToggleFullWidth ? [{
@@ -252,7 +262,7 @@ export function QuickSwitcher({
         description: isFullWidth
           ? "Remove width: full — the page returns to the reading column"
           : "Set width: full — the page stretches to the pane (dashboards, wide tables)",
-        icon: <PanelLeftIcon size={14} />,
+        icon: <WidthIcon size={14} />,
         run: () => { onToggleFullWidth(); onClose(); },
       }] : []),
       {
@@ -292,13 +302,14 @@ export function QuickSwitcher({
         label: "Comment on selection",
         shortcut: shortcutFor("comment"),
         description: "start a thread on the selected text, or on the whole note",
-        icon: <CommentIcon size={14} />,
+        icon: <CommentPlusIcon size={14} />,
         run: () => { onClose(); onComment(); },
       }] : []),
       ...(capabilities().terminal ? [{
         id: "toggle-terminal",
         label: "Toggle terminal",
         shortcut: shortcutFor("toggle-terminal"),
+        description: "a shell in the vault, opening into your agent CLI if one is set",
         icon: <TerminalIcon size={14} />,
         run: () => { onToggleTerminal(); onClose(); },
       }] : []),
@@ -313,6 +324,7 @@ export function QuickSwitcher({
       {
         id: "toggle-theme",
         label: "Toggle light / dark theme",
+        description: "switch for now; Settings → Appearance sets it for good",
         icon: <ThemeIcon size={14} />,
         run: () => { onToggleTheme(); onClose(); },
       },
@@ -328,6 +340,7 @@ export function QuickSwitcher({
         id: "settings",
         label: "Settings",
         shortcut: shortcutFor("settings"),
+        description: "every key of .cortex/settings.yaml, by section",
         icon: <GearIcon size={14} />,
         run: () => { onOpenSettings(); onClose(); },
       },
@@ -342,6 +355,7 @@ export function QuickSwitcher({
     const tplActions: Action[] = templates.map((t) => ({
       id: `tpl:${t}`,
       label: `New from template: ${t.replace(/\.md$/, "")}`,
+      description: `a new note from templates/${t}, placeholders filled in`,
       icon: <TemplateIcon size={14} />,
       run: () => { onNewFromTemplate(t); onClose(); },
     }));
@@ -349,7 +363,7 @@ export function QuickSwitcher({
       id: "tpl:more",
       label: "Get more templates…",
       description: "Open the marketplace",
-      icon: <SparkleIcon size={14} />,
+      icon: <PackageIcon size={14} />,
       run: () => { onOpenMarketplace(); onClose(); },
     }];
     return [...buttonActions, ...base, ...tplActions, ...more];
@@ -425,9 +439,10 @@ export function QuickSwitcher({
                   index={i}
                   active={i === clamped}
                   icon={note.icon ?? <FileIcon size={14} />}
-                  title={note.title || "Untitled"}
+                  title={noteName(note)}
                   query={rawQuery}
                   detail={noteDetail(note)}
+                  meta={folderLabel(note.path) || undefined}
                   tooltip={note.path}
                   onActivate={() => setActiveIndex(i)}
                   onPick={() => { onSelect(note.path); onClose(); }}
@@ -458,17 +473,18 @@ export function QuickSwitcher({
         </p>
       )}
 
-      {/* The selected command's explanation, in full: a fixed band here
-          rather than a clipped tail on every row. Always there in command
-          mode, so the list doesn't jump as the selection moves. */}
-      {isActionMode === "actions" && items.length > 0 && <p className={styles.about}>{activeAction?.description}</p>}
+      {/* The selected command's explanation, in full: a band here rather
+          than a clipped tail on every row. Every built-in command has one,
+          so the band stays put as the selection moves; it is never drawn
+          empty. */}
+      {activeAction?.description && <p className={styles.about}>{activeAction.description}</p>}
 
       <ResultKeys>
         <span><Kbd>↑</Kbd><Kbd>↓</Kbd> move</span>
         <span><Kbd>↵</Kbd> {isActionMode === "actions" ? "run" : "open"}</span>
         <span><Kbd>Esc</Kbd> close</span>
         {isActionMode === "notes" && (
-          <span className={styles.keysEnd}><Kbd>&gt;</Kbd> or <Kbd>{shortcutFor("command-palette")}</Kbd> commands</span>
+          <span className={styles.keysEnd}><Kbd>&gt;</Kbd> or <Keys combo={shortcutFor("command-palette")} /> commands</span>
         )}
       </ResultKeys>
     </Modal>
@@ -477,19 +493,13 @@ export function QuickSwitcher({
 
 type NoteResult = (NoteEntry | SearchHit) & { snippet?: string; matchedTag?: string };
 
-/** A note row's second line: the body excerpt for a full-text hit, else the
- *  folder — and the tag, when that is what matched. */
+/** A note row's second line, only when it says something the row doesn't:
+ *  the body excerpt for a full-text hit, or the tag that matched. (The
+ *  folder sits on the right of the row.) */
 function noteDetail(note: NoteResult): ReactNode {
   if (note.snippet) return <Snippet text={note.snippet} />;
-  const folder = folderLabel(note.path);
-  if (note.matchedTag) return <>{folder && `${folder} · `}<mark>#{note.matchedTag}</mark></>;
-  return folder || undefined;
-}
-
-/** "Ctrl+Shift+T" → one keycap per key. */
-function Keys({ combo }: { combo: string }) {
-  const parts = combo.split(/\+(?!$)/);
-  return <>{parts.map((k, i) => <Kbd key={i}>{k}</Kbd>)}</>;
+  if (note.matchedTag) return <mark>#{note.matchedTag}</mark>;
+  return undefined;
 }
 
 /** Recently opened notes (that still exist) first, then everything else in list order. */

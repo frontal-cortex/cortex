@@ -12,7 +12,7 @@ import { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, use
 import { insertOrUpdateBlockForSlashMenu } from "@blocknote/core/extensions";
 import { createReactBlockSpec, DefaultReactSuggestionItem } from "@blocknote/react";
 import { commands, ViewTable, ViewColumn, ViewGroup, PropType, PropertyDef, ChartResult, Stat, StatsResult } from "../../lib/commands";
-import { CloseIcon, OpenIcon, PanelRightIcon, TableIcon, BoardIcon, CalendarIcon, GalleryIcon, ListIcon, ChartIcon, StatsIcon, TrackerIcon, TimelineIcon, CheckIcon, GearIcon, MinusIcon, MoreIcon } from "./icons";
+import { CloseIcon, OpenIcon, PanelRightIcon, TableIcon, BoardIcon, CalendarIcon, GalleryIcon, ListIcon, ChartIcon, StatsIcon, TrackerIcon, TimelineIcon, CheckIcon, GearIcon, MinusIcon } from "./icons";
 import { SelectCell } from "./SelectCell";
 import { TrackerView } from "./TrackerView";
 import { TimelineView } from "./TimelineView";
@@ -32,7 +32,8 @@ import { Deferred } from "./Deferred";
 import { friendlyDateValue } from "../../lib/displayDate";
 import { numberFormat as sharedNumberFormat, percentNumber, plainNumber } from "../../lib/numberFormat";
 import { displayName, inlineName } from "../../lib/displayName";
-import { fitColumns } from "../../lib/fitColumns";
+import { fitColumns, balancedColumns } from "../../lib/fitColumns";
+import { tagText } from "../../lib/colors";
 import { useElementWidth } from "./useElementWidth";
 import { resolveSeedValue } from "../../lib/seedValues";
 import { XYChart, seriesColor } from "./XYChart";
@@ -648,12 +649,19 @@ export function MiniChart({ chart }: { chart: ChartResult }) {
   return <div className={chartHeightClass(chart)}><XYChart chart={chart} /></div>;
 }
 
+/** The width under which a round chart's legend goes below the ring. */
+const ROUND_SIDE_BY_SIDE = 420;
+
 /** A donut or pie: one slice per point, tag-palette colours, the slice's
  *  value on hover, and the keyboard cycles slices (arrows) once the chart has
  *  focus. `labels:` picks what each slice says; `legend: false` hides the key. */
 function RoundChart({ chart }: { chart: ChartResult }) {
   const [focus, setFocus] = useState<number | null>(null);
   const [hover, setHover] = useState<number | null>(null);
+  // Beside the ring the legend needs room for its names; in a narrow column
+  // (a dashboard's side) it goes under the ring instead of off the edge.
+  const [wrapRef, wrapWidth] = useElementWidth<HTMLDivElement>();
+  const stacked = wrapWidth > 0 && wrapWidth < ROUND_SIDE_BY_SIDE;
   const donut = chart.chartType === "donut";
   const slices = chart.points.filter((p) => p.y > 0);
   const total = slices.reduce((s, p) => s + p.y, 0);
@@ -702,7 +710,8 @@ function RoundChart({ chart }: { chart: ChartResult }) {
   // which then shows even when the spec turned it off.
   const rad = donut ? (R + r) / 2 : R * 0.62;
   const sliceText = arcs.map((arc) => {
-    if (chart.labels === "none" || arc.y / total < 0.06) return "";
+    // A thin slice's label crowds its borders even when it fits.
+    if (chart.labels === "none" || arc.y / total < 0.12) return "";
     const mid = (arc.a0 + arc.a1) / 2;
     // About 6.5 units a character. The text runs horizontally: at the ring's
     // sides that is across the band, whose width is the ring's thickness; at
@@ -715,7 +724,7 @@ function RoundChart({ chart }: { chart: ChartResult }) {
   const showLegend = chart.legend || (chart.labels !== "none" && sliceText.some((t) => !t));
   if (arcs.length === 0) return <div className={styles.stub}>Nothing to draw — every value is zero or empty.</div>;
   return (
-    <div className={`${styles.chartWrap} ${styles.roundWrap} ${chartHeightClass(chart)}`}>
+    <div className={`${styles.chartWrap} ${styles.roundWrap} ${stacked ? styles.roundStacked : ""} ${chartHeightClass(chart)}`} ref={wrapRef}>
       <svg
         viewBox={`0 0 ${S} ${S}`}
         className={`${styles.chart} ${styles.roundChart}`}
@@ -774,7 +783,7 @@ function RoundChart({ chart }: { chart: ChartResult }) {
               onClick={() => setFocus(arc.i)}
             >
               <span className={styles.legendSwatch} style={{ background: seriesColor(arc.i) }} />
-              <span className={styles.legendName}>{arc.x}</span>
+              <span className={styles.legendName} title={arc.x}>{arc.x}</span>
               <span className={styles.legendValue}>{fmtNum(arc.y)} · {pct(arc.y)}</span>
             </li>
           ))}
@@ -805,17 +814,25 @@ function statText(s: Stat): string {
   }
 }
 
+/** The narrowest a stat tile gets, and the gap between tiles (`.stats`). */
+const STAT_MIN = 120;
+const STAT_GAP = 12;
+
 /** The tiles of a `stats` view: the value large, its label under it, a ring
- *  when the entry asks for one. Read-only — every number comes from the engine. */
+ *  when the entry asks for one. Read-only — every number comes from the engine.
+ *  The grid is as many columns as fit, evened out so no tile is left alone on
+ *  the last row. */
 export function StatsView({ stats }: { stats: StatsResult }) {
+  const [ref, width] = useElementWidth<HTMLDivElement>();
   if (stats.stats.length === 0) return <div className={styles.stub}>Add a `stats:` entry — a label, an aggregate and a field, or an expression over other tiles.</div>;
+  const cols = balancedColumns(width, stats.stats.length, STAT_MIN, STAT_GAP);
   return (
-    <div className={styles.stats}>
+    <div className={styles.stats} ref={ref} style={width ? { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` } : undefined}>
       {stats.stats.map((s, i) => (
         <div key={`${s.label}-${i}`} className={`${styles.statTile} ${s.error ? styles.statError : ""}`} title={s.error ?? undefined}>
           <div className={styles.statValue}>
             {s.format === "ring" && s.value !== null
-              ? <Ring inside size={56} pct={s.value} text={percentNumber(s.value)} />
+              ? <Ring inside size={48} pct={s.value} text={percentNumber(s.value)} />
               : statText(s)}
           </div>
           <div className={styles.statLabel}>{s.label}</div>
@@ -1006,9 +1023,8 @@ function colClass(c: ViewColumn): string {
   return styles.colText;
 }
 
-/** The width a list row's actions take: open-to-the-side, open and the menu,
- *  or the menu alone. Fixed, so a heading row can line up with the rows. */
-const LIST_ACTIONS_OPEN = 64;
+/** The width a list row's actions (its menu) take. Fixed, so a heading row
+ *  and a group's total can line up with the rows' numbers. */
 const LIST_ACTIONS = 24;
 
 /** About how wide a list line's field runs. */
@@ -1277,7 +1293,7 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
     if (wrapWidth === 0 || wrapWidth >= FIT_BELOW || allCols.length < 2) return allCols;
     const [first, ...rest] = allCols;
     const n = fitColumns(wrapWidth, rest.map((c) => specWidths[c.key] ?? estimateWidth(c)), {
-      reserved: 28 + 52 + (schemaKey ? 36 : 0),
+      reserved: 28 + 72 + (schemaKey ? 36 : 0),
       titleMin: Math.min(specWidths[first.key] ?? 160, 160),
     });
     return [first, ...rest.slice(0, n)];
@@ -1846,9 +1862,10 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
   );
 
   if (isPhone) {
-    // The title, then the first three other columns that carry a value.
+    // The title, then the first four other columns that carry a value in
+    // this row — an empty one does not use up a place the next one could show.
     const titleCol = allCols.find((c) => c.key === "title") ?? allCols.find((c) => c.key !== "$body" && c.key !== "id");
-    const cardCols = allCols.filter((c) => c !== titleCol && c.key !== "$body" && c.key !== "id").slice(0, 3);
+    const cardCols = allCols.filter((c) => c !== titleCol && c.key !== "$body" && c.key !== "id");
     const renderCard = (row: ViewTable["rows"][number]) => (
       <div key={row.id} className={styles.rowCard} role="listitem">
         <div
@@ -1859,7 +1876,7 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
           onKeyDown={canOpen ? (e) => { if (e.key === "Enter") openRow(source, row.id); } : undefined}
         >
           <div className={styles.rowCardTitle}>{(titleCol && formatCell(row.cells[titleCol.key])) || "Untitled"}</div>
-          {cardCols.filter((c) => hasValue(row.cells[c.key])).map((c) => (
+          {cardCols.filter((c) => hasValue(row.cells[c.key])).slice(0, 4).map((c) => (
             <div key={c.key} className={styles.rowCardField}>
               <span className={styles.rowCardKey}>{displayName(c.key)}</span>
               {isSelectColumn(c)
@@ -1972,7 +1989,7 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
             <th className={styles.rowActionCol}>
               {leftOut.length > 0 && (
                 <span className={styles.moreCols} title={`Not shown at this width: ${leftOut.map((c) => displayName(c.key)).join(", ")}`}>
-                  +{leftOut.length}
+                  {leftOut.length} hidden
                 </span>
               )}
             </th>
@@ -2021,7 +2038,7 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
         ))}
         {(hasSummary || onSpecChange) && (
           <tfoot>
-            <tr className={styles.summaryRow}>
+            <tr className={`${styles.summaryRow} ${hasSummary ? "" : styles.summaryIdle}`}>
               <td className={styles.selectCol} />
               {cols.map((c) => (
                 <td key={c.key} className={alignsRight(c) ? styles.numRight : undefined}>
@@ -2323,6 +2340,13 @@ export function BoardView({ table, spec, source, onChanged }: {
   // before the write + reload round-trips.
   const [rows, setRows] = useState(table.rows);
   useEffect(() => { setRows(table.rows); }, [table.rows]);
+  // A phone shows one lane per swipe: a card's actions sit behind one menu
+  // (a bare "×" on every card reads as delete-on-touch), and the board is as
+  // tall as the lane in view, not the longest one off to the side.
+  const { isPhone } = useViewport();
+  const [menuRow, setMenuRow] = useState<string | null>(null);
+  const boardRef = useRef<HTMLDivElement>(null);
+  useLaneHeight(boardRef, isPhone, rows);
 
   const groupField = peek(spec, "group");
   if (!groupField) {
@@ -2409,7 +2433,7 @@ export function BoardView({ table, spec, source, onChanged }: {
   const canOpen = source.startsWith("collections/");
 
   return (
-    <div className={styles.board}>
+    <div className={styles.board} ref={boardRef}>
       {shown.map((g) => (
         <BoardColumn key={g} group={g} onDrop={(id) => moveCard(id, g)}>
           <div className={styles.boardColHeader}>
@@ -2423,16 +2447,12 @@ export function BoardView({ table, spec, source, onChanged }: {
                 className={styles.boardCard}
                 {...dragSource({ payload: row.id, label: formatCell(row.cells[titleField]) })}
               >
-                <div className={styles.cardActions}>
-                  {canOpen && (
-                    <button className={styles.cardOpen} title="Open note" onClick={() => openRow(source, row.id)}>
-                      <OpenIcon size={12} />
-                    </button>
-                  )}
-                  <button className={styles.cardDelete} title="Delete row" onClick={() => del(row.id)}>
-                    <CloseIcon size={12} />
-                  </button>
-                </div>
+                <CardActions
+                  menu={isPhone} open={menuRow === row.id}
+                  onToggle={() => setMenuRow((m) => (m === row.id ? null : row.id))}
+                  onOpen={canOpen ? () => openRow(source, row.id) : undefined}
+                  onDelete={() => del(row.id)}
+                />
                 <div
                   className={canOpen ? styles.boardCardTitleOpen : styles.boardCardTitle}
                   onClick={canOpen ? () => openRow(source, row.id) : undefined}
@@ -2465,7 +2485,7 @@ export function BoardView({ table, spec, source, onChanged }: {
       {folded.length > 0 && (
         <div className={styles.boardFolded}>
           <div className={styles.boardColHeader}>
-            <span className={styles.boardColTitle}>Empty</span>
+            <span className={styles.boardColTitle}>Empty groups</span>
             <span className={styles.boardColCount}>{folded.length}</span>
           </div>
           {folded.map((g) => (
@@ -2475,6 +2495,69 @@ export function BoardView({ table, spec, source, onChanged }: {
       )}
     </div>
   );
+}
+
+/** A board or gallery card's open and delete: two small buttons that show on
+ *  hover, or — on a phone, where nothing hovers — one "⋯" menu holding both. */
+function CardActions({ menu, open, onToggle, onOpen, onDelete }: {
+  menu: boolean; open: boolean; onToggle: () => void; onOpen?: () => void; onDelete: () => void;
+}) {
+  return (
+    <div className={styles.cardActions}>
+      {menu ? (
+        <RowMenu
+          open={open}
+          onToggle={onToggle}
+          items={[...(onOpen ? [{ label: "Open", run: onOpen }] : []), { label: "Delete", run: onDelete, danger: true }]}
+        />
+      ) : (
+        <>
+          {onOpen && (
+            <button className={styles.cardOpen} title="Open note" onClick={onOpen}>
+              <OpenIcon size={12} />
+            </button>
+          )}
+          <button className={styles.cardDelete} title="Delete row" onClick={onDelete}>
+            <CloseIcon size={12} />
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** While `on`, keep a sideways-scrolling board as tall as the lane whose left
+ *  edge is nearest its own — the lane in view on a phone — following scrolls,
+ *  and lanes that grow or shrink. `deps` re-reads the lanes when cards move. */
+function useLaneHeight(ref: React.RefObject<HTMLDivElement | null>, on: boolean, deps: unknown) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!on || !el || typeof ResizeObserver === "undefined") return;
+    let frame = 0;
+    const fit = () => {
+      frame = 0;
+      const lanes = [...el.children] as HTMLElement[];
+      if (!lanes.length) return;
+      const left = el.getBoundingClientRect().left;
+      let lane = lanes[0], best = Infinity;
+      for (const l of lanes) {
+        const d = Math.abs(l.getBoundingClientRect().left - left);
+        if (d < best) { best = d; lane = l; }
+      }
+      el.style.height = `${lane.offsetHeight + 8}px`;
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(fit); };
+    fit();
+    el.addEventListener("scroll", schedule, { passive: true });
+    const ro = new ResizeObserver(schedule);
+    for (const c of el.children) ro.observe(c);
+    return () => {
+      el.removeEventListener("scroll", schedule);
+      ro.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+      el.style.height = "";
+    };
+  }, [ref, on, deps]);
 }
 
 /** One board column: a drop target for cards (pointer drag-and-drop, so a
@@ -2716,7 +2799,7 @@ export function CalendarView({ table, spec, source, onChanged, onModeChange }: {
       : `${WEEKDAYS_LONG[(anchor.getDay() + 6) % 7]}, ${anchor.getDate()} ${MONTHS[month]} ${year}`;
 
   const eventStyle = (e: CalEvent): React.CSSProperties | undefined =>
-    e.color ? { "--bar-bg": `var(--tag-${e.color}-bg)`, "--bar-fg": `var(--tag-${e.color}-fg)` } as React.CSSProperties : undefined;
+    e.color ? { "--bar-bg": `var(--tag-${e.color}-bg)`, "--bar-fg": tagText(e.color) } as React.CSSProperties : undefined;
   const eventTitle = (e: CalEvent) => e.start === e.end ? `${e.title} · ${e.start}` : `${e.title} · ${e.start} → ${e.end}`;
 
   const renderWeek = (weekStart: Date) => {
@@ -2732,7 +2815,7 @@ export function CalendarView({ table, spec, source, onChanged, onModeChange }: {
           return (
             <div
               key={`bg-${key}`}
-              className={`${styles.calCell} ${outside ? styles.calOutside : ""} ${key === todayStr ? styles.calCellToday : ""}`}
+              className={`${styles.calCell} ${outside ? styles.calOutside : ""}`}
               style={{ gridColumn: i + 1, gridRow: "1 / -1" }}
             />
           );
@@ -2742,7 +2825,7 @@ export function CalendarView({ table, spec, source, onChanged, onModeChange }: {
           const outside = effMode === "month" && d.getMonth() !== month;
           return (
             <div key={`day-${key}`} className={styles.calDayRow} style={{ gridColumn: i + 1, gridRow: 1 }}>
-              <span className={`${styles.calDay} ${outside ? styles.calDayOutside : ""}`}>
+              <span className={`${styles.calDay} ${outside ? styles.calDayOutside : ""} ${key === todayStr ? styles.calDayToday : ""}`}>
                 {effMode === "week" || d.getDate() === 1 ? `${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)}` : d.getDate()}
               </span>
               {canOpen && !outside && (
@@ -2772,7 +2855,7 @@ export function CalendarView({ table, spec, source, onChanged, onModeChange }: {
   const showDay = effMode === "day" || isPhone;
   const dayEvents = showDay ? events.filter((e) => e.start <= dayKey && e.end >= dayKey) : [];
   const dayList = showDay && (
-    <div className={`${styles.calDayList} ${dayKey === todayStr ? styles.calCellToday : ""}`}>
+    <div className={`${styles.calDayList} ${dayKey === todayStr ? styles.calDayListToday : ""}`}>
       {dayEvents.length === 0 && <div className={styles.stub}>Nothing on this day.</div>}
       {dayEvents.map((e) => (
         <button
@@ -2821,10 +2904,12 @@ export function CalendarView({ table, spec, source, onChanged, onModeChange }: {
                   key={key}
                   role="tab"
                   aria-selected={key === dayKey}
+                  aria-label={`${WEEKDAYS_LONG[i]} ${d.getDate()}${n > 0 ? `, ${n} row${n === 1 ? "" : "s"}` : ""}`}
                   className={`${styles.weekDay} ${key === dayKey ? styles.weekDaySelected : ""} ${key === todayStr ? styles.weekDayToday : ""}`}
                   onClick={() => setAnchor(d)}
                 >
-                  <span className={styles.weekDayName}>{WEEKDAYS[i]}</span>
+                  {/* One letter: seven three-letter names do not fit a phone's width. */}
+                  <span className={styles.weekDayName}>{WEEKDAYS[i].slice(0, 1)}</span>
                   <span className={styles.weekDayNum}>{d.getDate()}</span>
                   <span className={styles.weekDayCount}>{n > 0 ? n : ""}</span>
                 </button>
@@ -2877,6 +2962,9 @@ export function GalleryView({ table, spec, source, onChanged }: {
 }) {
   const hostTitle = useContext(NoteTitleContext);
   const canOpen = source.startsWith("collections/");
+  // On a phone a card's actions sit behind one menu, as on the board.
+  const { isPhone } = useViewport();
+  const [menuRow, setMenuRow] = useState<string | null>(null);
   const titleField = table.columns.find((c) => c.key === "title") ? "title" : "id";
   // `layout: compact` — a KPI card: no cover, one labelled line per shown
   // property, the first one large. `size:` picks the card width.
@@ -2899,16 +2987,12 @@ export function GalleryView({ table, spec, source, onChanged }: {
             const [big, ...rest] = shown;
             return (
               <div key={row.id} className={`${styles.galleryCard} ${styles.galleryCompact}`}>
-                <div className={styles.cardActions}>
-                  {canOpen && (
-                    <button className={styles.cardOpen} title="Open note" onClick={() => openRow(source, row.id)}>
-                      <OpenIcon size={12} />
-                    </button>
-                  )}
-                  <button className={styles.cardDelete} title="Delete row" onClick={() => del(row.id)}>
-                    <CloseIcon size={12} />
-                  </button>
-                </div>
+                <CardActions
+                  menu={isPhone} open={menuRow === row.id}
+                  onToggle={() => setMenuRow((m) => (m === row.id ? null : row.id))}
+                  onOpen={canOpen ? () => openRow(source, row.id) : undefined}
+                  onDelete={() => del(row.id)}
+                />
                 <div className={styles.galleryBody}>
                   <div
                     className={`${styles.galleryKicker} ${canOpen ? styles.galleryTitleOpen : ""}`}
@@ -2955,16 +3039,12 @@ export function GalleryView({ table, spec, source, onChanged }: {
       <div className={`${styles.gallery} ${size === "small" ? styles.gallerySmall : size === "large" ? styles.galleryLarge : ""}`}>
         {table.rows.map((row) => (
           <div key={row.id} className={styles.galleryCard}>
-            <div className={styles.cardActions}>
-              {canOpen && (
-                <button className={styles.cardOpen} title="Open note" onClick={() => openRow(source, row.id)}>
-                  <OpenIcon size={12} />
-                </button>
-              )}
-              <button className={styles.cardDelete} title="Delete row" onClick={() => del(row.id)}>
-                <CloseIcon size={12} />
-              </button>
-            </div>
+            <CardActions
+              menu={isPhone} open={menuRow === row.id}
+              onToggle={() => setMenuRow((m) => (m === row.id ? null : row.id))}
+              onOpen={canOpen ? () => openRow(source, row.id) : undefined}
+              onDelete={() => del(row.id)}
+            />
             <div
               className={`${styles.galleryCover} ${canOpen ? styles.galleryCoverOpen : ""}`}
               onClick={canOpen ? () => openRow(source, row.id) : undefined}
@@ -3024,9 +3104,9 @@ export function ListView({ table, spec, source, onChanged, onFind }: {
   const [listRef, listWidth] = useElementWidth<HTMLDivElement>();
   const fieldCols = useMemo(() => {
     const candidates = cardFields(table, spec, [titleField], 3).slice(0, 3);
-    const n = fitColumns(listWidth, candidates.map(listFieldWidth), { reserved: (canOpen ? LIST_ACTIONS_OPEN : LIST_ACTIONS) + 16, titleMin: 96 });
+    const n = fitColumns(listWidth, candidates.map(listFieldWidth), { reserved: LIST_ACTIONS + 16, titleMin: 96 });
     return candidates.slice(0, n).sort((a, b) => rank(a) - rank(b));
-  }, [table, spec, titleField, listWidth, canOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [table, spec, titleField, listWidth]); // eslint-disable-line react-hooks/exhaustive-deps
   const numberCols = fieldCols.filter(alignsRight);
   const [menuRow, setMenuRow] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -3080,15 +3160,9 @@ export function ListView({ table, spec, source, onChanged, onFind }: {
                     </span>
             ))}
           </span>
+          {/* One "⋯" (the title already opens the row): the numbers end close to
+              the list's right edge instead of short of a strip of hover icons. */}
           <div className={styles.rowActions}>
-            {canOpen && (<>
-              <button className={styles.rowOpen} title="Open to the side" tabIndex={-1} onClick={() => peekRow(source, row.id)}>
-                <PanelRightIcon size={13} />
-              </button>
-              <button className={styles.rowOpen} title="Open note" tabIndex={-1} onClick={() => openRow(source, row.id)}>
-                <OpenIcon size={13} />
-              </button>
-            </>)}
             <RowMenu
               open={menuRow === row.id}
               onToggle={() => setMenuRow((m) => (m === row.id ? null : row.id))}
@@ -3107,7 +3181,7 @@ export function ListView({ table, spec, source, onChanged, onFind }: {
     <div
       ref={listRef}
       className={styles.list}
-      style={{ "--list-actions": `${canOpen ? LIST_ACTIONS_OPEN : LIST_ACTIONS}px` } as React.CSSProperties}
+      style={{ "--list-actions": `${LIST_ACTIONS}px` } as React.CSSProperties}
       data-find-scope={onFind ? "" : undefined}
       onKeyDown={(e) => { findKey(e, onFind); }}
     >
@@ -3394,23 +3468,13 @@ function CortexViewBody({ block, editor }: { block: any; editor: any }) {
   // of view this is, where its rows come from, its settings, the raw spec —
   // floats in on hover, or stays while it is being used, so a page of views
   // reads as its data and not as ten toolbars.
+  // Touch has no hover, so there the chrome shows only in these states.
   const chromeStuck = editing || settingsOpen || !!error || needsGroup || needsChartFields;
-  // Touch has no hover: there the chrome waits behind one small button.
-  const [chromeOpen, setChromeOpen] = useState(false);
   const hasSettings = isChart || isStats || (!isTracker && !needsGroup);
   const shaped = !!peek(spec, "filter") || !!peek(spec, "sort") || !!search.trim();
 
   return (
-    <div className={`${styles.card} ${chromeStuck ? styles.cardActive : ""} ${chromeOpen ? styles.chromeOpen : ""}`} contentEditable={false} {...BLOCK_CHROME}>
-      <button
-        type="button"
-        className={styles.chromeToggle}
-        aria-expanded={chromeOpen || chromeStuck}
-        title="View options"
-        onClick={() => setChromeOpen((o) => !o)}
-      >
-        <MoreIcon size={14} />
-      </button>
+    <div className={`${styles.card} ${chromeStuck ? styles.cardActive : ""}`} contentEditable={false} {...BLOCK_CHROME}>
       <div className={styles.chrome}>
         <ViewTypeSwitcher current={declaredType} onChange={(t) => applySpec(specWithType(spec, t, table))} />
         <SourcePicker source={source} onPick={(next) => applySpec(specRemove(specSet(spec, "source", next), "columns"))} />
@@ -3517,7 +3581,7 @@ function CortexViewBody({ block, editor }: { block: any; editor: any }) {
             : loading ? <div className={styles.stub}>Loading…</div> : null)
         : (table && shown
             ? (table.rows.length === 0 && !isCalendar
-                ? <div className={styles.stub}>Nothing here yet — add a row below.</div>
+                ? <EmptyView source={source} spec={spec} onChanged={reload} />
                 : shown.rows.length === 0 && !isCalendar
                   ? <div className={styles.stub}>No rows match “{search.trim()}”.</div>
                 : isBoard
@@ -3532,6 +3596,22 @@ function CortexViewBody({ block, editor }: { block: any; editor: any }) {
                         ? <TimelineView table={shown} spec={spec} source={source} onStartChange={(f) => applySpec(specSet(spec, "start", f))} />
                         : <DataTable table={shown} spec={spec} source={source} onChanged={reload} onSpecChange={applySpec} onFind={focusSearch} />)
             : loading ? <div className={styles.stub}>Loading…</div> : null))}
+    </div>
+  );
+}
+
+/** A view with no rows yet: say so, and offer the first one right there —
+ *  "add a row below" with nothing below to press is a dead end. */
+function EmptyView({ source, spec, onChanged }: { source: string; spec: string; onChanged: () => void }) {
+  const hostTitle = useContext(NoteTitleContext);
+  const canAdd = source.startsWith("collections/");
+  const add = () =>
+    commands.addRow(source, newRowId(), { title: "Untitled", created: today(), ...seedFromFilter(spec, hostTitle) })
+      .then(onChanged).catch((e) => window.alert(String(e)));
+  return (
+    <div className={styles.emptyView}>
+      <span className={styles.emptyText}>Nothing here yet.</span>
+      {canAdd && <button className={styles.newRowBtn} onClick={add}>+ New row</button>}
     </div>
   );
 }

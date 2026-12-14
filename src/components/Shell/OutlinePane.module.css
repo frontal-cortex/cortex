@@ -74,6 +74,8 @@
 
 .itemActive {
   color: var(--text-primary);
+  font-weight: 500;
+  background: var(--bg-hover);
   border-left-color: var(--accent);
   border-top-left-radius: 0;
   border-bottom-left-radius: 0;

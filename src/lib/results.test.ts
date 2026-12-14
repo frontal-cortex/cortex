@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { rankNotes, rankByLabel, matchRange, textTier, Tier, folderLabel } from "./results.ts";
+import { rankNotes, rankByLabel, matchRange, textTier, Tier, folderLabel, withoutTemplates, isTemplatePath, noteName } from "./results.ts";
 
 const note = (title: string, path: string, tags: string[] = []) => ({ title, path, tags });
 
@@ -54,4 +54,24 @@ test("a result's folder drops the notes/ root", () => {
   assert.equal(folderLabel("notes/tour/writing.md"), "tour");
   assert.equal(folderLabel("notes/a.md"), "");
   assert.equal(folderLabel("collections/books/dune.md"), "collections / books");
+});
+
+test("templates are left out unless the query asks for them by path", () => {
+  const notes = [{ path: "notes/a.md" }, { path: "templates/daily.md" }];
+  assert.deepEqual(withoutTemplates(notes, "daily").map((n) => n.path), ["notes/a.md"]);
+  assert.deepEqual(withoutTemplates(notes, "templates/da").length, 2);
+  assert.deepEqual(withoutTemplates(notes, "path:templates").length, 2);
+  assert.equal(isTemplatePath("templates/x.md"), true);
+  assert.equal(isTemplatePath("notes/templates/x.md"), false);
+});
+
+test("a note's name: its title, or words from the file when the title is not a name", () => {
+  assert.equal(noteName({ title: "Weekly review", path: "notes/weekly.md" }), "Weekly review");
+  assert.equal(noteName({ title: "{{title}}", path: "templates/daily-with-habits.md" }), "Daily with habits");
+  assert.equal(noteName({ title: "{{date}} sitting", path: "templates/meeting.md" }), "Meeting");
+  assert.equal(noteName({ title: "AGENTS", path: "AGENTS.md" }), "Agents");
+  assert.equal(noteName({ title: "VAULT", path: "VAULT.md" }), "Vault");
+  // An acronym someone typed as the title stays theirs.
+  assert.equal(noteName({ title: "NASA", path: "notes/space.md" }), "NASA");
+  assert.equal(noteName({ title: "", path: "notes/untitled-2026-01-02.md" }), "Untitled");
 });

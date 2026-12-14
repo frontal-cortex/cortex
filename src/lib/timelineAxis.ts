@@ -1,0 +1,55 @@
+// The timeline's axis, as numbers: which months the visible days cover and
+// how each is named at the current zoom, and whether a bar is wide enough to
+// carry its own title. Pure, so it is tested without a DOM
+// (timelineAxis.test.ts).
+
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTH = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+export interface MonthSpan {
+  /** First day of the span, counted from the axis start. */
+  start: number;
+  days: number;
+  /** 0–11. */
+  month: number;
+  year: number;
+}
+
+/** A month named to fit `px` pixels: "December 2026", "Dec 2026", "Dec", or
+ *  nothing — never a name cut off mid-word. */
+export function monthLabel(month: number, year: number, px: number): string {
+  return px >= 120 ? `${MONTH[month]} ${year}` : px >= 72 ? `${MON[month]} ${year}` : px >= 30 ? MON[month] : "";
+}
+
+/** The months under `totalDays` days from `axisStart`, cut to the axis at both ends. */
+export function monthSpans(axisStart: Date, totalDays: number): MonthSpan[] {
+  const out: MonthSpan[] = [];
+  let i = 0;
+  while (i < totalDays) {
+    const d = new Date(axisStart.getFullYear(), axisStart.getMonth(), axisStart.getDate() + i);
+    const daysInMonth = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    const days = Math.min(daysInMonth - d.getDate() + 1, totalDays - i);
+    out.push({ start: i, days, month: d.getMonth(), year: d.getFullYear() });
+    i += days;
+  }
+  return out;
+}
+
+/** Roughly how wide a title set at the bar's 12px sans runs, padding included.
+ *  An estimate on purpose: measuring every bar would cost a layout per row. */
+export function barTextWidth(title: string): number {
+  return Math.ceil(title.length * 6.6) + 16;
+}
+
+/** The title sits inside a bar that holds it; a shorter bar (or a one-day
+ *  milestone) carries it just to its right. */
+export function barLabelInside(barPx: number, title: string): boolean {
+  return barPx >= barTextWidth(title);
+}
+
+/** The label column's width: the longest title, between a floor that keeps the
+ *  header readable and a ceiling that leaves the axis the room. */
+export function labelWidth(titles: string[], min = 120, max = 200): number {
+  const longest = titles.reduce((n, t) => Math.max(n, t.length), 0);
+  return Math.max(min, Math.min(max, Math.ceil(longest * 7.2) + 28));
+}

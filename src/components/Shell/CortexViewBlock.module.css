@@ -1,94 +1,101 @@
 /* A view block at rest is its rows and nothing else: no frame, no toolbar. Its
    chrome — the view type, where the rows come from, the settings, the raw spec
-   — floats in over the top-right corner while the pointer is inside the block,
-   and stays while it is in use. A hairline shows the block's extent at the
-   same time. A phone has no hover, so there the chrome is an ordinary row
-   above the view. */
+   — shows in the block's own top-right corner while a pointer is over it or
+   focus is inside, never over the heading above it. A hairline shows the
+   block's extent at the same time. Touch has no hover: there the chrome only
+   appears when the block needs it (a setup step, an error, open settings).
+
+   Data speaks in the UI's voice, not the page's: the prose face's old-style
+   figures dip below the line and its small sizes read as captions. Every
+   view, control and popover inside inherits this. */
 .card {
   position: relative;
   border: 1px solid transparent;
   border-radius: var(--radius-lg);
   padding: var(--space-2);
-  margin: var(--space-2) 0;
+  /* The frame (padding and hairline) hangs outside the column, so the rows,
+     tiles and cards inside start on the same line as the heading above. */
+  --card-bleed: calc(var(--space-2) + 1px);
+  margin: var(--space-2) calc(-1 * var(--card-bleed));
   user-select: none;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-variant-numeric: lining-nums tabular-nums;
+  line-height: 1.45;
+  color: var(--text-primary);
   /* A flex item of BlockNote's block content: without this it cannot shrink
      below its widest row and slides under the next column of a layout. */
   min-width: 0;
-  max-width: 100%;
   /* What the rows inside can ask about: how much room this view actually has,
      which in a dashboard column is far less than the window. */
   container-type: inline-size;
 }
 
 /* `container-type` makes a card a stacking context, so a card in use has to be
-   lifted for its floating chrome and settings panel to stay above the blocks
-   that follow it. */
-.card:hover,
+   lifted for its chrome and settings panel to stay above the blocks that
+   follow it. */
 .card:focus-within,
 .cardActive {
   border-color: var(--border);
   z-index: 5;
 }
 
+@media (pointer: fine) {
+  .card:hover {
+    border-color: var(--border);
+    z-index: 5;
+  }
+}
+
 .chrome {
   position: absolute;
-  /* Wholly above the top edge, in the gap between blocks: a toolbar over the
-     view's own header (its range tabs, its date navigator, its first row)
-     hides what it is there to change. Right-aligned, it sits beside the
-     heading above, which runs from the left. */
-  bottom: calc(100% - 2px);
-  right: 0;
+  top: var(--space-1);
+  right: var(--space-1);
   z-index: 25;
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 4px;
+  gap: 2px;
+  height: 26px;
+  padding: 0 2px;
   border-radius: var(--radius-md);
   background: var(--bg-panel);
   border: 1px solid var(--border);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+  box-shadow: var(--shadow-sm);
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--motion-fast) ease;
 }
 
-.card:hover > .chrome,
 .card:focus-within > .chrome,
 .cardActive > .chrome {
   opacity: 1;
   pointer-events: auto;
 }
 
-/* The one button touch gets instead of hover: it opens the chrome as a row
-   above the view. Hidden where there is a pointer to hover with. */
-.chromeToggle {
-  display: none;
-  position: absolute;
-  bottom: 100%;
-  right: 0;
-  z-index: 25;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 28px;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-tertiary);
-  cursor: pointer;
+@media (pointer: fine) {
+  .card:hover > .chrome {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
-.chromeToggle[aria-expanded="true"] {
-  color: var(--accent);
+/* In use (settings open, the YAML, a setup step) the chrome takes its own
+   line at the top, so the toolbar under it — whose search box sits at the
+   right — is not covered. */
+.cardActive > .chrome {
+  position: static;
+  width: fit-content;
+  margin: 0 0 var(--space-2) auto;
 }
 
+/* Touch: never floating over the rows, and only when the block needs it. */
 @media (pointer: coarse) {
-  .chromeToggle { display: inline-flex; }
   .chrome {
     position: static;
     display: none;
     opacity: 1;
     pointer-events: auto;
+    height: auto;
     background: transparent;
     border: none;
     box-shadow: none;
@@ -96,17 +103,15 @@
     margin-bottom: var(--space-2);
     flex-wrap: wrap;
   }
-  .chromeOpen > .chrome,
   .cardActive > .chrome { display: flex; }
 }
-
-:root[data-viewport="phone"] .chromeToggle { display: inline-flex; }
 
 :root[data-viewport="phone"] .chrome {
   position: static;
   display: none;
   opacity: 1;
   pointer-events: auto;
+  height: auto;
   background: transparent;
   border: none;
   box-shadow: none;
@@ -115,7 +120,6 @@
   flex-wrap: wrap;
 }
 
-:root[data-viewport="phone"] .chromeOpen > .chrome,
 :root[data-viewport="phone"] .cardActive > .chrome { display: flex; }
 
 .chromeCtl {
@@ -414,6 +418,11 @@
   white-space: normal;
 }
 
+/* The row's name leads its line, as a card's title leads the card. */
+.table td:nth-child(2) {
+  font-weight: 500;
+}
+
 .table td:nth-child(2) > .cellEditable,
 .table td:nth-child(2) > .cellReadonly {
   max-width: var(--cell-max, 380px);
@@ -647,11 +656,12 @@
 .moreCols {
   display: inline-block;
   padding: 0 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   background: var(--bg-hover);
   color: var(--text-secondary);
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   font-weight: 500;
+  white-space: nowrap;
   cursor: help;
 }
 
@@ -767,12 +777,12 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  margin-top: var(--space-2);
+  margin-top: var(--space-1);
 }
 
 .count {
   font-size: var(--text-xs);
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
 }
 
 /* Adding inside a view is one quiet ghost button everywhere — table footer,
@@ -781,7 +791,7 @@
 .newRowBtn,
 .boardAdd {
   font: inherit;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-weight: 500;
   color: var(--text-secondary);
   background: none;
@@ -852,9 +862,13 @@
   color: var(--text-secondary);
 }
 
+.boardColHeader {
+  min-height: 24px;
+}
+
 .boardColCount {
   font-size: var(--text-xs);
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
 }
 
 .boardCards {
@@ -865,11 +879,20 @@
 
 .boardCard {
   position: relative;
-  background: var(--bg-app);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--bg-panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: var(--space-2);
+  box-shadow: var(--shadow-sm);
+  padding: var(--space-2) var(--space-3) var(--space-3);
   cursor: grab;
+  transition: border-color var(--motion-fast) ease;
+}
+
+.boardCard:hover {
+  border-color: var(--border-focus);
 }
 
 .boardCard:active {
@@ -938,20 +961,30 @@
   margin-bottom: var(--space-1);
 }
 
+/* A field is one fixed-height line, label then value, so a chip row and a
+   text row are the same height and every value starts at one x. */
 .boardCardField {
-  display: flex;
-  align-items: baseline;
+  display: grid;
+  grid-template-columns: minmax(56px, 34%) minmax(0, 1fr);
+  align-items: center;
   gap: var(--space-2);
+  min-height: 24px;
   min-width: 0;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   color: var(--text-primary);
+}
+
+.boardCardField > :last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .boardCardKey {
   color: var(--text-secondary);
-  flex: none;
-  min-width: 56px;
-  max-width: 96px;
+  font-size: var(--text-xs);
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -973,7 +1006,7 @@
   justify-content: space-between;
   gap: 8px;
   font: inherit;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   text-align: left;
   color: var(--text-secondary);
   background: none;
@@ -997,7 +1030,20 @@
 .stub {
   font-size: var(--text-sm);
   color: var(--text-tertiary);
-  font-style: italic;
+}
+
+/* No rows yet: the line and the way to add one, on the rows' left edge. */
+.emptyView {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-height: 32px;
+}
+
+.emptyText {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
 }
 
 .error {
@@ -1060,6 +1106,7 @@
   font-weight: 600;
   color: var(--text-primary);
   min-width: 140px;
+  text-align: center;
 }
 
 .calNav {
@@ -1068,8 +1115,8 @@
   border-radius: var(--radius-sm);
   cursor: pointer;
   color: var(--text-secondary);
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   line-height: 1;
 }
 
@@ -1083,8 +1130,10 @@
   border-radius: var(--radius-sm);
   cursor: pointer;
   color: var(--text-secondary);
-  font-size: var(--text-xs);
-  padding: 2px 8px;
+  font: inherit;
+  font-size: var(--text-sm);
+  height: 28px;
+  padding: 0 10px;
 }
 
 .calToday:hover {
@@ -1119,42 +1168,50 @@
   background: var(--border);
 }
 
+/* Every week is at least one fixed height, its first row (the day numbers)
+   only as tall as a number and the last row taking the rest — so a number
+   sits at the same top-left inset in every cell, with or without events. */
 .calWeek {
   column-gap: 1px;
   row-gap: 2px;
+  min-height: 96px;
+  align-content: start;
 }
 
 .calWeekday {
   background: var(--bg-panel);
   padding: 4px 6px;
   font-size: var(--text-xs);
-  color: var(--text-tertiary);
+  font-weight: 500;
+  color: var(--text-secondary);
   text-align: center;
 }
 
 .calCell {
   background: var(--bg-panel);
-  min-height: 76px;
 }
 
 .calOutside {
   background: var(--bg-app);
 }
 
-.calCellToday {
-  background: var(--accent-light);
-}
-
 .calDayRow {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  padding: 3px 4px 0;
+  align-self: start;
+  padding: 4px 4px 2px 6px;
   z-index: 1;
 }
 
 .calDay {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
   font-size: var(--text-xs);
+  font-weight: 500;
   color: var(--text-secondary);
 }
 
@@ -1162,9 +1219,26 @@
   color: var(--text-tertiary);
 }
 
+/* Today is its number in an accent disc (a pill when it carries a month),
+   the trackers' mark — not a fill over the whole cell that drowns its events. */
+.calDayToday {
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--text-inverse);
+  font-weight: 600;
+}
+
+/* The day list of a picked day that is today: a hairline of the accent. */
+.calDayListToday {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+}
+
 /* Month / Week / Day, like the tracker's ranges. */
 .calModes {
   display: inline-flex;
+  align-items: stretch;
+  height: 28px;
   padding: 2px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -1176,10 +1250,10 @@
   background: none;
   cursor: pointer;
   font: inherit;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-weight: 500;
   color: var(--text-secondary);
-  padding: 2px 8px;
+  padding: 0 10px;
   border-radius: var(--radius-sm);
 }
 
@@ -1270,26 +1344,41 @@
 
 /* An event bar: the row's select colour (--bar-bg / --bar-fg), else the hover
    wash. In a week grid it sits in its lane, 1px in from the cell edges. */
+/* A title takes two lines before it is cut: "Example rough da…" says less
+   than the cell has room for. */
 .calEvent,
 .calEventOpen {
   font: inherit;
   font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 1.3;
   text-align: left;
   border: none;
   background: var(--bar-bg, var(--bg-hover));
   color: var(--bar-fg, var(--text-primary));
   border-radius: var(--radius-sm);
-  padding: 1px 5px;
-  margin: 0 2px;
+  padding: 2px 6px;
+  margin: 0 3px;
   min-width: 0;
-  white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   z-index: 1;
 }
 
 .calEventOpen {
   cursor: pointer;
+}
+
+/* In the day list an event is a row (title, then its span), not a clamp. */
+.calEvent.calDayEvent,
+.calEventOpen.calDayEvent {
+  display: flex;
+  -webkit-line-clamp: none;
+  line-clamp: none;
 }
 
 .calEventOpen:hover {
@@ -1374,7 +1463,7 @@
 
 .galleryTitle,
 .galleryTitleOpen {
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
@@ -1390,7 +1479,7 @@
 }
 
 .galleryField {
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   color: var(--text-primary);
 }
 
@@ -1758,6 +1847,18 @@
   background: var(--bg-app);
 }
 
+/* No calculation chosen yet: the row is only the "Calculate" prompts that
+   show on hover, so it keeps the height of one and no rule above — a short
+   table ends at its last row, not at a band of empty space. */
+.summaryIdle td {
+  border-top-color: transparent;
+  padding-block: 0;
+}
+
+.summaryIdle .summaryBtn {
+  padding-block: 1px;
+}
+
 .summaryWrap {
   position: relative;
   display: inline-flex;
@@ -2011,10 +2112,9 @@
    week strip (.weekStrip). Everything tappable grows to --tap-target. */
 :root[data-viewport="phone"] .rowOpen,
 :root[data-viewport="phone"] .rowMore { opacity: 1; min-width: var(--tap-target); min-height: var(--tap-target); }
-:root[data-viewport="phone"] .cardOpen,
-:root[data-viewport="phone"] .cardDelete { opacity: 1; min-width: 36px; min-height: 36px; }
-:root[data-viewport="phone"] .cardActions { gap: 0; }
-:root[data-viewport="phone"] .boardCardTitleOpen { padding-right: 76px; }
+/* A card's actions are one "⋯" menu on a phone (CardActions). */
+:root[data-viewport="phone"] .cardActions { gap: 0; top: 0; right: 0; }
+:root[data-viewport="phone"] .boardCardTitleOpen { padding-right: 44px; }
 :root[data-viewport="phone"] .newRowBtn,
 :root[data-viewport="phone"] .boardAdd,
 :root[data-viewport="phone"] .boardFoldedChip,
@@ -2045,22 +2145,19 @@
 :root[data-viewport="phone"] .listRow { overflow: hidden; }
 :root[data-viewport="phone"] .galleryTitle,
 :root[data-viewport="phone"] .galleryTitleOpen { padding-block: 4px; }
-/* The open and delete buttons sit over the card's top-right corner and are
-   always shown on a phone: the title stops before them rather than running
-   underneath. */
-:root[data-viewport="phone"] .galleryKicker { padding-right: 66px; }
+/* The card's "⋯" sits over its top-right corner on a phone: the title stops
+   before it rather than running underneath. */
+:root[data-viewport="phone"] .galleryKicker { padding-right: 44px; }
 /* One card per row: two 160px cards across a phone leave a name like
    "Sleep by 11" as "SLEE…", and a gallery is there to be read. */
 :root[data-viewport="phone"] .gallery { grid-template-columns: 1fr; }
-/* A tile is half a phone wide, so "LOGGED THIS WEEK" does not fit on one
-   line: let the label take two rather than end in an ellipsis. */
-:root[data-viewport="phone"] .statLabel { white-space: normal; overflow-wrap: anywhere; }
-
 /* Board: one column per swipe. Snapping pauses while a card is being dragged
    so the edge auto-scroll can creep instead of jumping. */
-:root[data-viewport="phone"] .board { scroll-snap-type: x mandatory; scroll-padding-inline: var(--space-2); gap: var(--space-3); }
-:root[data-viewport="phone"] .boardCol { flex: 0 0 min(320px, 86vw); min-width: 0; max-width: none; scroll-snap-align: start; }
-:root[data-viewport="phone"] .boardFolded { flex: 0 0 min(220px, 60vw); scroll-snap-align: start; }
+/* Each lane leaves a clear strip of the next one in view, so the board says
+   it goes on; its height follows the lane in view (useLaneHeight). */
+:root[data-viewport="phone"] .board { scroll-snap-type: x mandatory; scroll-padding-inline: 0; gap: var(--space-3); overflow-y: hidden; }
+:root[data-viewport="phone"] .boardCol { flex: 0 0 calc(100% - 56px); min-width: 0; max-width: none; scroll-snap-align: start; }
+:root[data-viewport="phone"] .boardFolded { flex: 0 0 calc(100% - 56px); max-width: none; scroll-snap-align: start; }
 :root[data-dragging] .board { scroll-snap-type: none; }
 
 /* Table as a card list: one card per row, title first, up to three fields. */
@@ -2097,7 +2194,8 @@
 .weekDayName { font-size: var(--text-2xs); text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-tertiary); }
 .weekDayNum { font-size: var(--text-base); font-weight: 600; color: var(--text-primary); font-variant-numeric: lining-nums tabular-nums; }
 .weekDayCount { font-size: var(--text-2xs); min-height: 12px; color: var(--accent); font-weight: 600; }
-.weekDayToday { background: var(--accent-light); }
+/* Today: its number in the accent disc, as in the month grid. */
+.weekDayToday .weekDayNum { display: inline-block; text-align: center; min-width: 26px; padding: 0 4px; border-radius: 999px; background: var(--accent); color: var(--text-inverse); }
 .weekDaySelected { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .dayList { display: flex; flex-direction: column; gap: var(--space-1); align-items: flex-start; }
 .dayItem {
@@ -2122,11 +2220,20 @@
 }
 .roundWrap {
   display: grid;
-  grid-template-columns: minmax(160px, 260px) 1fr;
+  grid-template-columns: minmax(140px, 240px) minmax(0, 1fr);
   grid-template-rows: auto auto;
   column-gap: var(--space-4);
-  row-gap: var(--space-2);
+  row-gap: var(--space-3);
   align-items: center;
+  min-width: 0;
+}
+/* Narrow (RoundChart measures): the ring centred, the legend under it. */
+.roundStacked {
+  grid-template-columns: minmax(0, 1fr);
+}
+.roundStacked .roundChart {
+  justify-self: center;
+  width: min(100%, 220px);
 }
 .roundWrap .count {
   grid-column: 1 / -1;
@@ -2183,8 +2290,10 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  font-size: var(--text-xs);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
   min-width: 0;
+  max-width: 100%;
 }
 .legendItem {
   display: flex;
@@ -2205,15 +2314,20 @@
   border-radius: 2px;
   flex: none;
 }
+/* The name keeps a floor and gives way last: a legend of bare numbers
+   ("1 · 50%") names nothing. The value column is fixed-width figures. */
 .legendName {
   color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  flex: 1;
+  flex: 1 1 auto;
+  min-width: 6ch;
 }
 .legendValue {
-  color: var(--text-tertiary);
+  flex: none;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
   font-variant-numeric: lining-nums tabular-nums;
   white-space: nowrap;
 }
@@ -2229,7 +2343,7 @@
 }
 .groupSummaryInline {
   font-size: var(--text-xs);
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
   font-weight: 400;
   text-transform: none;
   letter-spacing: 0;
@@ -2239,10 +2353,24 @@
 .listGroup + .listGroup .groupToggle {
   margin-top: var(--space-2);
 }
+/* A list group's heading runs the width of the rows, and its total ends at
+   the rows' numbers (their padding, gap and menu: --list-actions + 12px), so
+   a week's sum stands over the column it adds up. */
+.listGroup > .groupToggle {
+  display: flex;
+  width: 100%;
+}
+.listGroup .groupSummaryInline {
+  margin-left: auto;
+  margin-right: calc(var(--list-actions, 24px) + 4px);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+}
 
 /* ── Gallery: compact KPI cards and sizes ──────────────────────────────────── */
 .gallerySmall {
-  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
 }
 .galleryLarge {
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
@@ -2251,14 +2379,20 @@
   padding: var(--space-3);
   gap: 4px;
 }
+/* A card's name takes a second line before it is cut ("CREDIT CA…"). */
 .galleryKicker {
   font-size: var(--text-xs);
-  color: var(--text-tertiary);
+  font-weight: 500;
+  color: var(--text-secondary);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
-  white-space: nowrap;
+  letter-spacing: 0.04em;
+  line-height: 1.35;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 .galleryBig {
   font-size: var(--text-xl);
@@ -2286,11 +2420,14 @@
   white-space: nowrap;
 }
 
-/* ── Stats view: tiles ─────────────────────────────────────────────────────── */
+/* ── Stats view: tiles ─────────────────────────────────────────────────────
+   StatsView sets the column count once it has measured (STAT_MIN / STAT_GAP);
+   this is the same rule before then. Every tile's value sits in a box the
+   height of a ring, so a ring tile's label and a number tile's label line up. */
 .stats {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 12px;
   font-size: var(--text-sm);
 }
 .statTile {
@@ -2300,10 +2437,13 @@
   padding: var(--space-3);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
   min-width: 0;
 }
 .statValue {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
   font-size: 26px;
   font-weight: 600;
   line-height: 1.1;
@@ -2313,14 +2453,21 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A label wraps to a second line rather than losing its end ("MILESTONES
+   THIS …"); past two it is cut. */
 .statLabel {
   font-size: var(--text-xs);
-  color: var(--text-tertiary);
+  font-weight: 500;
+  color: var(--text-secondary);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .statError {
   border-style: dashed;
@@ -2353,7 +2500,8 @@
    then spilled out of it: cards out of line, a stub reading one letter per
    line. `min-width: 0` above still lets it shrink below its widest row. */
 .card {
-  width: 100%;
+  width: calc(100% + 2 * var(--card-bleed));
+  max-width: calc(100% + 2 * var(--card-bleed));
   flex: 1 1 auto;
 }
 

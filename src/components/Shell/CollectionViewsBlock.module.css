@@ -15,19 +15,12 @@
   overflow-wrap: normal;
 }
 
-/* On its own page the collection reaches past the prose column — a table with
-   eight columns needs the room — but only to the right, up to the pane's edge
-   less a margin. Its left edge stays the page's: title, meta, description and
-   view all start on one line, rather than the view starting further left than
-   the heading it belongs to. `cqw` is the document pane, a size container,
-   and the prose column is centred in it, so the room to its right is half of
-   what the column leaves. */
+/* On its own page the collection is the page's main content, and the page
+   is set wide for it (Editor.module.css `.wide`): the view fills that column,
+   so title, meta, description and view share one left edge and the page's
+   margins stay even on both sides. */
 .bound {
   margin-top: var(--space-1);
-  --reach: calc(100% + (100cqw - 100%) / 2 - 28px);
-  width: max(100%, min(var(--reach), 1280px));
-  max-width: none;
-  margin-left: 0;
 }
 
 .bar {

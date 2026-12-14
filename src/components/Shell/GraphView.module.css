@@ -92,29 +92,44 @@
 
 .segBtn + .segBtn { border-left: 1px solid var(--border); }
 .segBtn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); }
-.segBtn:disabled { opacity: 0.5; cursor: default; }
+.segBtn:disabled { opacity: var(--disabled-opacity); cursor: default; }
 .segBtnActive, .segBtnActive:hover:not(:disabled) {
   background: var(--accent-light);
   color: var(--accent);
 }
 
-.filter {
-  flex: 1;
+/* The filter opens focused, so focus is drawn quietly — a firmer neutral
+   border, never the accent: an accent box across the toolbar reads as an
+   error before anything is typed. */
+.filterBox {
+  flex: 1 1 240px;
+  max-width: 420px;
   min-width: 160px;
-  font: inherit;
-  font-size: var(--text-sm);
-  padding: 4px 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--bg-app);
+  color: var(--text-tertiary);
+  cursor: text;
+}
+.filterBox:focus-within { border-color: var(--border-focus); }
+
+.filter {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: var(--text-sm);
+  padding: 0;
+  border: none;
+  background: none;
   color: var(--text-primary);
 }
-
-.filter:focus-visible {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--focus-ring-color);
-}
+.filter:focus,
+.filter:focus-visible { outline: none; box-shadow: none; }
 .filter::placeholder { color: var(--text-tertiary); }
 
 .control {
@@ -184,11 +199,12 @@
   color: var(--text-tertiary);
 }
 
-/* Edges keep one hairline weight at any zoom, in a tone that reads on the
+/* Edges keep one weight on screen at any zoom, in a tone that reads on the
    panel in every theme — a link is the point of the picture. */
 .edge {
-  stroke: color-mix(in srgb, var(--text-tertiary) 70%, transparent);
-  stroke-width: 1.25;
+  stroke: var(--text-tertiary);
+  stroke-opacity: 0.85;
+  stroke-width: 1.4;
   vector-effect: non-scaling-stroke;
 }
 
@@ -217,11 +233,12 @@
   color: var(--text-tertiary);
 }
 
+/* The fit keeps nodes above the legend (GraphView measures it). */
 .legend {
   position: absolute;
   left: var(--space-3);
   bottom: var(--space-3);
-  max-width: 60%;
+  max-width: min(60%, 640px);
   display: flex;
   flex-wrap: wrap;
   gap: 4px 6px;
@@ -265,8 +282,9 @@
 
 .nodeCircle {
   fill: var(--bg-hover);
-  stroke: color-mix(in srgb, var(--text-tertiary) 55%, transparent);
+  stroke: var(--text-tertiary);
   stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
   transition: fill 0.15s, stroke 0.15s;
 }
 
@@ -275,13 +293,14 @@
 }
 
 /* Font size is set per zoom from the view, so a name stays 12px on screen.
-   The halo in the panel colour keeps a label legible where it crosses an
-   edge. */
+   The halo in the canvas colour (painted under the glyphs) cuts the edges
+   that cross a label, so a name never reads as struck through. */
 .nodeLabel {
   fill: var(--text-secondary);
   font-family: var(--font-sans);
+  font-weight: 500;
   pointer-events: none;
-  paint-order: stroke;
+  paint-order: stroke fill;
   stroke: var(--bg-panel);
   stroke-linejoin: round;
 }
@@ -289,8 +308,15 @@
 /* A relation edge: the same line, quieter and dashed, so what someone wrote
    as a link still reads as the stronger connection. */
 .edgeRelation {
-  stroke: color-mix(in srgb, var(--text-tertiary) 45%, transparent);
+  stroke-opacity: 0.55;
   stroke-dasharray: 5 3;
+}
+
+/* The open note's own edges: where you can go from here. */
+.edgeFocus {
+  stroke: var(--accent);
+  stroke-opacity: 0.9;
+  stroke-width: 1.75;
 }
 
 /* A fit or a zoom button glides the view; a pan follows the pointer. */

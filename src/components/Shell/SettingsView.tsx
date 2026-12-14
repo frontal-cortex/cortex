@@ -22,9 +22,10 @@ import { ServeSettings } from "./ServeSettings";
 import { capabilities } from "../../lib/host";
 import { GitSummary } from "./GitSummary";
 import {
-  CloseIcon, SearchIcon, FolderIcon, ThemeIcon, TextLinesIcon, FileIcon, SyncIcon, TerminalIcon,
-  PersonIcon, LinkIcon, OpenIcon, GlobeIcon, TemplateIcon, SparkleIcon, DownloadIcon, CheckIcon,
+  CloseIcon, SearchIcon, FolderIcon, ThemeIcon, FileIcon, SyncIcon, TerminalIcon, KeyboardIcon,
+  PersonIcon, LinkIcon, OpenIcon, GlobeIcon, TemplateIcon, PackageIcon, DownloadIcon, CheckIcon,
 } from "./icons";
+import { Kbd, Keys } from "./Kbd";
 import styles from "./SettingsView.module.css";
 
 interface Props {
@@ -66,6 +67,8 @@ interface RowDef {
   keywords?: string;
   /** Control spans the full width (lists, rosters). */
   wide?: boolean;
+  /** A short value or a switch: stays beside its label at every width. */
+  inline?: boolean;
   render: (ctx: Ctx) => ReactNode;
 }
 
@@ -89,7 +92,8 @@ const SECTIONS: SectionDef[] = [
     icon: <FolderIcon size={14} />,
     rows: [
       {
-        label: "Name", keywords: "vault title name",
+        label: "Name", keywords: "vault title name", inline: true,
+        hint: "The vault folder's name.",
         render: ({ vault }) => <span className={styles.value}>{vault.name}</span>,
       },
       {
@@ -108,13 +112,13 @@ const SECTIONS: SectionDef[] = [
         ),
       },
       {
-        label: "Git remote", keywords: "origin push pull sync remote",
-        hint: "Sync pushes to and pulls from origin. Add one with git remote add origin <url>.",
-        render: ({ vault }) => <span className={styles.value}>{vault.has_remote ? "origin configured" : "none"}</span>,
+        label: "Git remote", keywords: "origin push pull sync remote git remote add origin url", inline: true,
+        hint: <>Sync pushes to and pulls from origin. Add one with <code>git remote add origin &lt;url&gt;</code>.</>,
+        render: ({ vault }) => <span className={styles.value}>{vault.has_remote ? "origin" : "None"}</span>,
       },
       {
-        key: ".cortex/", label: "Configuration files", wide: true,
-        keywords: "yaml config settings members favorites schemas file edit",
+        label: "Configuration files", wide: true,
+        keywords: ".cortex/ yaml config settings members favorites schemas file edit terminal cli",
         hint: (
           <>
             Committed with the vault, so config travels with it. Every setting on this page is a key in{" "}
@@ -127,15 +131,18 @@ const SECTIONS: SectionDef[] = [
             <ConfigFile path=".cortex/members.yaml" what="the team roster" />
             <ConfigFile path=".cortex/favorites.yaml" what="favourited notes" />
             <ConfigFile path=".cortex/schemas/" what="typed properties per note type" />
-            <span className={styles.note}>
-              From a terminal: <code>cortex settings</code> prints the file, <code>cortex settings describe</code> explains
-              every key, <code>cortex settings set key=value</code> edits it.
-            </span>
+            <details className={styles.more}>
+              <summary>From a terminal</summary>
+              <span className={styles.note}>
+                <code>cortex settings</code> prints the file, <code>cortex settings describe</code> explains
+                every key, <code>cortex settings set key=value</code> edits it.
+              </span>
+            </details>
           </div>
         ),
       },
       {
-        label: "Leave vault", keywords: "close switch another sign out leave", desktopOnly: true,
+        label: "Leave vault", keywords: "close switch another sign out leave", desktopOnly: true, inline: true,
         hint: "Back to the vault picker. Nothing is deleted.",
         render: ({ onClose, onLeaveVault }) => (
           <button className={`${styles.btn} ${styles.btnDanger}`} onClick={() => { onClose(); onLeaveVault(); }}>Leave vault</button>
@@ -251,7 +258,7 @@ const SECTIONS: SectionDef[] = [
         ),
       },
       {
-        key: "animations", label: "Animations", keywords: "motion transition animate reduced accessibility jarring",
+        key: "animations", label: "Animations", inline: true, keywords: "motion transition animate reduced accessibility jarring",
         hint: "Panels slide and controls fade in. Off = instant. A system set to reduced motion is honoured either way.",
         render: ({ settings, update }) => (
           <input type="checkbox" className={styles.toggle} checked={settings.animations !== false}
@@ -355,7 +362,7 @@ const SECTIONS: SectionDef[] = [
         ),
         render: () => (
           <button className={styles.btn} onClick={() => window.dispatchEvent(new CustomEvent("cortex:open-marketplace"))}>
-            <SparkleIcon size={12} /> Browse templates
+            <PackageIcon size={12} /> Browse templates
           </button>
         ),
       },
@@ -422,7 +429,7 @@ const SECTIONS: SectionDef[] = [
         render: ({ onCommit }) => <GitSummary onCommit={onCommit} />,
       },
       {
-        key: "auto_commit", label: "Auto-commit on save", keywords: "git commit history automatic",
+        key: "auto_commit", label: "Auto-commit on save", inline: true, keywords: "git commit history automatic",
         hint: "Commit a little after the last save, so a burst of edits becomes one commit. Off = commit by hand or when syncing.",
         render: ({ settings, update }) => (
           <input type="checkbox" className={styles.toggle} checked={settings.auto_commit}
@@ -505,9 +512,10 @@ const SECTIONS: SectionDef[] = [
     id: "keyboard",
     title: "Keyboard",
     blurb: `Click a shortcut and press the new keys. ${isMac ? "⌘" : "Ctrl"} is written as mod in the file, so bindings work on any machine.`,
-    icon: <TextLinesIcon size={14} />,
+    icon: <KeyboardIcon size={14} />,
     rows: (Object.keys(SHORTCUTS) as ShortcutId[]).map((id) => ({
       key: `keybindings.${id}`,
+      inline: true,
       label: SHORTCUTS[id].label,
       keywords: `shortcut hotkey binding ${SHORTCUTS[id].keys} ${formatKeys(SHORTCUTS[id].keys)}`,
       render: (ctx: Ctx) => <ShortcutControl id={id} {...ctx} />,
@@ -710,7 +718,7 @@ export function SettingsView({ vault, onCommit, onClose, onLeaveVault }: Props) 
               }
             }}
           />
-          {!query && <span className={`${styles.searchKey} kbd-hint`}>/</span>}
+          {!query && <Kbd className={styles.searchKey}>/</Kbd>}
         </label>
         <div className={styles.navList} role="list" onKeyDown={onNavKey}>
           {SECTIONS.map((s) => {
@@ -728,12 +736,6 @@ export function SettingsView({ vault, onCommit, onClose, onLeaveVault }: Props) 
               </button>
             );
           })}
-        </div>
-        <div className={styles.navFoot}>
-          <button className={styles.fileLink} onClick={() => { if (capabilities().reveal) commands.revealPath(SETTINGS_FILE).catch(() => {}); }} title="Reveal in the file manager">
-            <OpenIcon size={11} /> {SETTINGS_FILE}
-          </button>
-          <span>Every setting is a key in this file. Edit it anywhere; the app follows.</span>
         </div>
       </nav>
 
@@ -763,7 +765,7 @@ function Row({ row, ctx }: { row: RowDef; ctx: Ctx }) {
   const overridden = !!key && key.startsWith("keybindings.") && isOverridden(key.slice("keybindings.".length) as ShortcutId);
   const isFile = !!key && (key.includes("/") || key.endsWith(".md"));
   return (
-    <div className={`${styles.row} ${row.wide ? styles.rowWide : ""}`}>
+    <div className={`${styles.row} ${row.wide ? styles.rowWide : ""} ${row.inline ? styles.rowInline : ""}`}>
       <div className={styles.labelCol}>
         <span className={styles.label}>{row.label}</span>
         {row.hint && <span className={styles.hint}>{row.hint}</span>}
@@ -938,7 +940,7 @@ function ShortcutControl({ id, settings, update }: { id: ShortcutId } & Ctx) {
         onClick={() => setRecording(true)}
         title={recording ? "Press the new keys · Esc cancels · Delete clears" : "Click to change"}
       >
-        {recording ? "Press keys…" : formatKeys(current)}
+        {recording ? "Press keys…" : <Keys hint={false} combo={formatKeys(current)} />}
       </button>
     </>
   );

@@ -14,6 +14,8 @@ import { displayName, inlineName } from "../../lib/displayName";
 import { Dropdown } from "./Dropdown";
 import { FilterBuilder } from "./FilterBuilder";
 import { useSourceFields } from "./useSourceFields";
+import { useScrollFade } from "./useScrollFade";
+import { useViewport } from "../../hooks/useViewport";
 import { CloseIcon, SearchIcon } from "./icons";
 import styles from "./ViewToolbar.module.css";
 
@@ -29,6 +31,11 @@ function usePopover() {
     return () => document.removeEventListener("mousedown", onDoc);
   }, [open]);
   return { open, setOpen, ref };
+}
+
+/** Whether a group by this type can fold into days, weeks, months… */
+function isDateType(type: string | undefined): boolean {
+  return type === "date" || type === "date_range" || type === "created_time" || type === "edited_time";
 }
 
 interface Props {
@@ -79,6 +86,19 @@ export function ViewToolbar({ spec, fields, visibleColumns, isBoard, isTable, on
   }, [query]); // eslint-disable-line react-hooks/exhaustive-deps
   const clearSearch = () => { setQuery(""); onSearchChange?.(""); };
 
+  // A phone's toolbar is one sideways strip: it fades at the end with more,
+  // and the search box waits as an icon until tapped, so the strip is not
+  // cut mid-word ("Searc").
+  const { isPhone } = useViewport();
+  const barRef = useRef<HTMLDivElement>(null);
+  const fade = useScrollFade(barRef, [s, isPhone]);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchShown = !isPhone || searchOpen || !!query;
+  const openSearch = () => {
+    setSearchOpen(true);
+    requestAnimationFrame(() => searchRef?.current?.focus());
+  };
+
   if (!s) return null;
 
   // All selectable fields: the table's columns plus any field already named in
@@ -123,7 +143,7 @@ export function ViewToolbar({ spec, fields, visibleColumns, isBoard, isTable, on
   const filterCount = s.filterComplex ? 1 : s.filters.length;
 
   return (
-    <div className={styles.bar}>
+    <div className={styles.bar} ref={barRef} onScroll={fade.onScroll} style={isPhone ? fade.style : undefined}>
       {/* Filter */}
       <div className={styles.control} ref={filterPop.ref}>
         <button
@@ -233,11 +253,12 @@ export function ViewToolbar({ spec, fields, visibleColumns, isBoard, isTable, on
       )}
 
       {/* Bucket — how a date group folds into sections */}
-      {(isBoard || isTable) && s.group && (
+      {(isBoard || isTable) && s.group && (bucket || isDateType(props[s.group]?.type)) && (
         <div className={styles.control} ref={bucketPop.ref}>
           <button className={`${styles.chip} ${bucket ? styles.chipActive : ""}`}
+            title="How dates fold into groups"
             onClick={() => bucketPop.setOpen((o) => !o)}>
-            By{bucket ? ` · ${bucket}` : ""}
+            {bucket ? `Per ${bucket}` : "Per date"}
           </button>
           {bucketPop.open && (
             <div className={styles.popover}>
@@ -255,7 +276,12 @@ export function ViewToolbar({ spec, fields, visibleColumns, isBoard, isTable, on
 
       {/* Search — the rows shown, narrowed as you type. mod+f from the view
           lands here; inside the box it stays here (no find-in-note). */}
-      {onSearchChange && (
+      {onSearchChange && !searchShown && (
+        <button className={`${styles.chip} ${styles.searchIcon}`} title="Search rows" aria-label="Search rows" onClick={openSearch}>
+          <SearchIcon size={14} />
+        </button>
+      )}
+      {onSearchChange && searchShown && (
         <div className={`${styles.search} ${query ? styles.searchActive : ""}`}>
           <SearchIcon size={12} />
           <input
@@ -267,6 +293,7 @@ export function ViewToolbar({ spec, fields, visibleColumns, isBoard, isTable, on
             data-find-scope
             aria-label="Search rows"
             onChange={(e) => setQuery(e.target.value)}
+            onBlur={() => { if (!query) setSearchOpen(false); }}
             onKeyDown={(e) => {
               const mod = isMac ? e.metaKey : e.ctrlKey;
               if (mod && e.key.toLowerCase() === "f") { e.preventDefault(); e.currentTarget.select(); return; }

@@ -62,10 +62,10 @@ export function NoteHistoryModal({ path, current, onClose, onRestored }: Props) 
   // Reconstruct the full markdown of the current note to diff against the
   // historical file content (frontmatter + body).
   const currentFull = serializeNoteApprox(current);
-  const diff = versionBody != null ? lineDiff(versionBody, currentFull) : null;
+  const diff = versionBody != null ? lineDiff(sortFrontmatter(versionBody), currentFull) : null;
   const unchanged = !!diff && diff.every((l) => l.type === "ctx");
   const selectedIndex = versions?.findIndex((v) => v.hash === selected) ?? -1;
-  const selectedLabel = selectedIndex === 0 ? "the latest version" : selectedIndex > 0 ? relTime(versions![selectedIndex].timestamp) : "this version";
+  const savedLabel = selectedIndex >= 0 ? `the version saved ${relTime(versions![selectedIndex].timestamp)}` : "this version";
 
   return (
     <Modal label="Version history" onClose={onClose} width={960} placement="center" layer={2000} className={styles.panel}>
@@ -101,8 +101,8 @@ export function NoteHistoryModal({ path, current, onClose, onRestored }: Props) 
             <div className={styles.detailBar}>
               <span className={styles.diffLegend}>
                 {unchanged
-                  ? <>The note matches {selectedLabel}.</>
-                  : <>What changed from <strong>{selectedLabel}</strong> to the note as it is now</>}
+                  ? <>No changes since {savedLabel}.</>
+                  : <>From <strong>{savedLabel}</strong> to the <strong>current note</strong></>}
               </span>
               <button
                 className={modal.primary}
@@ -155,6 +155,20 @@ function serializeNoteApprox(note: Note): string {
   }
   out += note.body;
   return out;
+}
+
+/** A saved file's frontmatter with its keys in the order the app writes them
+ *  (sorted), so a key that only moved isn't shown as removed and re-added.
+ *  Only flat frontmatter (one `key: value` per line) is reordered; anything
+ *  nested is left exactly as it was. */
+function sortFrontmatter(text: string): string {
+  const m = /^---\n([\s\S]*?)\n---(\n|$)/.exec(text);
+  if (!m) return text;
+  const lines = m[1].split("\n");
+  if (!lines.every((l) => /^[^\s:#-][^:]*:/.test(l))) return text;
+  const key = (l: string) => l.slice(0, l.indexOf(":"));
+  const sorted = [...lines].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
+  return `---\n${sorted.join("\n")}\n---${m[2]}${text.slice(m[0].length)}`;
 }
 
 function yamlScalar(v: unknown): string {

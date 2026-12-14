@@ -8,7 +8,8 @@ import {
   shortcutsByArea, keysFor, formatKeys, isOverridden, shortcutFor, SHORTCUTS, SIDEBAR_KEYS, TABLE_KEYS,
 } from "../../lib/keymap";
 import { GearIcon, KeyboardIcon } from "./icons";
-import { Modal, ModalHeader, ModalFooter, Kbd, modal } from "./Modal";
+import { Modal, ModalHeader, ModalFooter, modal } from "./Modal";
+import { Kbd, Keys } from "./Kbd";
 import styles from "./ShortcutOverlay.module.css";
 
 interface Props {
@@ -17,9 +18,42 @@ interface Props {
   onOpenSettings: () => void;
 }
 
+interface Group {
+  title: string;
+  /** When the keys apply, for keys local to a widget. */
+  hint?: string;
+  rows: Array<{ label: string; keys: string; rebound?: string }>;
+}
+
 /** "mod+Enter / o" → the platform's modifier spelled out; plain keys as written. */
 function showLocal(keys: string): string {
   return keys.split(" / ").map((k) => (k.startsWith("mod+") ? formatKeys(k) : k)).join(" / ");
+}
+
+/** The keymap writes local keys' labels mid-sentence; a list reads in sentence case. */
+function sentence(label: string): string {
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
+/** Every group in reading order. The sidebar's keys follow Panes (it is
+ *  one), which also lets the three columns end at about the same height. */
+function groups(): Group[] {
+  const app: Group[] = shortcutsByArea().filter(({ ids }) => ids.length > 0).map(({ area, ids }) => ({
+    title: area,
+    rows: ids.map((id) => ({
+      label: SHORTCUTS[id].label,
+      keys: formatKeys(keysFor(id)),
+      rebound: isOverridden(id) ? `Rebound in settings (default ${formatKeys(SHORTCUTS[id].keys)})` : undefined,
+    })),
+  }));
+  const local = (title: string, hint: string, keys: typeof SIDEBAR_KEYS): Group =>
+    ({ title, hint, rows: keys.map((k) => ({ label: sentence(k.label), keys: showLocal(k.keys) })) });
+  const sidebar = local("Sidebar", "while the tree has focus", SIDEBAR_KEYS);
+  const table = local("Data table", "while a cell has focus", TABLE_KEYS);
+  const panes = app.findIndex((g) => g.title === "Panes");
+  const out = [...app];
+  out.splice(panes < 0 ? out.length : panes + 1, 0, sidebar);
+  return [...out, table];
 }
 
 export function ShortcutOverlay({ onClose, onOpenSettings }: Props) {
@@ -27,55 +61,34 @@ export function ShortcutOverlay({ onClose, onOpenSettings }: Props) {
   // Take focus so the page behind stops receiving keys and Escape lands here.
   useEffect(() => { ref.current?.focus(); }, []);
 
-  const groups = shortcutsByArea();
-
   return (
     <Modal
       label="Keyboard shortcuts"
       onClose={onClose}
-      width={880}
+      width={920}
       panelRef={ref}
       onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}
     >
       <ModalHeader
         icon={<KeyboardIcon size={15} />}
         title="Keyboard shortcuts"
-        meta={<><Kbd hint={false}>?</Kbd> or <Kbd hint={false}>{shortcutFor("shortcut-help")}</Kbd> toggles this</>}
+        meta={<><Kbd hint={false}>?</Kbd> or <Keys hint={false} combo={shortcutFor("shortcut-help")} /> toggles this</>}
         onClose={onClose}
       />
 
       <div className={styles.columns}>
-        {groups.map(({ area, ids }) => ids.length > 0 && (
-          <section key={area} className={styles.group} aria-label={area}>
-            <h3 className={styles.groupTitle}>{area}</h3>
-            {ids.map((id) => (
-              <div key={id} className={styles.row}>
-                <span className={styles.label}>{SHORTCUTS[id].label}</span>
-                <kbd className={styles.kbd} title={isOverridden(id) ? `Rebound in settings (default ${formatKeys(SHORTCUTS[id].keys)})` : undefined}>
-                  {formatKeys(keysFor(id))}{isOverridden(id) && <span className={styles.overridden} aria-label="rebound">•</span>}
-                </kbd>
+        {groups().map((g) => (
+          <section key={g.title} className={styles.group} aria-label={g.title}>
+            <h3 className={styles.groupTitle}>{g.title}{g.hint && <span className={styles.groupHint}>{g.hint}</span>}</h3>
+            {g.rows.map((r) => (
+              <div key={r.label} className={styles.row}>
+                <span className={styles.label}>{r.label}</span>
+                {r.rebound && <span className={styles.overridden} title={r.rebound} aria-label="rebound">•</span>}
+                <Keys hint={false} combo={r.keys} title={r.rebound} className={styles.keys} />
               </div>
             ))}
           </section>
         ))}
-        <section className={styles.group} aria-label="Sidebar">
-          <h3 className={styles.groupTitle}>Sidebar <span className={styles.groupHint}>while the tree has focus</span></h3>
-          {SIDEBAR_KEYS.map((k) => (
-            <div key={k.keys} className={styles.row}>
-              <span className={styles.label}>{k.label}</span>
-              <kbd className={styles.kbd}>{showLocal(k.keys)}</kbd>
-            </div>
-          ))}
-        </section>
-        <section className={styles.group} aria-label="Data table">
-          <h3 className={styles.groupTitle}>Data table <span className={styles.groupHint}>while a cell has focus</span></h3>
-          {TABLE_KEYS.map((k) => (
-            <div key={k.keys} className={styles.row}>
-              <span className={styles.label}>{k.label}</span>
-              <kbd className={styles.kbd}>{showLocal(k.keys)}</kbd>
-            </div>
-          ))}
-        </section>
       </div>
 
       <ModalFooter hint="A dot marks a shortcut you rebound.">

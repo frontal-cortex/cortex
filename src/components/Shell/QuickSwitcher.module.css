@@ -75,7 +75,8 @@
   margin: 0;
   padding: var(--space-2) var(--space-4);
   border-top: 1px solid var(--border);
-  /* Two lines' room, whether or not the command has an explanation. */
+  /* Two lines' room, so a one-line explanation and a two-line one take the
+     same height and the footer holds still. */
   min-height: calc(2 * 1.45em + 2 * var(--space-2));
   font-size: var(--text-xs);
   line-height: 1.45;
@@ -84,3 +85,7 @@
 }
 
 .keysEnd { margin-left: auto; }
+
+/* On a phone the sheet takes the screen (to the keyboard, with dvh), so
+   results never stop mid-page over the note behind. */
+:root[data-viewport="phone"] .panel { height: calc(100dvh - var(--space-4)); max-height: calc(100dvh - var(--space-4)); }

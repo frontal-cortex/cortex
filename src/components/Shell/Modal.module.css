@@ -100,8 +100,7 @@
 }
 
 /* ── Buttons ────────────────────────────────────────────────────────────── */
-/* One primary per dialog: the accent at full strength, whatever its state;
-   disabled is the same button, half-faded, never a different hue. */
+/* One primary per dialog: the accent at full strength while it can act. */
 .primary,
 .secondary {
   display: inline-flex;
@@ -134,30 +133,20 @@
   background: var(--bg-hover);
   color: var(--text-primary);
 }
-.primary:disabled,
-.secondary:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
+/* The one exception to "disabled is the control, faded" (--disabled-opacity):
+   a filled accent faded over a dark panel turns a muddy brown that reads as
+   a third button colour. A primary that can't act yet steps down to a
+   neutral surface with legible text instead. */
+.primary:disabled {
+  opacity: 1;
+  border-color: var(--border);
+  background: var(--bg-hover);
+  color: var(--text-tertiary);
+  cursor: default;
 }
-
-/* ── Keycap ─────────────────────────────────────────────────────────────── */
-.kbd {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 5px;
-  border: 1px solid var(--border);
-  border-bottom-width: 2px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-app);
-  color: var(--text-secondary);
-  font-family: var(--font-sans);
-  font-size: var(--text-2xs);
-  font-weight: 500;
-  line-height: 1;
-  white-space: nowrap;
+.secondary:disabled {
+  opacity: var(--disabled-opacity);
+  cursor: default;
 }
 
 /* ── Phone ──────────────────────────────────────────────────────────────── */

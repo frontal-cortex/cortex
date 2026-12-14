@@ -4,6 +4,8 @@
 // command palette, the sidebar search and the tag page — so a note ranks and
 // highlights the same way wherever it is found.
 
+import { displayTitle } from "./fileTree.ts";
+
 /** Lower is better. A title that starts with the query beats one that merely
  *  contains it, and any title hit beats a note found by its tag or path. */
 export const Tier = {
@@ -107,4 +109,48 @@ export function folderLabel(path: string): string {
   const parts = path.split("/").slice(0, -1);
   if (parts[0] === "notes") parts.shift();
   return parts.join(" / ");
+}
+
+// ── What a list calls a note ─────────────────────────────────────────────────
+
+/** Templates are the vault's moulds, not its notes: lists that answer a query
+ *  leave them out unless the query asks for them by path. */
+export function isTemplatePath(path: string): boolean {
+  return path.startsWith("templates/");
+}
+
+/** Whether a query reaches into templates/ — typed as a path ("templates/",
+ *  "path:templates"). */
+export function wantsTemplates(query: string): boolean {
+  return /(^|\s)templates\/|path:templates\b/i.test(query);
+}
+
+/** `notes` without templates, unless `query` asks for them. */
+export function withoutTemplates<T extends { path: string }>(notes: T[], query = ""): T[] {
+  return wantsTemplates(query) ? notes : notes.filter((n) => !isTemplatePath(n.path));
+}
+
+function fileStem(path: string): string {
+  return path.split("/").pop()?.replace(/\.md$/i, "") ?? path;
+}
+
+/** A file name as words: `daily-with-habits` → "Daily with habits",
+ *  `AGENTS` → "Agents". */
+function stemWords(stem: string): string {
+  const words = stem.replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!words) return "Untitled";
+  const cased = words === words.toUpperCase() ? words.toLowerCase() : words;
+  return cased.charAt(0).toUpperCase() + cased.slice(1);
+}
+
+/** The name a note goes by in a list. Its title, unless the title is not a
+ *  name: a template's `{{title}}` placeholder, or a bare file name shouted in
+ *  capitals (`AGENTS.md`, `VAULT.md` have no title, so the index falls back to
+ *  the stem) — those read as words from the file name instead. */
+export function noteName(note: { title: string; path: string }): string {
+  const title = (note.title ?? "").trim();
+  if (title.includes("{{")) return stemWords(fileStem(note.path));
+  const stem = fileStem(note.path);
+  if (title === stem && /\p{L}/u.test(stem) && stem === stem.toUpperCase()) return stemWords(stem);
+  return displayTitle(note);
 }

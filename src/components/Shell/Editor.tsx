@@ -22,6 +22,7 @@ import { parseWikiLink, WikiLink } from "../../lib/wikiLink";
 import { linkResolver } from "../../lib/graph";
 import { PropertiesPanel } from "./PropertiesPanel";
 import { isCollectionRow } from "../../lib/rows";
+import { isUntitled } from "../../lib/fileTree";
 import { isDesktop } from "../../lib/transport";
 import { BacklinksPanel } from "./BacklinksPanel";
 import { WikiLinkDropdown, SuggestItem } from "./WikiLinkDropdown";
@@ -824,6 +825,30 @@ function NoteEditor({
   useEffect(() => editor.onSelectionChange(() => {
     setActiveHeadingId(activeHeading(outlineRef.current, orderRef.current, cursorBlockId()));
   }), [editor, cursorBlockId]);
+  // While the outline is open it also follows reading: on scroll, the current
+  // section is the last heading that has reached the top of the pane. The
+  // caret takes over again on the next selection change.
+  const docWrapRef = useRef<HTMLDivElement>(null);
+  const scrollFrame = useRef(0);
+  const trackScroll = useCallback(() => {
+    if (!outlineOpen || scrollFrame.current) return;
+    scrollFrame.current = requestAnimationFrame(() => {
+      scrollFrame.current = 0;
+      const wrap = docWrapRef.current;
+      const root = editor.domElement;
+      if (!wrap || !root || !outlineRef.current.length) return;
+      const line = wrap.getBoundingClientRect().top + 64;
+      let id = outlineRef.current[0].id;
+      for (const e of outlineRef.current) {
+        const el = root.querySelector(`[data-id="${CSS.escape(e.id)}"]`);
+        if (!el) continue;
+        if (el.getBoundingClientRect().top > line) break;
+        id = e.id;
+      }
+      setActiveHeadingId(id);
+    });
+  }, [outlineOpen, editor]);
+  useEffect(() => () => cancelAnimationFrame(scrollFrame.current), []);
   const jumpToHeading = useCallback((id: string) => {
     try { editor.setTextCursorPosition(id, "start"); } catch { return; }
     editor.focus();
@@ -1071,6 +1096,10 @@ function NoteEditor({
       ? note.frontmatter["title"]
       : pathToTitle(note.path);
 
+  // A note still titled "Untitled" shows that as the field's placeholder, so a
+  // new note opens on an empty title to type into rather than a selected word.
+  const untitled = typeof note.frontmatter["title"] === "string" && isUntitled(note.frontmatter["title"]);
+
   const icon = typeof note.frontmatter["icon"] === "string" ? note.frontmatter["icon"] : null;
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
 
@@ -1097,14 +1126,15 @@ function NoteEditor({
     <CollectionPageContext.Provider value={page}>
     <NotePathContext.Provider value={note.path}>
     <NoteTitleContext.Provider value={String(note.frontmatter["title"] ?? "")}>
-    <div className={styles.root}>
+    <div className={`${styles.root} ${collection ? styles.wide : ""} ${fullWidth ? styles.full : ""}`}>
      <div className={styles.main}>
      <div className={styles.column}>
-      <div className={styles.docWrap}>
-        <div className={`${styles.docInner} ${fullWidth ? styles.docFull : ""}`}>
+      <div className={styles.docWrap} ref={docWrapRef} onScroll={trackScroll}>
+        <div className={styles.docInner}>
           {/* Everything above the body. Its affordances — add cover, history,
-              delete, add a property — show only while the pointer (or focus)
-              is here, so a note at rest is a title, one quiet line, and prose. */}
+              delete, add a property — show only while the pointer is here (or
+              one of them has keyboard focus), so a note at rest is a title,
+              one quiet line, and prose. */}
           <div className={styles.topZone}>
           {/* Cover image */}
           <CoverImage
@@ -1129,10 +1159,12 @@ function NoteEditor({
               key={note.path}
               ref={titleInputRef}
               className={styles.titleInput}
-              defaultValue={title}
+              defaultValue={untitled ? "" : title}
               placeholder="Untitled"
-              onFocus={(e) => { titleAtFocus.current = e.target.value; titleLatest.current = e.target.value; }}
-              onChange={(e) => { titleLatest.current = e.target.value; handleTitleChange(e.target.value); }}
+              // An empty field on an untitled note still means its stored title,
+              // so focusing it, or clearing what was typed, renames nothing.
+              onFocus={(e) => { const t = e.target.value || title; titleAtFocus.current = t; titleLatest.current = t; }}
+              onChange={(e) => { const t = e.target.value || (untitled ? title : ""); titleLatest.current = t; handleTitleChange(t); }}
               onBlur={finishTitleEdit}
             />
             {!monk && <div className={styles.headerActions}>
@@ -1238,7 +1270,7 @@ function NoteEditor({
       )}
 
       {/* A quiet status line: how much is here, and how long it takes to read. */}
-      {!monk && <div className={styles.statusLine}>{formatStats(stats)}</div>}
+      {!monk && <div className={styles.statusLine}><span className={styles.statusText}>{formatStats(stats)}</span></div>}
      </div>
 
      {outlineOpen && !monk && (
@@ -1295,11 +1327,11 @@ function pathToTitle(path: string): string {
 
 // ── Side menu ─────────────────────────────────────────────────────────────────
 
-/** Does the block draw past the column's left edge? A database page's own
- *  views spread wider than the text (CollectionViewsBlock's `.bound`), and the
- *  side menu, which sits in the gutter left of the column, would land on top
- *  of their tabs. Measured rather than listed by type, so any wide block is
- *  covered and a narrow one keeps its handle. */
+/** Does the block draw past the column's left edge? The side menu sits in
+ *  the gutter left of the column, so over a block that reaches into that
+ *  gutter (a view or table bled wider than the text) it would land on top of
+ *  its content — a view's tabs. Measured rather than listed by type, so any
+ *  wide block is covered and a narrow one keeps its handle. */
 function overhangsColumn(root: Element | null | undefined, id: string): boolean {
   const outer = root?.querySelector(`.bn-block-outer[data-id="${CSS.escape(id)}"]`);
   const content = outer?.querySelector(":scope > .bn-block > .bn-block-content");

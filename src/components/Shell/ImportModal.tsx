@@ -12,7 +12,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
   commands, CsvImportPlan, CsvImportReport, ImportColumn, MarkdownImportReport, NotionImportReport,
 } from "../../lib/commands";
-import { DatabaseIcon, FolderIcon, FileIcon } from "./icons";
+import { DatabaseIcon, FolderIcon, FileIcon, ImportIcon } from "./icons";
 import { Modal, ModalHeader, ModalFooter, modal } from "./Modal";
 import styles from "./ImportModal.module.css";
 import { isDesktop } from "../../lib/transport";
@@ -234,7 +234,7 @@ export function ImportModal({ onClose, onChanged, onOpenNote }: Props) {
 
   return (
     <Modal label="Import" onClose={onClose} width={720}>
-      <ModalHeader icon={<DatabaseIcon size={15} />} title="Import" onClose={onClose} />
+      <ModalHeader icon={<ImportIcon size={15} />} title="Import" onClose={onClose} />
 
       <div className={styles.body}>
         <div className={styles.kinds} role="tablist">
@@ -274,7 +274,7 @@ export function ImportModal({ onClose, onChanged, onOpenNote }: Props) {
                     className={styles.input}
                     list="import-collections"
                     value={collection}
-                    placeholder="new or existing"
+                    placeholder={collections.length ? "A new name, or pick an existing one" : "A name for the new collection"}
                     onChange={(e) => { setCollection(e.target.value); setCsvReport(null); }}
                     spellCheck={false}
                   />

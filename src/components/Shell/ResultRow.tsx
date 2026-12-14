@@ -1,8 +1,9 @@
 // ── Result row ────────────────────────────────────────────────────────────────
 // One row design for every list that answers a query — the quick switcher,
 // the command palette and the tag page: an icon, the title with the match
-// highlighted, a quiet second line (folder, matched tag, excerpt), and
-// right-aligned keycaps or meta. All in the UI face; nothing in mono.
+// highlighted, a quiet second line only when there is something to say (a
+// matched tag, an excerpt), and on the right the folder or keycaps. All in
+// the UI face; nothing in mono.
 
 import { Fragment, ReactNode } from "react";
 import { matchRange } from "../../lib/results";
@@ -21,7 +22,7 @@ export function Highlight({ text, query }: { text: string; query?: string }) {
 }
 
 export function ResultRow({
-  id, index, icon, title, query, detail, trail, active, onActivate, onPick, tooltip,
+  id, index, icon, title, query, detail, meta, trail, active, onActivate, onPick, tooltip,
 }: {
   id?: string;
   /** Position in the list (`data-idx`), for scrolling the active row into view. */
@@ -32,6 +33,8 @@ export function ResultRow({
   query?: string;
   /** The second line. */
   detail?: ReactNode;
+  /** Right-aligned quiet text that gives way to the title (a folder). */
+  meta?: string;
   /** Right-aligned: keycaps, a count. */
   trail?: ReactNode;
   active: boolean;
@@ -57,6 +60,7 @@ export function ResultRow({
         <span className={styles.title}><Highlight text={title} query={query} /></span>
         {detail && <span className={styles.detail}>{detail}</span>}
       </span>
+      {meta && <span className={styles.meta}>{meta}</span>}
       {trail && <span className={styles.trail}>{trail}</span>}
     </div>
   );

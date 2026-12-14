@@ -1,8 +1,14 @@
+/* The toolbar is UI, in the UI's face and at the size of the rows it shapes;
+   its popovers inherit both. */
 .bar {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
   padding: 6px 0 2px;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 .control {
@@ -10,12 +16,18 @@
 }
 
 .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   border: 1px solid var(--border);
   background: var(--bg-app);
   color: var(--text-secondary);
   border-radius: var(--radius-sm);
-  font-size: var(--text-xs);
-  padding: 3px 9px;
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 1.35;
+  padding: 3px 10px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -24,10 +36,19 @@
 }
 
 
+/* On the tint the accent alone can fall under 4.5:1; pulled toward the text
+   colour it holds in every theme and still reads as the accent. */
 .chipActive {
-  color: var(--accent);
-  border-color: var(--accent);
+  color: color-mix(in srgb, var(--accent) 65%, var(--text-primary));
+  border-color: color-mix(in srgb, var(--accent) 70%, transparent);
   background: var(--accent-light);
+  font-weight: 500;
+}
+
+/* The phone's search, folded to its icon. */
+.searchIcon {
+  padding: 0 10px;
+  color: var(--text-secondary);
 }
 
 .popover {
@@ -85,7 +106,7 @@
 }
 
 .select {
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-family: var(--font-sans);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
@@ -98,7 +119,7 @@
 .valueInput {
   flex: 1;
   min-width: 60px;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-family: var(--font-sans);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
@@ -114,7 +135,7 @@
 }
 
 .dirToggle {
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   border: 1px solid var(--border);
   background: var(--bg-app);
   color: var(--text-secondary);
@@ -144,7 +165,7 @@
 
 .addBtn,
 .optionBtn {
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   border: none;
   background: transparent;
   color: var(--accent);
@@ -212,12 +233,12 @@
 }
 
 .searchInput {
-  width: 130px;
+  width: 140px;
   border: none;
   background: transparent;
   color: var(--text-primary);
-  font-size: var(--text-xs);
-  font-family: var(--font-sans);
+  font: inherit;
+  font-size: var(--text-sm);
   padding: 3px 0;
 }
 
@@ -259,7 +280,7 @@
 :root[data-viewport="phone"] .chip {
   min-height: 36px;
   padding: 0 11px;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   white-space: nowrap;
 }
 :root[data-viewport="phone"] .search { min-height: 36px; margin-left: 0; }

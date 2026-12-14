@@ -181,7 +181,7 @@ export function ChartSettings({ value, fields, onChange }: {
           onClick={() => setOpen((o) => !o)}
           title="Chart settings"
         >
-          <GearIcon size={12} /> Settings
+          <GearIcon size={12} /> Chart settings
         </button>
         {open && <ChartSettingsPanel value={value} fields={fields} onChange={onChange} />}
       </div>

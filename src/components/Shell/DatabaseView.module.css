@@ -49,6 +49,18 @@
   margin-top: 40px;
 }
 
+/* A collection's views speak in the UI's voice, not the page's: the prose
+   face's old-style figures dip below the line, and data should read as data.
+   Everything inside — tabs, toolbar, rows, popovers — inherits this. */
+.views {
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-variant-numeric: lining-nums tabular-nums;
+  line-height: 1.45;
+  color: var(--text-primary);
+  min-width: 0;
+}
+
 /* Tab bar */
 .tabBar {
   position: relative;
@@ -60,7 +72,8 @@
   margin-bottom: var(--space-2);
 }
 
-/* Tabs stay on one line and scroll sideways; a fade says there is more. */
+/* Tabs stay on one line and scroll sideways; a fade says there is more
+   (useScrollFade). */
 .tabs {
   display: flex;
   align-items: center;
@@ -74,21 +87,6 @@
 
 .tabs::-webkit-scrollbar {
   display: none;
-}
-
-.tabsFade {
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
-  mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
-}
-
-.tabsFadeStart {
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 32px);
-  mask-image: linear-gradient(to right, transparent, #000 32px);
-}
-
-.tabsFade.tabsFadeStart {
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
-  mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
 }
 
 /* A swipe through the tabs comes to rest on a tab, not halfway across one. */
@@ -319,5 +317,8 @@
 /* ── Phone ──────────────────────────────────────────────────────────────────
    View tabs and the add button grow to a thumb. */
 :root[data-viewport="phone"] .tabBtn { padding: 12px 12px; min-height: var(--tap-target); }
-:root[data-viewport="phone"] .newBtn { padding: 10px 14px; }
+/* "+ New" stays a compact button beside the tabs; its hit area reaches the
+   thumb's size without the slab growing to it. */
+:root[data-viewport="phone"] .newBtn { position: relative; padding: 5px 12px; }
+:root[data-viewport="phone"] .newBtn::before { content: ""; position: absolute; inset: -7px -4px; }
 :root[data-viewport="phone"] .inner { padding-top: var(--space-4); }

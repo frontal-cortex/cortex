@@ -7,11 +7,12 @@
 // working on, the things you pinned, and every database as a card.
 import { ReactNode, useMemo } from "react";
 import { NoteEntry } from "../../lib/commands";
-import { displayTitle, relativeTime } from "../../lib/fileTree";
+import { relativeTime } from "../../lib/fileTree";
 import { homeDatabases, databaseSummary, jumpBackIn, greeting } from "../../lib/home";
-import { folderLabel } from "../../lib/results";
+import { folderLabel, noteName } from "../../lib/results";
 import { shortcutFor } from "../../lib/keymap";
-import { TodayIcon, PlusIcon, DatabaseIcon, StarFilledIcon, FileIcon, SparkleIcon } from "./icons";
+import { TodayIcon, FilePlusIcon, DatabaseIcon, StarFilledIcon, FileIcon, SparkleIcon } from "./icons";
+import { Keys } from "./Kbd";
 import styles from "./HomeScreen.module.css";
 
 interface Props {
@@ -52,7 +53,7 @@ export function HomeScreen({ vaultName, notes, favorites, recent, onOpen, onToda
     <button key={note.path} className={styles.noteCard} onClick={() => onOpen(note.path)} title={note.path}>
       <span className={styles.noteIcon}>{note.icon ? <span className={styles.emoji}>{note.icon}</span> : fallbackIcon}</span>
       <span className={styles.noteText}>
-        <span className={styles.noteTitle}>{displayTitle(note)}</span>
+        <span className={styles.noteTitle}>{noteName(note)}</span>
         <span className={styles.noteMeta}>
           {[folderLabel(note.path), note.modified ? relativeTime(note.modified) : ""].filter(Boolean).join(" · ")}
         </span>
@@ -69,13 +70,13 @@ export function HomeScreen({ vaultName, notes, favorites, recent, onOpen, onToda
         </header>
 
         <div className={styles.actions}>
-          <Action icon={<TodayIcon size={18} />} label="Today" hint="Open today's note" keys={shortcutFor("today")} onClick={onToday} />
+          <Action icon={<TodayIcon size={18} />} label="Today" hint="Your daily note" keys={shortcutFor("today")} onClick={onToday} />
           <Action icon={<SparkleIcon size={18} />} label="Capture" hint="A line to today" keys={shortcutFor("quick-capture")} onClick={onCapture} />
-          <Action icon={<PlusIcon size={18} />} label="New note" hint="A blank page" keys={shortcutFor("new-note")} onClick={onNew} />
+          <Action icon={<FilePlusIcon size={18} />} label="New note" hint="A blank page" keys={shortcutFor("new-note")} onClick={onNew} />
         </div>
 
         <Section label="Jump back in">
-          {latest.length ? [<div key="g" className={styles.noteGrid}>{latest.map((n) => noteCard(n, <FileIcon size={15} />))}</div>] : []}
+          {latest.length ? [<div key="g" className={`${styles.noteGrid} ${styles.recentGrid}`}>{latest.map((n) => noteCard(n, <FileIcon size={15} />))}</div>] : []}
         </Section>
 
         <Section label="Favorites">
@@ -90,7 +91,7 @@ export function HomeScreen({ vaultName, notes, favorites, recent, onOpen, onToda
                   <span className={styles.dbIcon}>
                     {note.icon ? <span className={styles.dbEmoji}>{note.icon}</span> : <DatabaseIcon size={20} />}
                   </span>
-                  <span className={styles.dbTitle}>{displayTitle(note)}</span>
+                  <span className={styles.dbTitle}>{noteName(note)}</span>
                   <span className={styles.dbMeta}>{databaseSummary({ rows, children })}</span>
                 </button>
               ))}
@@ -112,7 +113,7 @@ function Action({ icon, label, hint, keys, onClick }: {
         <span className={styles.actionLabel}>{label}</span>
         <span className={styles.actionHint}>{hint}</span>
       </span>
-      <kbd className={`${styles.actionKeys} kbd-hint`}>{keys}</kbd>
+      <Keys combo={keys} className={styles.actionKeys} />
     </button>
   );
 }

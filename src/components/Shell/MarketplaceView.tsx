@@ -17,10 +17,11 @@ import {
 import { Dropdown } from "./Dropdown";
 import { MiniMarkdown, renderInline } from "./MiniMarkdown";
 import {
-  CloseIcon, SearchIcon, SyncIcon, TemplateIcon, DatabaseIcon, SparkleIcon, ChevronLeftIcon, ChevronRightIcon,
-  OpenIcon, TagsListIcon, CheckIcon, CheckSquareIcon, FolderIcon, TextLinesIcon,
+  CloseIcon, SearchIcon, SyncIcon, TemplateIcon, DatabaseIcon, PackageIcon, ChevronLeftIcon, ChevronRightIcon,
+  OpenIcon, CheckIcon, CheckSquareIcon, FolderIcon, TextLinesIcon,
   TableIcon, BoardIcon, CalendarIcon, GalleryIcon, ListIcon, ChartIcon, TrackerIcon, TimelineIcon,
 } from "./icons";
+import { Kbd } from "./Kbd";
 import styles from "./MarketplaceView.module.css";
 
 interface Props {
@@ -184,16 +185,18 @@ export function MarketplaceView({ onClose, onChanged }: Props) {
               }
             }}
           />
-          {!query && <span className={styles.searchKey}>/</span>}
+          {!query && <Kbd className={styles.searchKey}>/</Kbd>}
         </label>
         <div className={styles.navList} role="list" onKeyDown={onNavKey}>
-          {navItem("all", "All", <SparkleIcon size={14} />, counts.all)}
+          {navItem("all", "All", <PackageIcon size={14} />, counts.all)}
           {navItem("installed", "Installed", <CheckSquareIcon size={14} />, counts.installed)}
           {counts.updates > 0 && navItem("updates", "Updates", <SyncIcon size={14} />, counts.updates)}
           {kinds.length > 0 && <div className={styles.navGroup}>Kind</div>}
           {kinds.map((k) => navItem(`kind:${k}`, KIND_LABEL[k], k === "collection" ? <DatabaseIcon size={14} /> : k === "bundle" ? <FolderIcon size={14} /> : <TemplateIcon size={14} />, entries.filter((e) => e.kind === k).length))}
           {tags.length > 0 && <div className={styles.navGroup}>Tags</div>}
-          {tags.map(([t, n]) => navItem(`tag:${t}`, t, <TagsListIcon size={14} />, n))}
+          {/* A tag needs no picture: the same icon on every row only repeats
+              itself, so the row carries a quiet # instead. */}
+          {tags.map(([t, n]) => navItem(`tag:${t}`, t, <span className={styles.hash} aria-hidden>#</span>, n))}
         </div>
         <div className={styles.navFoot}>
           <Dropdown
@@ -329,8 +332,8 @@ function Card({ entry, onOpen, onChanged }: { entry: PackEntry; onOpen: () => vo
     >
       {hero && isOfficialSource(entry.source) ? (
         // A window-sized screenshot shrunk to a card is texture, not a
-        // picture: the frame shows its top-left corner (title, view tabs,
-        // first rows) at a readable scale, on a tinted mat.
+        // picture: the frame crops it to the data view (tabs, toolbar,
+        // first rows) at a readable scale — what tells one pack from another.
         <div className={`${styles.cardImage} ${styles.cardFrame}`}>
           <img className={styles.cardShot} src={hero} alt="" loading="lazy" />
         </div>
@@ -355,7 +358,7 @@ function Card({ entry, onOpen, onChanged }: { entry: PackEntry; onOpen: () => vo
           {entry.needs_newer_app ? (
             <span className={styles.note} title={`Needs Cortex ${entry.min_cortex ?? ""} or newer`}>Needs a newer app</span>
           ) : state === "installed" ? (
-            <span className={styles.installedMark}><CheckIcon size={13} /> Installed</span>
+            <span className={styles.installedMark}><CheckIcon size={12} /> Installed</span>
           ) : (
             <button className={`${styles.btn} ${state === "new" ? styles.btnPrimary : ""}`} disabled={busy} onClick={quickInstall}
               title={state === "update" ? `Update to v${entry.version}; files you edited are kept` : "Install into this vault; never overwrites your files"}>
@@ -552,7 +555,7 @@ function PackPage({ entry, onBack, onChanged }: { entry: PackEntry; onBack: () =
           <div className={styles.packMeta}>
             <span>{KIND_ONE[entry.kind]}</span>
             <span>·</span>
-            <span className={styles.mono}>v{entry.version}</span>
+            <span className={styles.version}>v{entry.version}</span>
             {entry.installed_version && <><span>·</span><span>installed v{entry.installed_version}</span></>}
             <span>·</span>
             {entry.author.url ? (

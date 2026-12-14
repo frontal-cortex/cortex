@@ -2,9 +2,9 @@
   /* Surfaces. The sidebar is a warm tint of the page so the two read as
      separate planes without a heavy rule; hover and active step down from it. */
   --bg-app:       #ffffff;
-  --bg-sidebar:   #f7f6f3;
+  --bg-sidebar:   #f5f4f0;
   --bg-hover:     #efede8;
-  --bg-active:    #e6e4de;
+  --bg-active:    #e3e0d9;
   --bg-panel:     #ffffff;
 
   /* Text. Every text tone holds 4.5:1 on the page and the sidebar, tertiary
@@ -13,6 +13,10 @@
      marks, empty tracker dots — is --text-disabled / --mark-faint, which
      carry no contrast promise and must not hold information alone. */
   --text-primary:   #191918;
+  /* Running text on the page. A stock theme sets it in the primary tone; a
+     desktop palette keeps its own foreground here and lifts --text-primary
+     above it, so titles and headings stand a step clear of the prose. */
+  --text-body:      var(--text-primary);
   --text-secondary: #4f4d47;
   --text-tertiary:  #6b6962;
   --text-disabled:  #a09e97;
@@ -35,6 +39,17 @@
   --focus-ring-color: color-mix(in srgb, var(--accent) 70%, transparent);
   --focus-ring:       2px solid var(--focus-ring-color);
   --selection:        color-mix(in srgb, var(--accent) 28%, transparent);
+  /* A field at rest is `1px solid var(--border)` (or no box at all when it is
+     the page itself, like a note's title) — never the accent. A field that
+     sits inside its own bordered bar (find in note, a search box) does not
+     ring itself: the bar's border turns --focus-ring-color on :focus-within,
+     so the ring follows the bar's radius rather than boxing the text. */
+
+  /* Disabled: the control as it is, faded — one opacity everywhere, no
+     muddy fill or swapped colours — with `cursor: default`. index.css applies
+     it to native controls; a component with its own disabled look uses the
+     token, never a number of its own. */
+  --disabled-opacity: 0.5;
 
   /* Elevation. Overlays sit on a scrim that recedes the page (a wash of the
      page colour plus a blur, never a grey veil) and float on one shadow. */
@@ -96,6 +111,11 @@
   /* The page's horizontal inset: title, properties, backlinks and the editor
      body (BlockNote's own padding-inline is 54px) all align on it. */
   --page-inset: 54px;
+  /* A page whose main content is data — a collection's own page, a dashboard —
+     is set in one wider centred column (insets included) instead of the
+     reading column: title, properties, views and description share its left
+     edge, and its prose paragraphs still stop at the reading measure. */
+  --page-width-wide: 1200px;
   /* The smallest comfortable thumb target; rows and toolbar buttons grow to
      it at phone widths. */
   --tap-target: 44px;
@@ -246,15 +266,23 @@
   --bg-sidebar: var(--palette-background);
   --bg-panel:   var(--palette-background);
   --bg-hover:   color-mix(in srgb, var(--palette-background) 90%, var(--palette-foreground));
-  --bg-active:  var(--palette-selection, color-mix(in srgb, var(--palette-background) 82%, var(--palette-foreground)));
+  /* The selected row is a neutral lift of the page, not the palette's
+     `selection` (a heavy brown on warm themes that every list wore); where a
+     selection needs more than a lift, the component adds an accent cue. */
+  --bg-active:  color-mix(in srgb, var(--palette-background) 85%, var(--text-primary));
 
   /* Muted text is mixed in linear light on a dark palette: an sRGB mix
      comes out darker than it looks on paper, and at the old 44% tertiary fell
      under 3:1 on half of Omarchy's themes. These hold 4.5:1 (tertiary) and
-     6:1 (secondary) on every bundled dark theme; light palettes override
-     below. The old faint tone stays for decoration only. */
-  --text-primary:   var(--palette-foreground);
-  --text-secondary: color-mix(in srgb-linear, var(--palette-foreground) 80%, var(--palette-background));
+     5.5:1 (secondary) on every bundled dark theme; light palettes override
+     below. The old faint tone stays for decoration only.
+     A palette's foreground is often a tinted tone (Gruvbox's tan): set
+     everywhere, headings, body, meta and links all came out one hue. Body
+     text keeps it; --text-primary (titles, headings, labels) is lifted half
+     way to white, so the page has a brighter top step. */
+  --text-primary:   color-mix(in srgb, var(--palette-foreground) 50%, #fff);
+  --text-body:      var(--palette-foreground);
+  --text-secondary: color-mix(in srgb-linear, var(--palette-foreground) 72%, var(--palette-background));
   --text-tertiary:  color-mix(in srgb-linear, var(--palette-foreground) 60%, var(--palette-background));
   --text-disabled:  color-mix(in srgb, var(--palette-foreground) 40%, var(--palette-background));
   --text-inverse:   var(--palette-background);
@@ -276,26 +304,30 @@
   --git-conflict: var(--palette-red);
   --git-agent:    var(--palette-magenta);
 
-  /* Tag pills: a soft wash of the colour behind text pulled toward the
-     foreground, so they read on either side of light/dark. */
+  /* Tag pills: a soft wash of the colour behind its text. The text is the
+     hue pulled toward --text-primary — half the hue on a dark palette, less
+     on a light one, and brown (the darkest hue) less again — which holds
+     4.5:1 on its own fill in every bundled Omarchy theme. */
+  --tag-fg-hue:       50%;
+  --tag-fg-hue-brown: 40%;
   --tag-gray-bg:   color-mix(in srgb, var(--palette-muted, var(--palette-foreground)) 40%, var(--palette-background));
   --tag-gray-fg:   var(--palette-foreground);
   --tag-brown-bg:  color-mix(in srgb, var(--palette-brown, var(--palette-orange, var(--palette-yellow))) 24%, var(--palette-background));
-  --tag-brown-fg:  color-mix(in srgb, var(--palette-brown, var(--palette-orange, var(--palette-yellow))) 70%, var(--palette-foreground));
+  --tag-brown-fg:  color-mix(in srgb, var(--palette-brown, var(--palette-orange, var(--palette-yellow))) var(--tag-fg-hue-brown), var(--text-primary));
   --tag-orange-bg: color-mix(in srgb, var(--palette-orange, var(--palette-yellow)) 22%, var(--palette-background));
-  --tag-orange-fg: color-mix(in srgb, var(--palette-orange, var(--palette-yellow)) 75%, var(--palette-foreground));
+  --tag-orange-fg: color-mix(in srgb, var(--palette-orange, var(--palette-yellow)) var(--tag-fg-hue), var(--text-primary));
   --tag-yellow-bg: color-mix(in srgb, var(--palette-yellow) 22%, var(--palette-background));
-  --tag-yellow-fg: color-mix(in srgb, var(--palette-yellow) 75%, var(--palette-foreground));
+  --tag-yellow-fg: color-mix(in srgb, var(--palette-yellow) var(--tag-fg-hue), var(--text-primary));
   --tag-green-bg:  color-mix(in srgb, var(--palette-green) 22%, var(--palette-background));
-  --tag-green-fg:  color-mix(in srgb, var(--palette-green) 75%, var(--palette-foreground));
+  --tag-green-fg:  color-mix(in srgb, var(--palette-green) var(--tag-fg-hue), var(--text-primary));
   --tag-blue-bg:   color-mix(in srgb, var(--palette-blue) 22%, var(--palette-background));
-  --tag-blue-fg:   color-mix(in srgb, var(--palette-blue) 75%, var(--palette-foreground));
+  --tag-blue-fg:   color-mix(in srgb, var(--palette-blue) var(--tag-fg-hue), var(--text-primary));
   --tag-purple-bg: color-mix(in srgb, var(--palette-magenta) 22%, var(--palette-background));
-  --tag-purple-fg: color-mix(in srgb, var(--palette-magenta) 75%, var(--palette-foreground));
+  --tag-purple-fg: color-mix(in srgb, var(--palette-magenta) var(--tag-fg-hue), var(--text-primary));
   --tag-pink-bg:   color-mix(in srgb, color-mix(in srgb, var(--palette-magenta) 65%, var(--palette-red)) 22%, var(--palette-background));
-  --tag-pink-fg:   color-mix(in srgb, color-mix(in srgb, var(--palette-magenta) 65%, var(--palette-red)) 75%, var(--palette-foreground));
+  --tag-pink-fg:   color-mix(in srgb, color-mix(in srgb, var(--palette-magenta) 65%, var(--palette-red)) var(--tag-fg-hue), var(--text-primary));
   --tag-red-bg:    color-mix(in srgb, var(--palette-red) 22%, var(--palette-background));
-  --tag-red-fg:    color-mix(in srgb, var(--palette-red) 75%, var(--palette-foreground));
+  --tag-red-fg:    color-mix(in srgb, var(--palette-red) var(--tag-fg-hue), var(--text-primary));
 
   /* Chart series: the theme's own colours at full strength (a tag's are
      pulled toward the text colour, which makes a dozen of them look alike),
@@ -326,8 +358,13 @@
 
 /* A light palette: mixing in linear light washes text out on a pale ground,
    so the mixes go back to sRGB and lean harder on the foreground (rose-pine
-   and Catppuccin Latte ship a foreground only ~7:1 on their background). */
+   and Catppuccin Latte ship a foreground only ~7:1 on their background).
+   The top step goes toward black instead of white, and tag text needs less
+   of its hue to read. */
 :root[data-palette][data-theme="light"] {
+  --text-primary:   color-mix(in srgb, var(--palette-foreground) 70%, #000);
+  --tag-fg-hue:       30%;
+  --tag-fg-hue-brown: 30%;
   --text-secondary: color-mix(in srgb, var(--palette-foreground) 92%, var(--palette-background));
   --text-tertiary:  color-mix(in srgb, var(--palette-foreground) 84%, var(--palette-background));
   --text-disabled:  color-mix(in srgb, var(--palette-foreground) 50%, var(--palette-background));

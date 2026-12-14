@@ -11,6 +11,7 @@
 
 import type { NoteEntry } from "./commands";
 import { hasTag } from "./tags.ts";
+import { isTemplatePath, noteName } from "./results.ts";
 
 /** What drew an edge: a `[[wiki link]]` someone wrote, or a relation property
  *  pointing at another row (an expense's category, a transfer's accounts). */
@@ -50,6 +51,9 @@ export interface GraphOptions {
   showOrphans: boolean;
   /** Draw the edges relation properties make (default true). */
   showRelations?: boolean;
+  /** Include templates/ (default false): a template is a mould whose title
+   *  is `{{title}}`, not a note anyone links to. */
+  showTemplates?: boolean;
 }
 
 export interface GraphModel {
@@ -57,6 +61,8 @@ export interface GraphModel {
   links: GraphLink[];
   /** Nodes hidden only by the orphans toggle — for the toolbar count. */
   hiddenOrphans: number;
+  /** Notes the graph draws from (every note, less templates unless shown). */
+  total: number;
 }
 
 export const MIN_DEPTH = 1;
@@ -169,8 +175,10 @@ export function matchesFilter(note: NoteEntry, terms: Term[]): boolean {
 
 // ── Model ─────────────────────────────────────────────────────────────────────
 
+/** A node's name: the note's title, or words from its file name where the
+ *  title is a placeholder or a bare file name (`lib/results.ts`). */
 export function displayTitle(n: NoteEntry): string {
-  return n.title || stem(n.path);
+  return noteName(n);
 }
 
 export function folderOf(path: string): string {
@@ -182,7 +190,10 @@ export function folderOf(path: string): string {
  *  passing the filter; local mode walks `depth` hops out from the centre
  *  through notes passing the filter (the centre itself always shows). With
  *  orphans off, nodes with no edge in the shown graph are dropped. */
-export function buildGraph(notes: NoteEntry[], rawLinks: Array<[string, string] | [string, string, string]>, opts: GraphOptions): GraphModel {
+export function buildGraph(everyNote: NoteEntry[], rawLinks: Array<[string, string] | [string, string, string]>, opts: GraphOptions): GraphModel {
+  // Templates leave before links resolve, so a link to one is dropped like
+  // any link to a note that isn't drawn.
+  const notes = opts.showTemplates ? everyNote : everyNote.filter((n) => !isTemplatePath(n.path));
   const all = resolveLinks(notes, rawLinks);
   // Relations can be switched off: what a database relates is most of the
   // edges in a vault that keeps one, and sometimes you want only what you wrote.
@@ -247,7 +258,7 @@ export function buildGraph(notes: NoteEntry[], rawLinks: Array<[string, string] 
     }))
     .sort((a, b) => a.id.localeCompare(b.id));
 
-  return { nodes, links: shownLinks, hiddenOrphans };
+  return { nodes, links: shownLinks, hiddenOrphans, total: notes.length };
 }
 
 // ── Colouring ─────────────────────────────────────────────────────────────────
@@ -289,24 +300,29 @@ export function colorOf(node: GraphNode, by: ColorBy, legend: LegendEntry[]): No
   return legend.find((e) => e.key === k)?.color ?? "gray";
 }
 
-/** Which nodes keep their name on screen. Three hundred labels at once are a
- *  grey smear; the best-connected ones say what a cluster is, and zooming in
- *  brings the rest back — at full zoom every node is named. `centre` (the
- *  local graph's middle) is always named.
- *
- *  Returns the smallest degree a node needs to be labelled, or 0 for all. */
-export function labelFloor(nodeCount: number, scale: number): number {
-  // Room for about forty labels at rest, and more as the view zooms in, since
-  // fewer nodes are on screen to crowd them.
-  const room = 40 * Math.pow(Math.max(0.2, scale), 1.5);
-  if (nodeCount <= room) return 0;
-  return Math.max(1, Math.ceil(Math.log2(nodeCount / room)) + 1);
+/** Which nodes may carry a name at this zoom. Three hundred labels at once
+ *  are a grey smear over specks; the hubs say what a cluster is. So: about as
+ *  many names as there is room for (forty at rest, more as the view zooms in
+ *  and fewer nodes crowd the screen), given to the best-connected nodes and
+ *  never to a leaf — plus `always`, the open note and its neighbours. A graph
+ *  that fits names every node, and so does full zoom. */
+export function labelEligible(nodes: Array<{ id: string; degree: number }>, scale: number, always: Set<string> = new Set()): Set<string> {
+  const room = Math.floor(40 * Math.pow(Math.max(0.2, scale), 1.5));
+  if (nodes.length <= room) return new Set(nodes.map((n) => n.id));
+  const out = new Set([...always].filter((id) => nodes.some((n) => n.id === id)));
+  const hubs = nodes
+    .filter((n) => n.degree >= 2 && !out.has(n.id))
+    .sort((a, b) => b.degree - a.degree || a.id.localeCompare(b.id))
+    .slice(0, room);
+  for (const n of hubs) out.add(n.id);
+  return out;
 }
 
-/** Node radius from its link count: 7px for a leaf, growing with the square
- *  root so a hub is visibly bigger without swallowing its neighbours. */
+/** Node radius from its link count: 5px for an orphan, growing with the
+ *  square root so a hub is plainly bigger than its leaves without
+ *  swallowing them. */
 export function nodeRadius(degree: number): number {
-  return Math.min(24, 7 + Math.sqrt(degree) * 3);
+  return Math.min(26, 5 + Math.sqrt(degree) * 4);
 }
 
 // ── Fit and labels ────────────────────────────────────────────────────────────
@@ -331,18 +347,24 @@ export function graphBounds(nodes: Array<{ x?: number; y?: number; r: number }>,
   return { minX, minY, maxX, maxY };
 }
 
-/** The transform that shows `bounds` whole inside a `width`×`height` view with
- *  `padding` on every side. The view's origin is its centre, so the offset
- *  moves the middle of the bounds there. A tiny graph is not blown up past
- *  `maxScale`: nine notes at 4× read as a diagram of circles, not a graph. */
-export function fitTransform(bounds: Bounds, width: number, height: number, padding: number, minScale = 0.2, maxScale = 1.6): ViewTransform {
+export interface Insets { top: number; right: number; bottom: number; left: number }
+
+/** The transform that shows `bounds` whole inside a `width`×`height` view,
+ *  `padding` in from each edge (one number for all four, or per side — the
+ *  legend's corner is kept clear that way). The view's origin is its centre,
+ *  so the offset moves the middle of the bounds to the middle of the room
+ *  left. A tiny graph is not blown up past `maxScale`: nine notes at 4× read
+ *  as a diagram of circles, not a graph. */
+export function fitTransform(bounds: Bounds, width: number, height: number, padding: number | Insets, minScale = 0.2, maxScale = 1.6): ViewTransform {
+  const p = typeof padding === "number" ? { top: padding, right: padding, bottom: padding, left: padding } : padding;
   const bw = Math.max(1, bounds.maxX - bounds.minX);
   const bh = Math.max(1, bounds.maxY - bounds.minY);
-  const room = (n: number) => Math.max(1, n - padding * 2);
-  const scale = Math.min(maxScale, Math.max(minScale, Math.min(room(width) / bw, room(height) / bh)));
+  const roomW = Math.max(1, width - p.left - p.right);
+  const roomH = Math.max(1, height - p.top - p.bottom);
+  const scale = Math.min(maxScale, Math.max(minScale, Math.min(roomW / bw, roomH / bh)));
   const cx = (bounds.minX + bounds.maxX) / 2;
   const cy = (bounds.minY + bounds.maxY) / 2;
-  return { x: -cx * scale, y: -cy * scale, scale };
+  return { x: -cx * scale + (p.left - p.right) / 2, y: -cy * scale + (p.top - p.bottom) / 2, scale };
 }
 
 /** A label clipped to what a graph label should ever need. */
@@ -359,6 +381,8 @@ export interface LabelCandidate {
   text: string;
   /** Higher keeps its label first (the centre, then hubs). */
   priority: number;
+  /** False: the node's circle keeps labels off it, but it gets none. */
+  named?: boolean;
 }
 
 /** Screen metrics of a label: an average glyph advance and a line height,
@@ -377,7 +401,7 @@ export function placeLabels(cands: LabelCandidate[], scale: number, px = LABEL_P
   const circles = cands.map((c) => ({ id: c.id, box: { x0: c.x - c.r, y0: c.y - c.r, x1: c.x + c.r, y1: c.y + c.r } }));
   const kept: Box[] = [];
   const out = new Set<string>();
-  const order = [...cands].sort((a, b) => b.priority - a.priority || a.text.localeCompare(b.text));
+  const order = cands.filter((c) => c.named !== false).sort((a, b) => b.priority - a.priority || a.text.localeCompare(b.text));
   for (const c of order) {
     const w = c.text.length * px.char * k;
     const top = c.y + c.r + px.gap * k;

@@ -71,6 +71,8 @@
   display: flex;
   flex-direction: column;
   gap: 1px;
+  font-family: var(--font-sans);
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 .icon {

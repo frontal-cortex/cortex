@@ -61,6 +61,25 @@
   color: var(--text-tertiary);
 }
 
+/* The empty state's way in: the same action as the header's +, spelled out. */
+.emptyAction {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 var(--space-1);
+  padding: 5px 10px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-primary);
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.emptyAction:hover { background: var(--bg-hover); }
+.emptyAction svg { color: var(--accent); }
+
 .list {
   flex: 1;
   overflow-y: auto;
@@ -155,7 +174,7 @@
   cursor: pointer;
 }
 .action:hover:not(:disabled) { background: var(--bg-active); color: var(--text-primary); }
-.action:disabled { opacity: 0.4; cursor: default; }
+.action:disabled { opacity: var(--disabled-opacity); cursor: default; }
 .actionPrimary { color: var(--accent); font-weight: 600; }
 .actionDanger:hover:not(:disabled) { color: var(--danger); }
 .hint {

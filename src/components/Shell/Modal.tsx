@@ -84,7 +84,5 @@ export function ModalFooter({ hint, children }: { hint?: ReactNode; children?: R
   );
 }
 
-/** A keycap. `hint` marks it as a keyboard hint, hidden on touch screens. */
-export function Kbd({ children, hint = true }: { children: ReactNode; hint?: boolean }) {
-  return <kbd className={`${styles.kbd} ${hint ? "kbd-hint" : ""}`}>{children}</kbd>;
-}
+/** Keycaps live in Kbd.tsx; re-exported so a dialog imports its parts from one place. */
+export { Kbd, Keys } from "./Kbd";

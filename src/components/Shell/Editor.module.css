@@ -6,6 +6,11 @@
   --prose-size: 17px;
   --prose-measure: clamp(480px, calc(75 * var(--prose-char, 0.398) * var(--prose-size)), 632px);
   --page-width: calc(var(--prose-measure) + 2 * var(--page-inset));
+  /* The page column's width, read by the page and by the status line under
+     it, so the two always share their edges (see .wide and .full). */
+  --page-max: var(--page-width);
+  /* How far above the status line the page fades out (see .statusLine). */
+  --scroll-fade: 28px;
   flex: 1;
   height: 100%;
   display: flex;
@@ -57,19 +62,14 @@
   margin-right: var(--space-2);
 }
 
-/* No icon: collapse the slot so the title is flush-left. Hovering the header
-   opens space (title shifts right) and reveals the "add icon" affordance. */
+/* No icon: the "add icon" button waits in the gutter left of the title, so
+   the title stays flush with the text under it whether or not it shows. */
 .iconBtnGroupEmpty {
-  width: 0;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--page-inset) - 34px);
   margin-right: 0;
-  overflow: hidden;
-  transition: width 0.12s ease, margin-right 0.12s ease;
-}
-
-.topZone:hover .iconBtnGroupEmpty,
-.topZone:focus-within .iconBtnGroupEmpty {
-  width: 34px;
-  margin-right: var(--space-2);
 }
 
 .iconBtn {
@@ -90,8 +90,11 @@
   opacity: 0;
   transition: opacity 0.15s;
 }
+/* Page chrome shows for the pointer, or for the control that has keyboard
+   focus — not because the title does: a new note is a title being typed,
+   not a form with buttons around it. */
 .topZone:hover .iconBtnEmpty,
-.topZone:focus-within .iconBtnEmpty { opacity: 1; }
+.iconBtnEmpty:focus-visible { opacity: 1; }
 
 .iconEmoji {
   font-size: 28px;
@@ -134,14 +137,33 @@
   scrollbar-color: var(--bg-active) transparent;
 }
 
+/* A page whose main content is data (a collection's own page): one wider
+   centred column for title, properties, views and description alike. */
+.wide { --page-max: var(--page-width-wide); }
+
 /* `width: full` in frontmatter: the page column stretches to the pane. */
-.docFull { max-width: none !important; padding-left: 24px; padding-right: 24px; }
+.full { --page-max: none; }
+
+/* On a wide page the prose still keeps its reading measure, on the column's
+   left edge: only data blocks (views, columns, tables, images) use the room. */
+.wide .editorWrap :global(.bn-block-content:is(
+  [data-content-type="paragraph"], [data-content-type="heading"],
+  [data-content-type="bulletListItem"], [data-content-type="numberedListItem"],
+  [data-content-type="checkListItem"], [data-content-type="toggleListItem"],
+  [data-content-type="quote"], [data-content-type="callout"],
+  [data-content-type="codeBlock"], [data-content-type="mathBlock"],
+  [data-content-type="noteEmbed"], [data-content-type="bookmark"]
+)) {
+  max-width: var(--prose-measure);
+}
 
 .docInner {
   width: 100%;
-  max-width: var(--page-width);
+  max-width: var(--page-max);
   margin: 0 auto;
-  padding: 32px 0 var(--space-6);
+  /* Room under the last block for the fade above the status line, so the
+     end of the page always comes to rest clear of it. */
+  padding: 32px 0 calc(var(--space-6) + var(--scroll-fade));
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -155,6 +177,7 @@
 }
 
 .header {
+  position: relative;
   display: flex;
   /* The icon sits on the title's baseline, so an emoji or image reads as part
      of the title rather than floating above it; the actions keep to the top. */
@@ -181,6 +204,12 @@
 
 .titleInput::placeholder {
   color: var(--text-tertiary);
+}
+
+/* The title is the page, not a field on it: the caret is its focus cue, and
+   no ring is drawn round it (index.css rings every keyboard-focused input). */
+.header .titleInput:focus-visible {
+  outline: none;
 }
 
 .headerActions {
@@ -213,7 +242,7 @@
 }
 
 .topZone:hover .deleteBtn,
-.topZone:focus-within .deleteBtn {
+.deleteBtn:focus-visible {
   opacity: 1;
 }
 
@@ -288,7 +317,7 @@
 }
 
 .topZone:hover .coverAddBtn,
-.topZone:focus-within .coverAddBtn { opacity: 1; }
+.coverAddBtn:focus-visible { opacity: 1; }
 .coverAddBtn:hover { background: var(--bg-hover); color: var(--text-secondary); }
 
 .cover {
@@ -383,7 +412,7 @@
   --mantine-color-blue-light: var(--accent-light);
   --mantine-color-blue-light-color: var(--accent);
   --mantine-color-blue-outline: var(--accent);
-  --bn-colors-editor-text: var(--text-primary);
+  --bn-colors-editor-text: var(--text-body);
   --bn-colors-menu-text: var(--text-primary);
   --bn-colors-hovered-background: var(--bg-hover);
   --bn-colors-hovered-text: var(--text-primary);
@@ -398,8 +427,22 @@
   --bn-colors-highlights-blue-text: var(--accent);
   font-family: var(--font-prose);
   font-size: var(--prose-size);
-  color: var(--text-primary);
+  color: var(--text-body);
   background: var(--bg-panel);
+}
+
+/* Headings and bold take the top text step; running text stays at the body
+   tone (the two differ on a desktop palette, see tokens.css --text-body). */
+.editorWrap :global([data-content-type="heading"]),
+.editorWrap :global(.bn-inline-content strong) {
+  color: var(--text-primary);
+}
+
+/* The empty-line hint: the body's own style, a step quieter — not an italic
+   that reads as a different voice. */
+.editorWrap :global(.bn-block-content:has(.ProseMirror-trailingBreak:only-child)::after) {
+  font-style: normal;
+  color: var(--text-tertiary);
 }
 
 /* The body aligns on the same inset as the title and properties (BlockNote's
@@ -446,18 +489,16 @@
   line-height: 1.55;
   padding: 26px 16px 14px;
 }
-/* The language picker: always legible, brighter on hover / focus. */
-.editorWrap :global(.bn-block-content[data-content-type="codeBlock"] > div > select) {
+/* The language picker: a readable caption in the secondary tone at all
+   times (BlockNote hides it until hover, then shows it at half strength). */
+.editorWrap :global(.bn-block-content[data-content-type="codeBlock"] > div > select),
+.editorWrap :global(.bn-block-content[data-content-type="codeBlock"]:hover > div > select),
+.editorWrap :global(.bn-block-content[data-content-type="codeBlock"] > div > select:focus) {
   top: 6px;
   left: 12px;
   font-family: var(--font-sans);
   font-size: var(--text-xs);
   color: var(--text-secondary);
-  opacity: 0.7;
-  transition-delay: 0s;
-}
-.editorWrap :global(.bn-block-content[data-content-type="codeBlock"]:hover > div > select),
-.editorWrap :global(.bn-block-content[data-content-type="codeBlock"] > div > select:focus) {
   opacity: 1;
   transition-delay: 0s;
 }
@@ -498,11 +539,15 @@
   flex-direction: column;
 }
 
-/* Word count and reading time — one quiet line under the page. */
+/* Word count and reading time — one quiet line under the page, on the page's
+   own width (wide and full pages included). The page fades out just above
+   it, so a line cut by the scroller's edge reads as more to come rather than
+   as text sliced in half. */
 .statusLine {
+  position: relative;
   flex-shrink: 0;
   width: 100%;
-  max-width: var(--page-width);
+  max-width: var(--page-max);
   margin: 0 auto;
   padding: 3px var(--page-inset) 6px;
   font-size: var(--text-xs);
@@ -510,19 +555,37 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
   user-select: none;
+}
+.statusText {
+  display: block;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The fade: drawn over the page's foot rather than masking the scroller, so
+   menus and popovers open inside the page are never faded or cut with it. */
+.statusLine::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: var(--scroll-fade);
+  background: linear-gradient(to bottom, transparent, var(--bg-panel));
+  pointer-events: none;
+}
 
 /* Find-in-note highlights (ProseMirror decorations, see lib/findInNote.ts) */
+/* Every match is tinted; the current one is tinted more and ringed, with the
+   top text tone on it so it stays legible inside a code chip too. */
 :global(.cortex-find-match) {
-  background: color-mix(in srgb, var(--git-dirty) 28%, transparent);
+  background: color-mix(in srgb, var(--git-dirty) 32%, transparent);
   border-radius: 2px;
 }
 :global(.cortex-find-match-active) {
-  background: color-mix(in srgb, var(--git-dirty) 60%, transparent);
-  outline: 1px solid var(--git-dirty);
+  background: color-mix(in srgb, var(--git-dirty) 42%, transparent);
+  box-shadow: 0 0 0 1.5px var(--git-dirty);
+  color: var(--text-primary);
 }
 /* The passage a selected comment thread quotes. */
 :global(.cortex-comment-anchor) {
@@ -536,6 +599,11 @@
    the hover-only header actions always shown. */
 :root[data-viewport="phone"] .docInner { padding-top: var(--space-4); }
 :root[data-viewport="phone"] .titleInput { font-size: 28px; }
+/* No gutter for the "add icon" button on a phone: it takes a slot before the
+   title while the title area is in use. */
+:root[data-viewport="phone"] .iconBtnGroupEmpty { position: static; width: 0; overflow: hidden; }
+:root[data-viewport="phone"] .topZone:focus-within .iconBtnGroupEmpty { width: 34px; margin-right: var(--space-2); }
+:root[data-viewport="phone"] .topZone:focus-within .iconBtnEmpty { opacity: 1; }
 :root[data-viewport="phone"] .iconEmoji { font-size: 26px; }
 :root[data-viewport="phone"] .cover { height: 140px; }
 /* The word count is desk furniture: on a phone it only took a line from the

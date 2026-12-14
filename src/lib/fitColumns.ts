@@ -21,3 +21,16 @@ export function fitColumns(width: number, widths: number[], opts: { reserved?: n
   }
   return n;
 }
+
+/** How many columns a grid of `count` tiles gets in `width`: as many as fit
+ *  at `min` pixels each (with `gap` between), then evened out so the rows are
+ *  as full as each other — four tiles where three fit are two by two, not
+ *  three and a lone one. A width of 0 (not measured yet) puts every tile on
+ *  one row. */
+export function balancedColumns(width: number, count: number, min: number, gap = 0): number {
+  if (count <= 0) return 1;
+  if (width <= 0) return count;
+  const fit = Math.max(1, Math.min(count, Math.floor((width + gap) / (min + gap))));
+  const rows = Math.ceil(count / fit);
+  return Math.ceil(count / rows);
+}
