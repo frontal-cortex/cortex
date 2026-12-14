@@ -1130,7 +1130,7 @@ function NoteEditor({
     <CollectionPageContext.Provider value={page}>
     <NotePathContext.Provider value={note.path}>
     <NoteTitleContext.Provider value={String(note.frontmatter["title"] ?? "")}>
-    <div className={`${styles.root} ${collection ? styles.wide : ""} ${fullWidth ? styles.full : ""}`}>
+    <div className={`${styles.root} ${collection ? styles.wide : ""} ${fullWidth ? styles.full : ""} ${findOpen ? styles.finding : ""}`}>
      <div className={styles.main}>
      <div className={styles.column}>
       <div className={styles.docWrap} ref={docWrapRef} onScroll={trackScroll}>
@@ -1275,11 +1275,12 @@ function NoteEditor({
 
       {/* A quiet status line: how much is here, and how long it takes to read.
           Not on a page of data (a collection's page, a dashboard), where it
-          counted the prose round the views and "min read" meant nothing; the
-          line stays, empty, for its fade. */}
+          counted the prose round the views and "min read" meant nothing, nor
+          on an empty note, where "0 words" is noise. The line stays, empty,
+          for its fade. */}
       {!monk && (
         <div className={styles.statusLine}>
-          {!collection && !showsData && <span className={styles.statusText}>{formatStats(stats)}</span>}
+          {!collection && !showsData && stats.words > 0 && <span className={styles.statusText}>{formatStats(stats)}</span>}
         </div>
       )}
       {monk && <div className={`${styles.monkHint} kbd-hint`} aria-hidden><Keys combo={shortcutFor("monk-mode")} hint={false} /> leaves monk mode</div>}

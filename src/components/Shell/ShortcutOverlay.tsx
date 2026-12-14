@@ -10,6 +10,7 @@ import {
 import { GearIcon, KeyboardIcon } from "./icons";
 import { Modal, ModalHeader, ModalFooter, modal } from "./Modal";
 import { Kbd, Keys } from "./Kbd";
+import { keyCaps } from "../../lib/keycaps";
 import styles from "./ShortcutOverlay.module.css";
 
 interface Props {
@@ -60,6 +61,7 @@ export function ShortcutOverlay({ onClose, onOpenSettings }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   // Take focus so the page behind stops receiving keys and Escape lands here.
   useEffect(() => { ref.current?.focus(); }, []);
+  const all = groups();
 
   return (
     <Modal
@@ -77,21 +79,25 @@ export function ShortcutOverlay({ onClose, onOpenSettings }: Props) {
       />
 
       <div className={styles.columns}>
-        {groups().map((g) => (
+        {all.map((g) => (
           <section key={g.title} className={styles.group} aria-label={g.title}>
             <h3 className={styles.groupTitle}>{g.title}{g.hint && <span className={styles.groupHint}>{g.hint}</span>}</h3>
             {g.rows.map((r) => (
               <div key={r.label} className={styles.row}>
                 <span className={styles.label}>{r.label}</span>
                 {r.rebound && <span className={styles.overridden} title={r.rebound} aria-label="rebound">•</span>}
-                <Keys hint={false} combo={r.keys} title={r.rebound} className={styles.keys} />
+                {/* A long run of alternatives ("↑ ↓ ← → / j k h l") stacks
+                    rather than wrapping after a stranded slash. */}
+                <Keys hint={false} combo={r.keys} title={r.rebound} className={styles.keys}
+                  stack={keyCaps(r.keys).length > 1 && keyCaps(r.keys).flat().length >= 4} />
               </div>
             ))}
           </section>
         ))}
       </div>
 
-      <ModalFooter hint="A dot marks a shortcut you rebound.">
+      {/* The dot's key only when there is a dot to explain. */}
+      <ModalFooter hint={all.some((g) => g.rows.some((r) => r.rebound)) ? "A dot marks a shortcut you rebound." : undefined}>
         <button className={modal.secondary} onClick={() => { onClose(); onOpenSettings(); }}>
           <GearIcon size={13} /> Change bindings in Settings
         </button>

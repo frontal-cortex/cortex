@@ -49,7 +49,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-.countNone { color: var(--danger); }
+.countNone { color: var(--danger-text); }
 
 /* 28px targets, so the two steps and the close are each easy to hit. */
 .btn {

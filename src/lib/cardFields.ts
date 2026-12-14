@@ -60,3 +60,25 @@ export function isOverdue(day: string, today: string, status = ""): boolean {
   if (!/^\d{4}-\d{2}-\d{2}/.test(day)) return false;
   return day.slice(0, 10) < today && !DONE_VALUE.test(status.trim());
 }
+
+/** How many days past due a row is: 0 when it is not overdue (see
+ *  `isOverdue`). Whole calendar days, so a time on `day` does not count. */
+export function daysOverdue(day: string, today: string, status = ""): number {
+  if (!isOverdue(day, today, status)) return 0;
+  const utc = (s: string) => Date.UTC(Number(s.slice(0, 4)), Number(s.slice(5, 7)) - 1, Number(s.slice(8, 10)));
+  return Math.round((utc(today) - utc(day)) / 86_400_000);
+}
+
+/** "1 day late", "12 days late" — an overdue date said in words, so it does
+ *  not rest on the red alone. */
+export function lateText(days: number): string {
+  return `${days} ${days === 1 ? "day" : "days"} late`;
+}
+
+const DAYS_LEFT = /^days?[_ -]?(left|until|remaining|to[_ -]?go)$/i;
+
+/** A count of days to a deadline ("days_left"): on a card that already says
+ *  how late the due date is, it repeats it. */
+export function isDaysLeftField(f: CardField): boolean {
+  return DAYS_LEFT.test(f.key);
+}

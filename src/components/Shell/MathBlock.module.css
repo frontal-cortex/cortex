@@ -73,6 +73,13 @@
   padding: 0 1px;
 }
 
+/* KaTeX sets itself at 1.21em, which in a line of prose read as a heading
+   fragment and pushed the line apart. Its x-height is close to the page
+   faces', so at 1em it sits in the text. */
+.inlinePreview :global(.katex) {
+  font-size: 1em;
+}
+
 .inlinePreview:hover {
   background: var(--bg-hover);
 }
@@ -117,7 +124,7 @@
 }
 
 .error {
-  color: var(--danger);
+  color: var(--danger-text);
   font-family: var(--font-mono);
   font-size: var(--text-sm);
 }

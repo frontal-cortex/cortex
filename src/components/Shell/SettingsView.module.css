@@ -107,7 +107,8 @@
 }
 .navItem:hover { background: var(--bg-hover); color: var(--text-primary); }
 .navItem:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
-.navItemActive { background: var(--bg-active); color: var(--text-primary); font-weight: 500; }
+/* Where you are: the fill plus an accent edge, so it never reads as hover. */
+.navItemActive { background: var(--bg-active); color: var(--text-primary); font-weight: 500; box-shadow: inset 2px 0 0 var(--accent); }
 .navItemMuted { opacity: var(--disabled-opacity); }
 .navIcon { display: inline-flex; color: var(--text-tertiary); flex-shrink: 0; }
 .navItemActive .navIcon { color: var(--text-primary); }
@@ -118,17 +119,18 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* A file you can open, as a link row: the path in the link colour (it is
-   the thing you click, and in mono because it is a path), what it holds in
-   quiet sans beside it, and the whole row the target. The negative inline
-   margin keeps the text on the column edge while the hover fill has room. */
+/* A file you can open, as a link row: the path in the link colour with its
+   open glyph after it (it is the thing you click, and in mono because it
+   is a path), what it holds in a second aligned track of quiet sans, and
+   the whole row the target. The hover fill stays inside the column; the
+   text is inset from it. */
 .fileLink {
-  display: flex;
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
   align-items: baseline;
-  gap: var(--space-2);
-  width: calc(100% + var(--space-4));
+  column-gap: var(--space-4);
+  width: 100%;
   min-height: 30px;
-  margin: 0 calc(var(--space-2) * -1);
   padding: 5px var(--space-2);
   border: none;
   border-radius: var(--radius-sm);
@@ -137,15 +139,19 @@
   cursor: pointer;
   text-align: left;
 }
-.fileLink svg { flex-shrink: 0; align-self: center; color: var(--accent); }
 .fileLink:hover { background: var(--bg-hover); }
 .filePath {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   color: var(--accent);
   white-space: nowrap;
   text-underline-offset: 2px;
 }
+.filePath svg { flex-shrink: 0; opacity: 0.7; }
 .fileLink:hover .filePath { text-decoration: underline; }
 .fileWhat {
   min-width: 0;
@@ -155,20 +161,19 @@
 
 /* ── Content ─────────────────────────────────────────────────────────────── */
 
-/* The page reads from its nav: the column starts a fixed step from the rail
-   rather than floating in the middle of a wide window. */
+/* One centred column: wide enough that a hint reads in a line or two
+   beside its control, and balanced in the pane rather than pinned to the
+   rail with a dead half on the right. */
 .content {
   flex: 1;
   min-width: 0;
   overflow-y: auto;
-  padding: var(--space-5) var(--space-6) var(--space-6) calc(var(--space-6) * 2);
+  padding: var(--space-5) var(--space-6) var(--space-6);
 }
 
-/* Rows no wider than a label and its control can share: a value never
-   floats far from what it is the value of. */
 .inner {
-  max-width: 680px;
-  margin: 0;
+  max-width: 760px;
+  margin: 0 auto;
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
@@ -198,22 +203,22 @@
   color: var(--text-secondary);
 }
 
-/* A row is a two-column form line: label, hint and key in a fixed label
-   column, the value or control left-aligned right after it, sharing the
-   label's first baseline — so a value sits next to its name, never out at
-   the far edge. A wide row (a path, a list) takes the whole line. */
+/* One row pattern everywhere: label, help and key on the left, the control
+   in a fixed right-hand track, top-aligned with the label. The help gets
+   the wide track, so it reads in a line or two instead of wrapping a
+   command in a narrow cell. A row whose control is itself wide (a path,
+   a list, a roster) puts it under the label, across the whole row. */
 .row {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
-  gap: var(--space-5);
-  align-items: baseline;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: var(--space-2) var(--space-6);
+  align-items: start;
   padding: var(--space-3) 0;
   border-bottom: 1px solid var(--border);
 }
 .row:last-child { border-bottom: none; }
 .rowWide {
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-2);
 }
 
 .labelCol {
@@ -249,13 +254,18 @@
 }
 .keyOverridden { color: var(--accent); background: var(--accent-light); }
 
+/* The control track: controls end on the column's right edge, so values,
+   switches and buttons form one line down the page. */
 .control {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   gap: var(--space-2);
   min-width: 0;
+  min-height: 22px;
 }
+.rowWide .control { justify-content: flex-start; }
 .control > * { min-width: 0; }
 .stack {
   display: flex;
@@ -275,27 +285,39 @@
   border-radius: var(--radius-sm);
   padding: 5px 8px;
   min-width: 0;
-  max-width: 360px;
 }
 .input:focus { border-color: var(--border-focus); outline: none; }
 .inputMono { font-family: var(--font-mono); font-size: 12px; }
 .inputNarrow { width: 96px; text-align: right; }
 
-/* A value you read, not edit: plain secondary text with no box, so it is
-   plainly not a field. */
+/* A value you read, not edit: plain text with no box, so it is plainly not
+   a field; any way to change it is a button beside it. */
 .value {
   font-size: var(--text-sm);
-  color: var(--text-secondary);
-  text-align: left;
+  color: var(--text-primary);
+  text-align: right;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.valueNone {
+  font-size: var(--text-sm);
+  color: var(--text-tertiary);
 }
 .valueMono {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   color: var(--text-secondary);
 }
+.vaultName {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+.vaultName svg { color: var(--text-tertiary); }
 /* A path: its own line under the label, left-aligned, breaking after a
    separator (PathValue puts a <wbr> after each), with Copy / Reveal beside. */
 .pathRow {
@@ -318,6 +340,8 @@
   overflow-wrap: anywhere;
   user-select: text;
 }
+/* A phone keeps the path to one line, eliding its middle (PathValue). */
+.pathTail { white-space: nowrap; }
 .pathActions {
   display: flex;
   gap: var(--space-2);
@@ -396,6 +420,10 @@
   border-radius: var(--radius-sm);
   background: var(--bg-hover);
 }
+
+/* A command is one unit: it moves to the next line whole, never split
+   (a phone's column is too narrow to promise that). */
+:root:not([data-viewport="phone"]) :is(.note, .hint) code { white-space: nowrap; }
 
 /* Reference that only some people want (terminal commands): folded. */
 .more { font-size: var(--text-xs); color: var(--text-secondary); }
@@ -524,7 +552,7 @@
 :root:not([data-viewport="wide"]) .row:not(.rowInline) { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
 /* A short value or a switch still sits beside its label when narrow. */
 :root:not([data-viewport="wide"]) .rowInline { grid-template-columns: minmax(0, 1fr) auto; }
-:root:not([data-viewport="wide"]) .rowInline .control { justify-content: flex-end; }
+:root:not([data-viewport="wide"]) .row:not(.rowInline) .control { justify-content: flex-start; }
 
 /* The section picker is the phone's nav (see below). */
 .sectionPicker { display: none; }
@@ -580,8 +608,18 @@
 .pickerChevron { position: absolute; right: 12px; display: inline-flex; color: var(--text-tertiary); pointer-events: none; }
 /* The search and its close share one 44px row. */
 :root[data-viewport="phone"] .search { height: var(--tap-target); margin-bottom: var(--space-2); }
-:root[data-viewport="phone"] .closeBtn { width: var(--tap-target); height: var(--tap-target); padding: 0; margin: 0 var(--space-1) var(--space-2); }
+:root[data-viewport="phone"] .closeBtn {
+  height: var(--tap-target); padding: 0 var(--space-2); margin: 0 var(--space-1) var(--space-2);
+  color: var(--accent); font-size: var(--text-sm); font-weight: 500;
+}
+.closeDone { display: none; }
+:root[data-viewport="phone"] .closeIcon { display: none; }
+:root[data-viewport="phone"] .closeDone { display: inline; }
+:root[data-viewport="phone"] .path { display: flex; overflow: hidden; white-space: nowrap; }
+:root[data-viewport="phone"] .pathHead { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+:root[data-viewport="phone"] .pathHead wbr { display: none; }
+:root[data-viewport="phone"] .fileLink { grid-template-columns: minmax(0, 1fr); }
 :root[data-viewport="phone"] .fileLink,
 :root[data-viewport="phone"] .more > summary { min-height: var(--tap-target); }
-:root[data-viewport="phone"] .fileLink { align-items: center; flex-wrap: wrap; column-gap: var(--space-2); row-gap: 0; }
+:root[data-viewport="phone"] .fileLink { align-content: center; row-gap: 2px; }
 :root[data-viewport="phone"] .content { padding: var(--space-4) var(--space-3) var(--space-6); }

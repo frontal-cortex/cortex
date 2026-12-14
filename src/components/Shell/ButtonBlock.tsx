@@ -84,9 +84,9 @@ function Button({ block, editor }: { block: any; editor: any }) {
     <div className={styles.wrap} contentEditable={false} {...BLOCK_CHROME}>
       <button
         type="button"
-        className={`${styles.pill} ${!known ? styles.pillBroken : ""}`}
+        className={`btn btn-tonal ${styles.pill} ${!known ? styles.pillBroken : ""}`}
         onClick={press}
-        disabled={busy}
+        aria-busy={busy}
         title={known ? describeButton(spec) : `Unknown action "${spec.action}"`}
       >
         <ActionIcon action={spec.action} />
@@ -281,8 +281,8 @@ function ButtonEditor({ spec, unknownKeys, onSave, onCancel }: {
       )}
       {unknownKeys.length > 0 && <div className={styles.hint}>Ignored keys in the fence: {unknownKeys.join(", ")}</div>}
       <div className={styles.actions}>
-        <button type="button" className={styles.save} onClick={save}>Save</button>
-        <button type="button" className={styles.cancel} onClick={onCancel}>Cancel</button>
+        <button type="button" className="btn btn-primary" onClick={save}>Save</button>
+        <button type="button" className="btn btn-ghost" onClick={onCancel}>Cancel</button>
         <span className={styles.hint}>Ctrl+Enter saves · Esc cancels</span>
       </div>
     </div>

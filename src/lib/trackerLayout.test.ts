@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { dayGridLayout, yearLayout, weekLevel, nameWidth, majorDay, heatLevel, markFill, HEAT_MIN } from "./trackerLayout.ts";
+import { dayGridLayout, yearLayout, weekLevel, nameWidth, majorDay, heatLevel, dayLevel, monthColumns, visibleDays, markFill, HEAT_MIN } from "./trackerLayout.ts";
 
 test("a dashboard column month scrolls under a whole name rather than shrinking its days", () => {
   const l = dayGridLayout(500, 31, { month: true, touch: false, nameChars: 11 });
@@ -97,4 +97,31 @@ test("a habit's week in the year strip", () => {
   assert.equal(weekLevel(["missed", "missed", "off"], 7), 0);
   assert.equal(weekLevel(["done", "missed", "missed", "missed", "missed", "missed", "missed"], 7), 1);
   assert.equal(weekLevel(["done", "done", "off"], 2), 4);
+});
+
+test("a year day that asked for nothing is not scheduled, not missed", () => {
+  assert.equal(dayLevel(0, 0), "off");
+  assert.equal(dayLevel(0, 3), 0);
+  assert.equal(dayLevel(3, 3), 4);
+  assert.equal(dayLevel(1, 0), 4, "logged anyway on a free day");
+});
+
+test("a month is named over the week its 1st falls in", () => {
+  // From Monday 29 Dec 2025: the 1st of January is in the first week, the
+  // 1st of February (a Sunday) in the fifth.
+  const days: string[] = [];
+  const d = new Date(2025, 11, 29);
+  for (let i = 0; i < 42; i++) {
+    days.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`);
+    d.setDate(d.getDate() + 1);
+  }
+  assert.deepEqual(monthColumns(days), [{ col: 0, month: 0 }, { col: 4, month: 1 }]);
+});
+
+test("a scrolled month knows which days are in view", () => {
+  // 18px days, 380px beside the names, opened three days in.
+  assert.deepEqual(visibleDays(54, 380, 18, 31), { first: 3, last: 23 });
+  assert.deepEqual(visibleDays(0, 380, 18, 31), { first: 0, last: 20 });
+  assert.deepEqual(visibleDays(10000, 380, 18, 31), { first: 30, last: 30 });
+  assert.deepEqual(visibleDays(31 * 18 - 380, 380, 18, 31), { first: 10, last: 30 });
 });

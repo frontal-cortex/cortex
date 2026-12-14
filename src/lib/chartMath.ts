@@ -2,6 +2,7 @@
 // tested without a DOM (chartMath.test.ts): round axis ticks, short value
 // labels, readable x labels, and the order series stack and take colours in.
 
+import { displayName } from "./displayName.ts";
 import { plainNumber } from "./numberFormat.ts";
 
 /** Where a chart's axis starts: at zero, or at the data. */
@@ -27,22 +28,17 @@ export function niceTicks(min: number, max: number, target = 4, baseline: Baseli
   const start = Math.floor(lo / step) * step;
   const ticks: number[] = [];
   for (let v = start; v < hi + step * 0.999; v += step) ticks.push(Math.round(v / step) * step);
-  // Two ticks are an axis of 0 and 1, which says nothing a bar's own label
-  // does not: three at least, the extra one as headroom above the data.
-  while (ticks.length < 3) ticks.push(Math.round((ticks[ticks.length - 1] + step) / step) * step);
+  // The top tick is the first round number at or past the data, never a step
+  // of headroom more: a count of one reads 0 · 1, not 0 · 1 · 2 with every
+  // bar at half height.
   return ticks;
 }
 
-/** How wide a bar may get, and the slot one x value takes at most: a few bars
- *  sit at this spacing near their axis instead of spreading across a wide
- *  column (two bars 500px apart) or bunching in its middle. */
-export const BAND_MAX = 52;
-export const SLOT_MAX = 80;
-/** The narrowest a shortened plot gets: a chart of two bars is still a chart. */
-export const PLOT_MIN = 400;
+/** How wide one bar may get: past this a bar reads as a block, not a mark. */
+export const BAND_MAX = 48;
 
 export interface PlotLayout {
-  /** The plot's width: all of `avail` when the data needs it, less when few values would rattle in it. */
+  /** The plot's width: all of `avail`. */
   plotW: number;
   /** The width each x value takes. */
   slot: number;
@@ -51,62 +47,111 @@ export interface PlotLayout {
 }
 
 /** Where x values go across `avail` pixels: `n` values, `perSlot` bars side
- *  by side in each. Category spacing and bar width are separate: the slot
- *  comes from the plot's width, the bar is capped at BAND_MAX, and with few
- *  values the plot itself is cut to n × SLOT_MAX (never under PLOT_MIN). */
+ *  by side in each. The plot fills its container — a chart that stops at
+ *  400px of a 1070px view looks unfinished — and each value gets an equal
+ *  slot; the bar is centred in it at most BAND_MAX wide, so few values read
+ *  as marks with air between them rather than slabs. (Sparse time series get
+ *  their empty buckets back first, timeAxis, so they rarely have few slots.) */
 export function plotLayout(avail: number, n: number, perSlot = 1): PlotLayout {
   const per = Math.max(1, perSlot);
-  const slotMax = SLOT_MAX + (per - 1) * 24;
-  const plotW = Math.max(0, Math.min(avail, Math.max(PLOT_MIN, n * slotMax)));
+  const plotW = Math.max(0, avail);
   const slot = plotW / Math.max(1, n);
   const bw = Math.max(2, Math.min(BAND_MAX, (slot * 0.62) / per));
   return { plotW, slot, bw };
 }
 
+/** Today as a local calendar date, `YYYY-MM-DD`. */
+export function localDay(d = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 const DAY_MS = 86_400_000;
 const isoDay = (t: number) => new Date(t).toISOString().slice(0, 10);
 const dayOf = (s: string) => Date.UTC(Number(s.slice(0, 4)), Number(s.slice(5, 7)) - 1, Number(s.slice(8, 10)));
+const dayNum = (s: string) => Math.round(dayOf(s) / DAY_MS);
+/** Day 4 since the epoch (5 Jan 1970) is a Monday: week n starts on day 4 + 7n. */
+const MONDAY0 = 4;
+
+export type TimeBucket = "day" | "week" | "month" | "quarter" | "year";
+
+/** The shortest run of buckets a date-bucketed bar chart shows, ending at
+ *  the current period: two weeks of data in a run of eight reads as a quiet
+ *  start, two bars alone as a broken chart. */
+export const MIN_BUCKETS: Record<TimeBucket, number> = { day: 14, week: 8, month: 6, quarter: 4, year: 5 };
+
+/** Each bucket as a run of whole numbers, and back, and the bucket a date falls in. */
+const BUCKETS: Record<TimeBucket, { index: (x: string) => number; key: (i: number) => string; of: (day: string) => string }> = {
+  day: { index: dayNum, key: (i) => isoDay(i * DAY_MS), of: (d) => d },
+  week: {
+    index: (x) => Math.floor((dayNum(x) - MONDAY0) / 7),
+    key: (i) => isoDay((i * 7 + MONDAY0) * DAY_MS),
+    of: (d) => isoDay((Math.floor((dayNum(d) - MONDAY0) / 7) * 7 + MONDAY0) * DAY_MS),
+  },
+  month: {
+    index: (x) => Number(x.slice(0, 4)) * 12 + Number(x.slice(5, 7)) - 1,
+    key: (i) => `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`,
+    of: (d) => d.slice(0, 7),
+  },
+  quarter: {
+    index: (x) => Number(x.slice(0, 4)) * 4 + Number(x.slice(6)) - 1,
+    key: (i) => `${Math.floor(i / 4)}-Q${(i % 4) + 1}`,
+    of: (d) => `${d.slice(0, 4)}-Q${Math.floor((Number(d.slice(5, 7)) - 1) / 3) + 1}`,
+  },
+  year: { index: Number, key: String, of: (d) => d.slice(0, 4) },
+};
+
+/** Which bucket a set of x values is, or null when they are not dates.
+ *  Days that are all Mondays a multiple of seven days apart are weeks (the
+ *  engine keys a week by its Monday). */
+export function timeBucket(xs: string[]): TimeBucket | null {
+  if (!xs.length) return null;
+  const all = (re: RegExp) => xs.every((x) => re.test(x));
+  if (all(/^\d{4}-\d{2}-\d{2}$/)) {
+    const days = xs.map(dayNum);
+    if (days.some(isNaN)) return null;
+    const weekly = days.every((d) => (((d - MONDAY0) % 7) + 7) % 7 === 0);
+    return weekly ? "week" : "day";
+  }
+  if (all(/^\d{4}-(0[1-9]|1[0-2])$/)) return "month";
+  if (all(/^\d{4}-Q[1-4]$/)) return "quarter";
+  if (all(/^(19|20|21)\d{2}$/)) return "year";
+  return null;
+}
 
 /** Date-bucketed x values with the empty buckets between them put back, so
  *  time reads continuously: weeks `2026-11-23`, `2026-12-07` gain the
  *  `2026-11-30` between them (an empty slot, not a skipped week). Months
- *  (`2026-07`), quarters (`2026-Q3`), years and days are filled the same way;
- *  a run of Mondays a multiple of seven days apart is read as weeks. Anything
- *  that is not a date, or a span that would come out longer than `max`, is
- *  returned as it came. `xs` must be sorted. */
+ *  (`2026-07`), quarters (`2026-Q3`), years and days are filled the same way.
+ *  Anything that is not a date, or a span that would come out longer than
+ *  `max`, is returned as it came. `xs` must be sorted. */
 export function fillTimeGaps(xs: string[], max = 120): string[] {
   if (xs.length < 2) return xs;
-  const all = (re: RegExp) => xs.every((x) => re.test(x));
+  return timeAxis(xs, null, max);
+}
+
+/** The x axis of a date-bucketed bar chart: the gaps filled (fillTimeGaps),
+ *  and run on to the bucket `today` falls in and back to at least
+ *  MIN_BUCKETS of them, so a sparse series sits on a real stretch of time
+ *  ending now. Data past today (planned dates) keeps its own end; a run that
+ *  would reach today only by passing `max` buckets ends at the data instead.
+ *  With `today` null only the gaps are filled. `xs` must be sorted. */
+export function timeAxis(xs: string[], today: string | null, max = 120): string[] {
+  const kind = timeBucket(xs);
+  if (!kind) return xs;
+  const b = BUCKETS[kind];
+  const idx = xs.map(b.index);
+  const first = idx[0], last = idx[idx.length - 1];
+  let start = first, end = last;
+  if (today) {
+    const now = b.index(b.of(today));
+    if (Math.max(last, now) - first < max) end = Math.max(last, now);
+    start = Math.min(first, end - MIN_BUCKETS[kind] + 1);
+  }
+  if (end - start >= max) return xs;
   const out: string[] = [];
-  const push = (x: string) => { out.push(x); return out.length <= max; };
-  if (all(/^\d{4}-\d{2}-\d{2}$/)) {
-    const days = xs.map(dayOf);
-    if (days.some(isNaN)) return xs;
-    const weekly = days.every((d) => new Date(d).getUTCDay() === 1)
-      && days.every((d, i) => i === 0 || (d - days[i - 1]) % (7 * DAY_MS) === 0);
-    const step = (weekly ? 7 : 1) * DAY_MS;
-    for (let t = days[0]; t <= days[days.length - 1]; t += step) if (!push(isoDay(t))) return xs;
-    return out;
-  }
-  if (all(/^\d{4}-(0[1-9]|1[0-2])$/)) {
-    const idx = (x: string) => Number(x.slice(0, 4)) * 12 + Number(x.slice(5, 7)) - 1;
-    for (let i = idx(xs[0]); i <= idx(xs[xs.length - 1]); i++) {
-      if (!push(`${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`)) return xs;
-    }
-    return out;
-  }
-  if (all(/^\d{4}-Q[1-4]$/)) {
-    const idx = (x: string) => Number(x.slice(0, 4)) * 4 + Number(x.slice(6)) - 1;
-    for (let i = idx(xs[0]); i <= idx(xs[xs.length - 1]); i++) {
-      if (!push(`${Math.floor(i / 4)}-Q${(i % 4) + 1}`)) return xs;
-    }
-    return out;
-  }
-  if (all(/^(19|20|21)\d{2}$/)) {
-    for (let y = Number(xs[0]); y <= Number(xs[xs.length - 1]); y++) if (!push(String(y))) return xs;
-    return out;
-  }
-  return xs;
+  for (let i = start; i <= end; i++) out.push(b.key(i));
+  return out;
 }
 
 /** A value short enough to sit on top of a bar: 950, 1.2k, 12k, 3.4M. */
@@ -120,6 +165,19 @@ export function compactNumber(n: number): string {
   if (Number.isInteger(n)) return String(n);
   // Under ten a second decimal still matters: 0.25 is not 0.3.
   return a >= 100 ? n.toFixed(0) : trim(n.toFixed(a >= 10 ? 1 : 2).replace(/(\.\d)0$/, "$1"));
+}
+
+/** Fields that name a row rather than measure it: charted as y they can
+ *  only have been counted. */
+const ROW_NAMES = new Set(["", "title", "name", "file", "id"]);
+
+/** The caption over a chart's y axis: what its numbers are. A caller that
+ *  knows the spec's aggregate passes its own ("Total amount"); otherwise the
+ *  y field names it ("Amount"), and a row's title — which is only ever
+ *  counted — reads "Count". */
+export function measureLabel(yField: string, explicit?: string): string {
+  if (explicit?.trim()) return explicit.trim();
+  return ROW_NAMES.has(yField.trim().toLowerCase()) ? "Count" : displayName(yField);
 }
 
 /** A value in full for a tooltip: 1,549.09 — the same text a stat tile shows. */

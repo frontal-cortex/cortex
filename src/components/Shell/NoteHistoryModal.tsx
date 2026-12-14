@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { commands, CommitEntry, Note } from "../../lib/commands";
 import { lineDiff } from "../../lib/lineDiff";
-import { ClockIcon } from "./icons";
+import { CheckIcon, ClockIcon } from "./icons";
 import { Modal, ModalHeader, modal } from "./Modal";
 import styles from "./NoteHistoryModal.module.css";
 
@@ -110,14 +110,15 @@ export function NoteHistoryModal({ path, current, onClose, onRestored }: Props) 
                   ? <>No changes since {savedLabel}.</>
                   : <>From <strong>{savedLabel}</strong> to the <strong>current note</strong></>}
               </span>
-              <button
-                className={modal.primary}
-                onClick={handleRestore}
-                disabled={restoring || unchanged}
-                title={unchanged ? "Nothing to restore: the note already matches this version" : undefined}
-              >
-                {restoring ? "Restoring…" : "Restore this version"}
-              </button>
+              {/* Nothing to restore: a quiet statement of fact, not a
+                  disabled primary that still reads as the page's action. */}
+              {unchanged ? (
+                <span className={styles.current}><CheckIcon size={12} /> Current version</span>
+              ) : (
+                <button className={modal.primary} onClick={handleRestore} disabled={restoring}>
+                  {restoring ? "Restoring…" : "Restore this version"}
+                </button>
+              )}
             </div>
           )}
           <div className={styles.diffScroll}>

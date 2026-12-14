@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, ReactNode, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { openExternal } from "../../lib/links";
-import { tagStyle } from "../../lib/colors";
+import { tagStyle, autoColor } from "../../lib/colors";
 import {
   commands, PackCatalog, PackEntry, Pack, PackPlan, PackPreview, PackPreviewProperty, PackKind, PackTier,
   PackInstallReport, PackUpdateReport, PackRemoveReport, PackClearReport,
@@ -335,8 +335,6 @@ function Card({ entry, onOpen, onChanged }: { entry: PackEntry; onOpen: () => vo
     finally { setBusy(false); }
   };
   const state = entry.update_available ? "update" : entry.installed_version ? "installed" : "new";
-  // preview.png, or the first gallery screenshot when the pack ships none.
-  const hero = entry.preview ?? entry.previews[0] ?? null;
   return (
     <div
       className={`${styles.card} ${entry.needs_newer_app ? styles.cardDim : ""}`}
@@ -345,19 +343,7 @@ function Card({ entry, onOpen, onChanged }: { entry: PackEntry; onOpen: () => vo
       onClick={onOpen}
       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}
     >
-      {hero && isOfficialSource(entry.source) ? (
-        // A window-sized screenshot shrunk to a card is texture, not a
-        // picture: the card shows a window onto its data view (view tabs and
-        // the first rows) at a readable scale, set on a neutral mat so a
-        // dark capture reads as a picture of the app in either theme.
-        <div className={`${styles.cardImage} ${styles.cardFrame}`}>
-          <div className={styles.cardWindow}><img className={styles.cardShot} src={hero} alt="" loading="lazy" /></div>
-        </div>
-      ) : entry.excerpt ? (
-        <CardExcerpt entry={entry} />
-      ) : (
-        <div className={`${styles.cardImage} ${styles.cardGlyph}`}><KindIcon kind={entry.kind} size={22} /></div>
-      )}
+      <CardTile entry={entry} />
       <div className={styles.cardBody}>
         <div className={styles.cardHead}>
           <span className={styles.cardName}>{entry.name}</span>
@@ -388,106 +374,47 @@ function Card({ entry, onOpen, onChanged }: { entry: PackEntry; onOpen: () => vo
   );
 }
 
-/** The card's picture when a pack ships none: a miniature of what installing
- *  it gives you — drawn from the pack's own schema, views, seeds and template
- *  in the app's tokens, so it is true to the pack and to the theme. */
-function CardExcerpt({ entry }: { entry: PackEntry }) {
-  const ex = entry.excerpt!;
-  const primary = ex.views[0]?.[1] ?? (entry.kind === "collection" ? "table" : "note");
-  const tone = (c: string) => ({ background: `var(--tag-${c}-bg)`, color: `var(--tag-${c}-fg)` } as React.CSSProperties);
-  const firstSelect = ex.options[0];
-  const titles = ex.seeds.length ? ex.seeds : ["Untitled", "Untitled", "Untitled"];
-  const cell = (row: number, [name, type]: [string, string]) => {
-    const opts = ex.options.find(([p]) => p === name)?.[1];
-    if (opts && opts.length) { const o = opts[row % opts.length]; return <span key={name} className={styles.heroPill} style={tone(o[1])}>{o[0]}</span>; }
-    if (type === "checkbox") return <span key={name} className={`${styles.heroCheck} ${row % 2 === 0 ? styles.heroCheckOn : ""}`} />;
-    if (type === "date") return <span key={name} className={styles.heroDate}>{["Mon", "Wed", "Fri"][row % 3]}</span>;
-    if (type === "number") return <span key={name} className={styles.heroNum}>{[12, 7, 30][row % 3]}</span>;
-    return <span key={name} className={styles.heroBar} style={{ width: `${40 + ((row * 37 + name.length * 11) % 45)}%` }} />;
-  };
+/** A pack's own colour, the same on its card and its page: one of the tag
+ *  hues, picked from its id so it never changes between visits. */
+function packTone(entry: PackEntry): React.CSSProperties {
+  const c = autoColor(entry.id);
+  return { "--tone-bg": `var(--tag-${c}-bg)`, "--tone-fg": `var(--tag-${c}-fg)` } as React.CSSProperties;
+}
 
-  let body: React.ReactNode;
-  if (entry.kind === "note" || primary === "note") {
-    body = (
-      <div className={styles.heroPage}>
-        <div className={styles.heroPageTitle}>{ex.icon ? `${ex.icon} ` : ""}{entry.name}</div>
-        {ex.headings.slice(0, 3).map((h, i) => (
-          <div key={i} className={styles.heroSection}>
-            <div className={styles.heroHeading}>{h}</div>
-            <span className={styles.heroText} style={{ width: `${70 - i * 15}%` }} />
-          </div>
-        ))}
-        {ex.headings.length === 0 && <><span className={styles.heroText} style={{ width: "80%" }} /><span className={styles.heroText} style={{ width: "60%" }} /></>}
-      </div>
-    );
-  } else if (primary === "board" && firstSelect) {
-    const cols = firstSelect[1].slice(0, 3);
-    body = (
-      <div className={styles.heroBoard}>
-        {cols.map(([name, color], i) => (
-          <div key={name} className={styles.heroCol}>
-            <span className={styles.heroPill} style={tone(color)}>{name}</span>
-            {titles.slice(0, i === 0 ? 2 : 1).map((t, j) => <div key={j} className={styles.heroCard}>{t}</div>)}
-          </div>
-        ))}
-      </div>
-    );
-  } else if (primary === "calendar") {
-    body = (
-      <div className={styles.heroCal}>
-        {Array.from({ length: 28 }, (_, i) => (
-          <span key={i} className={`${styles.heroDay} ${[3, 9, 10, 17, 22].includes(i) ? styles.heroDayOn : ""} ${i === 9 ? styles.heroDayToday : ""}`} />
-        ))}
-      </div>
-    );
-  } else if (primary === "tracker") {
-    body = (
-      <div className={styles.heroTrack}>
-        {titles.slice(0, 3).map((t, r) => (
-          <div key={r} className={styles.heroTrackRow}>
-            <span className={styles.heroTrackName}>{t}</span>
-            {Array.from({ length: 7 }, (_, d) => (
-              <span key={d} className={`${styles.heroMark} ${(d + r) % 3 !== 1 && d < 5 ? styles.heroMarkOn : ""}`} />
-            ))}
-          </div>
-        ))}
-      </div>
-    );
-  } else if (primary === "chart") {
-    body = (
-      <div className={styles.heroChart}>
-        {[35, 50, 42, 68, 60, 82, 74].map((h, i) => <span key={i} className={styles.heroBarV} style={{ height: `${h}%` }} />)}
-      </div>
-    );
-  } else if (primary === "gallery") {
-    body = (
-      <div className={styles.heroGallery}>
-        {titles.slice(0, 3).map((t, i) => <div key={i} className={styles.heroGalleryCard}><span className={styles.heroCover} /><span className={styles.heroCaption}>{t}</span></div>)}
-      </div>
-    );
-  } else {
-    const props = ex.properties.filter(([n]) => n !== "title").slice(0, 3) as [string, string][];
-    body = (
-      <div className={styles.heroTable}>
-        <div className={`${styles.heroRow} ${styles.heroHead}`}>
-          <span>title</span>{props.map(([n]) => <span key={n}>{n}</span>)}
-        </div>
-        {titles.slice(0, 3).map((t, r) => (
-          <div key={r} className={styles.heroRow}>
-            <span className={styles.heroTitleCell}>{t}</span>
-            {props.map((p) => cell(r, p))}
-          </div>
-        ))}
-      </div>
-    );
-  }
+/** Which kinds of view a pack's databases open in, each once, in the order
+ *  the pack lists them. */
+function viewKinds(entry: PackEntry): string[] {
+  return [...new Set((entry.excerpt?.views ?? []).map(([, type]) => type))];
+}
+
+const VIEW_KIND_LABEL: Record<string, string> = {
+  table: "Table", board: "Board", calendar: "Calendar", gallery: "Gallery", list: "List",
+  chart: "Chart", tracker: "Tracker", timeline: "Timeline",
+};
+
+/** The card's picture: the pack's icon, large, on a surface in its own
+ *  hue, and a chip per kind of view it brings. Screenshots shrunk to a card
+ *  were grey texture, alike from card to card and dark on a light page;
+ *  this is drawn in the theme's tokens, so it holds in either. The real
+ *  screenshots are on the pack's page. */
+function CardTile({ entry }: { entry: PackEntry }) {
+  const icon = entry.excerpt?.icon;
+  const kinds = viewKinds(entry);
+  const shown = kinds.slice(0, 3);
   return (
-    <div className={`${styles.cardImage} ${styles.hero}`} aria-hidden>
-      {body}
-      {ex.views.length > 1 && (
-        <div className={styles.heroViews}>{ex.views.slice(0, 4).map(([name]) => <span key={name}>{name}</span>)}</div>
-      )}
-      <div className={styles.heroFade} />
+    <div className={styles.tile} style={packTone(entry)} aria-hidden>
+      <span className={styles.tileIcon}>
+        {icon ? <span className={styles.tileEmoji}>{icon}</span> : <KindIcon kind={entry.kind} size={26} />}
+      </span>
+      {icon && <span className={styles.tileWatermark}>{icon}</span>}
+      <span className={styles.tileChips}>
+        {kinds.length === 0 ? (
+          <span className={styles.tileChip}><KindIcon kind={entry.kind} size={11} /> {KIND_ONE[entry.kind]}</span>
+        ) : shown.map((k) => (
+          <span key={k} className={styles.tileChip}>{viewTypeIcon(k, 11)} {VIEW_KIND_LABEL[k] ?? k}</span>
+        ))}
+        {kinds.length > shown.length && <span className={styles.tileChip}>+{kinds.length - shown.length}</span>}
+      </span>
     </div>
   );
 }
@@ -563,7 +490,7 @@ function PackPage({ entry, onBack, onChanged }: { entry: PackEntry; onBack: () =
     <section className={styles.section} aria-label={entry.name}>
       <button className={styles.back} onClick={onBack}><ChevronLeftIcon size={13} /> All templates</button>
       <div className={styles.packHead}>
-        <span className={styles.packGlyph}>
+        <span className={styles.packGlyph} style={packTone(entry)}>
           {preview?.collections[0]?.icon ? <span className={styles.packEmoji}>{preview.collections[0].icon}</span> : <KindIcon kind={entry.kind} size={20} />}
         </span>
         <div className={styles.packTitle}>
@@ -765,8 +692,11 @@ function Gallery({ images, name }: { images: string[]; name: string }) {
   return (
     <div className={styles.gallery} tabIndex={0} onKeyDown={onKey} role="group" aria-label={`${name} screenshots`}>
       {/* The picture alone: nothing laid over it, so no control ever hides
-          a column of the example it is showing. */}
+          a column of the example it is showing. Whole, never cropped, on a
+          mat labelled as a preview, so its buttons don't read as this
+          page's own. */}
       <div className={styles.galleryMain}>
+        <span className={styles.galleryLabel}>Preview</span>
         <img
           className={styles.galleryImage}
           src={images[cur]}
@@ -899,7 +829,7 @@ function Glance({ preview }: { preview: PackPreview }) {
           <span className={styles.glanceLabel}>Views</span>
           <div className={styles.glanceItems}>
             {views.map((v, i) => (
-              <span key={`${v.coll}-${v.name}-${i}`} className={styles.viewName} title={`${v.type} view${manyColls ? ` in ${v.coll}` : ""}`}>
+              <span key={`${v.coll}-${v.name}-${i}`} className={`${styles.chip} ${styles.viewChip}`} title={`${VIEW_KIND_LABEL[v.type] ?? v.type} view${manyColls ? ` in ${v.coll}` : ""}`}>
                 {viewTypeIcon(v.type)} {v.name}
               </span>
             ))}

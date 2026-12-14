@@ -28,3 +28,20 @@ test("mid-sentence a name keeps the key's casing", () => {
   assert.equal(inlineName("ISBN"), "ISBN");
   assert.equal(inlineName("due_date", "Deadline"), "Deadline");
 });
+
+test("a collection's row is named in the singular", async () => {
+  const { rowNoun, newRowLabel } = await import("./displayName.ts");
+  assert.equal(rowNoun("tasks"), "task");
+  assert.equal(rowNoun("milestones"), "milestone");
+  assert.equal(rowNoun("goal-milestones"), "goal milestone");
+  assert.equal(rowNoun("categories"), "category");
+  assert.equal(rowNoun("people"), "person");
+  assert.equal(rowNoun("expenses"), "expense");
+  assert.equal(rowNoun("boxes"), "box");
+  assert.equal(rowNoun("habit-log"), "habit log entry");
+  assert.equal(rowNoun("journal"), "journal entry");
+  assert.equal(rowNoun("status"), "status");
+  assert.equal(newRowLabel("tasks"), "New task");
+  assert.equal(newRowLabel("tasks", "Doing"), "New task in Doing");
+  assert.equal(newRowLabel(null), "New row");
+});

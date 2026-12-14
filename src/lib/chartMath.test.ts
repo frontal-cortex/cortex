@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { niceTicks, compactNumber, fullNumber, allIntegers, xLabel, sortXs, orderSeries, toggleSelection, plotLayout, fillTimeGaps, BAND_MAX, PLOT_MIN } from "./chartMath.ts";
+import { niceTicks, compactNumber, fullNumber, allIntegers, xLabel, sortXs, orderSeries, toggleSelection, plotLayout, fillTimeGaps, timeAxis, timeBucket, measureLabel, BAND_MAX } from "./chartMath.ts";
 
 test("axis ticks land on round numbers past the maximum", () => {
   assert.deepEqual(niceTicks(0, 6900), [0, 2000, 4000, 6000, 8000]);
@@ -62,7 +62,8 @@ test("a fitted axis with one point still has a range", () => {
 });
 
 test("a count axis steps by whole numbers", () => {
-  assert.deepEqual(niceTicks(0, 1, 4, "zero", true), [0, 1, 2], "never just 0 and 1");
+  assert.deepEqual(niceTicks(0, 1, 4, "zero", true), [0, 1], "a count of one tops out at one");
+  assert.deepEqual(niceTicks(0, 2, 4, "zero", true), [0, 1, 2]);
   assert.deepEqual(niceTicks(0, 3, 4, "zero", true), [0, 1, 2, 3]);
   assert.deepEqual(niceTicks(0, 7, 4, "zero", true), [0, 2, 4, 6, 8]);
   assert.deepEqual(niceTicks(0, 9, 4, "zero", true), [0, 5, 10]);
@@ -78,23 +79,54 @@ test("a small fraction keeps its second decimal", () => {
   assert.equal(compactNumber(7.5), "7.5");
 });
 
-test("an axis has at least three ticks", () => {
-  for (const [lo, hi, int] of [[0, 1, true], [0, 2, true], [0, 0, true], [0, 0.4, false], [5, 5, false]] as const) {
-    assert.ok(niceTicks(lo, hi, 4, "zero", int).length >= 3, `${lo}..${hi}`);
+test("the top tick is the first round number at or past the data", () => {
+  assert.deepEqual(niceTicks(0, 1500), [0, 500, 1000, 1500], "no step of headroom on top");
+  assert.deepEqual(niceTicks(0, 1, 4, "zero", true).at(-1), 1);
+  for (const [lo, hi, int] of [[0, 1, true], [0, 7, true], [0, 0.4, false], [5, 5, false], [0, 1549, false]] as const) {
+    const t = niceTicks(lo, hi, 4, "zero", int);
+    assert.ok(t.length >= 2 && t.at(-1)! >= hi, `${lo}..${hi} reaches the data`);
+    assert.ok(t.at(-2)! < hi || hi === 0, `${lo}..${hi} stops at the first tick past it`);
   }
 });
 
-test("a few bars sit near their axis; many share the width", () => {
+test("the plot fills its width; bars stay marks, centred in equal slots", () => {
   const two = plotLayout(1070, 2);
-  assert.equal(two.plotW, PLOT_MIN, "two bars get a short plot, not 1070px");
-  assert.ok(two.bw <= BAND_MAX);
-  assert.equal(plotLayout(300, 2).plotW, 300, "never wider than there is room for");
+  assert.equal(two.plotW, 1070, "two values still span the view");
+  assert.equal(two.slot, 535);
+  assert.equal(two.bw, BAND_MAX, "a bar never grows into a slab");
+  assert.equal(plotLayout(300, 2).plotW, 300);
   const many = plotLayout(1070, 40);
-  assert.equal(many.plotW, 1070);
   assert.ok(Math.abs(many.slot - 1070 / 40) < 1e-9);
-  assert.ok(plotLayout(1070, 8).plotW >= 8 * 80 - 1e-9);
+  assert.ok(many.bw < many.slot, "air between neighbours");
   // Side-by-side series share a band: each bar is narrower than one alone.
-  assert.ok(plotLayout(1070, 4, 3).bw < plotLayout(1070, 4, 1).bw);
+  assert.ok(plotLayout(400, 4, 3).bw < plotLayout(400, 4, 1).bw);
+});
+
+test("a sparse time series runs on to now, at least a few periods long", () => {
+  // Two weeks with tasks done, today a Monday later: eight weeks ending this one.
+  const weeks = timeAxis(["2026-12-07", "2026-12-14"], "2026-12-16");
+  assert.equal(weeks.length, 8);
+  assert.equal(weeks.at(-1), "2026-12-14", "ends at the current week (its Monday)");
+  assert.equal(weeks[0], "2026-10-26");
+  assert.deepEqual(timeAxis(["2026-11", "2026-12"], "2026-12-14"), ["2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12"], "six months");
+  assert.equal(timeAxis(["2026-12-10"], "2026-12-14").length, 14, "fourteen days");
+  assert.deepEqual(timeAxis(["2026-12-10"], "2026-12-14").slice(-1), ["2026-12-14"]);
+  assert.deepEqual(timeAxis(["2026-Q4"], "2026-12-14"), ["2026-Q1", "2026-Q2", "2026-Q3", "2026-Q4"]);
+  assert.deepEqual(timeAxis(["2026-09"], "2026-12-14").slice(-4), ["2026-09", "2026-10", "2026-11", "2026-12"], "empty months up to now");
+  // A long series keeps its own start; planned dates past today keep their end.
+  const long = timeAxis(["2026-01", "2026-12"], "2026-12-14");
+  assert.equal(long.length, 12);
+  assert.equal(timeAxis(["2027-03"], "2026-12-14").at(-1), "2027-03");
+  // Data years back does not stretch to today past the cap.
+  assert.equal(timeAxis(["2019-01-01", "2019-01-03"], "2026-12-14").at(-1), "2019-01-03");
+  assert.deepEqual(timeAxis(["Dining", "Housing"], "2026-12-14"), ["Dining", "Housing"], "categories are left alone");
+});
+
+test("a run of Mondays is weeks, other dates are days", () => {
+  assert.equal(timeBucket(["2026-12-07", "2026-12-21"]), "week");
+  assert.equal(timeBucket(["2026-12-07", "2026-12-08"]), "day");
+  assert.equal(timeBucket(["2026-07", "2026-08"]), "month");
+  assert.equal(timeBucket(["Groceries"]), null);
 });
 
 test("empty time buckets between data are put back", () => {
@@ -108,4 +140,11 @@ test("empty time buckets between data are put back", () => {
   assert.deepEqual(fillTimeGaps(["1", "5"]), ["1", "5"], "so are plain numbers");
   const far = ["2020-01-01", "2026-01-01"];
   assert.deepEqual(fillTimeGaps(far), far, "a span too long to fill stays as it is");
+});
+
+test("the y axis is captioned with what it measures", () => {
+  assert.equal(measureLabel("amount"), "Amount");
+  assert.equal(measureLabel("title"), "Count", "a title is only ever counted");
+  assert.equal(measureLabel("days_left"), "Days left");
+  assert.equal(measureLabel("amount", "Total amount"), "Total amount");
 });

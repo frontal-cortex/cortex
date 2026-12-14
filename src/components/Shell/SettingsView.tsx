@@ -92,29 +92,38 @@ const SECTIONS: SectionDef[] = [
     icon: <FolderIcon size={14} />,
     rows: [
       {
-        label: "Name", keywords: "vault title name", inline: true,
-        hint: "The vault folder's name.",
-        render: ({ vault }) => <span className={styles.value}>{vault.name}</span>,
-      },
-      {
-        label: "Location", keywords: "folder directory path reveal open finder location copy", wide: true,
-        hint: "Where the vault lives on disk.",
+        // Name and place in one row: the name is the folder's, so it is read
+        // here beside the path rather than shown as a value that looks
+        // editable and is not.
+        label: "Folder", keywords: "vault title name folder directory path reveal open finder location copy", wide: true,
+        hint: "The vault is this folder; its name is the vault's name.",
         render: ({ vault }) => (
-          <div className={styles.pathRow}>
-            <PathValue path={vault.path} />
-            <div className={styles.pathActions}>
-              <CopyButton text={vault.path} />
-              {capabilities().reveal && (<button className={styles.btn} onClick={() => commands.revealPath(".").catch(() => {})} title="Show in the file manager">
-                <OpenIcon size={12} /> Reveal
-              </button>)}
+          <div className={styles.stack}>
+            <span className={styles.vaultName}><FolderIcon size={13} /> {vault.name}</span>
+            <div className={styles.pathRow}>
+              <PathValue path={vault.path} />
+              <div className={styles.pathActions}>
+                <CopyButton text={vault.path} title="Copy the path" />
+                {capabilities().reveal && (<button className={styles.btn} onClick={() => commands.revealPath(".").catch(() => {})} title="Show in the file manager">
+                  <OpenIcon size={12} /> Reveal
+                </button>)}
+              </div>
             </div>
           </div>
         ),
       },
       {
         label: "Git remote", keywords: "origin push pull sync remote git remote add origin url", inline: true,
-        hint: <>Sync pushes to and pulls from origin. Add one with <code>git remote add origin &lt;url&gt;</code>.</>,
-        render: ({ vault }) => <span className={styles.value}>{vault.has_remote ? "origin" : "None"}</span>,
+        hint: <>Sync pushes to and pulls from origin. To add one, run <code>git remote add origin &lt;url&gt;</code> in the vault.</>,
+        // Read-only here: the action is the command that changes it.
+        render: ({ vault }) => vault.has_remote
+          ? <span className={styles.value}>origin</span>
+          : (
+            <>
+              <span className={styles.valueNone}>None</span>
+              <CopyButton text="git remote add origin <url>" label="Copy command" title="Copy git remote add origin <url>" />
+            </>
+          ),
       },
       {
         label: "Configuration files", wide: true,
@@ -699,7 +708,12 @@ export function SettingsView({ vault, onCommit, onClose, onLeaveVault }: Props) 
       <nav className={styles.nav}>
         <div className={styles.navHead}>
           <span className={styles.navTitle}>Settings</span>
-          <button className={styles.closeBtn} onClick={onClose} title="Close (Esc)"><CloseIcon size={16} /></button>
+          {/* A labelled Done on a phone, where a bare × beside the search
+              field would read as clearing it. */}
+          <button className={styles.closeBtn} onClick={onClose} title="Close (Esc)">
+            <span className={styles.closeIcon}><CloseIcon size={16} /></span>
+            <span className={styles.closeDone}>Done</span>
+          </button>
         </div>
         <label className={styles.search}>
           <SearchIcon size={13} />
@@ -793,17 +807,20 @@ function Row({ row, ctx }: { row: RowDef; ctx: Ctx }) {
 }
 
 /** A long path, left-aligned, that breaks after a separator rather than in
- *  the middle of a folder name. */
+ *  the middle of a folder name. On a phone it keeps to one line, eliding
+ *  the middle: the folder's own name, at the end, always shows. */
 function PathValue({ path }: { path: string }) {
   const parts = (path.match(/[^/\\]*[/\\]?/g) ?? [path]).filter(Boolean);
+  const head = parts.slice(0, -1);
   return (
     <code className={styles.path} title={path}>
-      {parts.map((p, i) => <span key={i}>{p}{i < parts.length - 1 && <wbr />}</span>)}
+      <span className={styles.pathHead}>{head.map((p, i) => <span key={i}>{p}<wbr /></span>)}</span>
+      <span className={styles.pathTail}>{parts[parts.length - 1]}</span>
     </code>
   );
 }
 
-function CopyButton({ text }: { text: string }) {
+function CopyButton({ text, label = "Copy", title = "Copy" }: { text: string; label?: string; title?: string }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -814,9 +831,9 @@ function CopyButton({ text }: { text: string }) {
     <button
       className={styles.btn}
       onClick={() => { navigator.clipboard?.writeText(text).then(() => setCopied(true), () => {}); }}
-      title="Copy the path"
+      title={title}
     >
-      {copied ? <><CheckIcon size={12} /> Copied</> : "Copy"}
+      {copied ? <><CheckIcon size={12} /> Copied</> : label}
     </button>
   );
 }
@@ -826,8 +843,7 @@ function CopyButton({ text }: { text: string }) {
 function ConfigFile({ path, what }: { path: string; what: string }) {
   return (
     <button className={styles.fileLink} onClick={() => { if (capabilities().reveal) commands.revealPath(path).catch(() => {}); }} title="Reveal in the file manager">
-      <OpenIcon size={12} />
-      <span className={styles.filePath}>{path}</span>
+      <span className={styles.filePath}>{path}<OpenIcon size={11} /></span>
       <span className={styles.fileWhat}>{what}</span>
     </button>
   );

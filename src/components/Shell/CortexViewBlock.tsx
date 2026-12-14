@@ -12,7 +12,7 @@ import { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, use
 import { insertOrUpdateBlockForSlashMenu } from "@blocknote/core/extensions";
 import { createReactBlockSpec, DefaultReactSuggestionItem } from "@blocknote/react";
 import { commands, ViewTable, ViewColumn, ViewGroup, PropType, PropertyDef, ChartResult, Stat, StatsResult } from "../../lib/commands";
-import { CloseIcon, OpenIcon, PanelRightIcon, TableIcon, BoardIcon, CalendarIcon, GalleryIcon, ListIcon, ChartIcon, StatsIcon, TrackerIcon, TimelineIcon, CheckIcon, GearIcon, MinusIcon, ChevronDownIcon } from "./icons";
+import { CloseIcon, ClockIcon, OpenIcon, PanelRightIcon, TableIcon, BoardIcon, CalendarIcon, GalleryIcon, ListIcon, ChartIcon, StatsIcon, TrackerIcon, TimelineIcon, CheckIcon, GearIcon, MinusIcon, ChevronDownIcon } from "./icons";
 import { SelectCell } from "./SelectCell";
 import { TrackerView } from "./TrackerView";
 import { TimelineView } from "./TimelineView";
@@ -31,9 +31,9 @@ import { StatsEditor } from "./StatsEditor";
 import { Deferred } from "./Deferred";
 import { friendlyDateValue } from "../../lib/displayDate";
 import { numberFormat as sharedNumberFormat, percentNumber, plainNumber, numberTone, columnDecimals, fixedNumber } from "../../lib/numberFormat";
-import { rankCardFields, leadField, isDueField, isOverdue, CardField } from "../../lib/cardFields";
-import { useScrollFade } from "./useScrollFade";
-import { displayName, inlineName } from "../../lib/displayName";
+import { rankCardFields, leadField, isDueField, daysOverdue, lateText, isDaysLeftField, CardField } from "../../lib/cardFields";
+import { useScrollFade, scrollIntoStrip } from "./useScrollFade";
+import { displayName, inlineName, newRowLabel, rowNoun } from "../../lib/displayName";
 import { fitColumns, balancedColumns } from "../../lib/fitColumns";
 import { tagText } from "../../lib/colors";
 import { useElementWidth } from "./useElementWidth";
@@ -50,6 +50,11 @@ import { BLOCK_CHROME } from "../../lib/editorFocus";
 function isSelectColumn(col: ViewColumn): boolean {
   const t = col.schema?.type;
   return t === "select" || t === "status" || t === "multi_select" || t === "person" || (t === "relation" && !col.schema?.from);
+}
+
+/** A link to rows of another collection: its values render as link chips. */
+function isRelation(col: ViewColumn): boolean {
+  return col.schema?.type === "relation";
 }
 
 /** Rollups, formulas, reverse relations and the git-derived properties
@@ -596,12 +601,26 @@ function statusKeyOf(cols: ViewColumn[]): string | undefined {
   return leadField(cols.map(cardInfo))?.key;
 }
 
-/** A due day that has passed on a row that is not finished. Only judged when
- *  the view shows the row's status — without it a "done" view would light
- *  up every past date. */
-function isOverdueCell(c: ViewColumn, row: ViewTable["rows"][number], statusKey: string | undefined): boolean {
-  if (!statusKey || !isDueField(cardInfo(c))) return false;
-  return isOverdue(toInput(row.cells[c.key]), today(), toInput(row.cells[statusKey]));
+/** How many days late a row is by this column's due day: 0 unless the day
+ *  has passed and the row is not finished. Only judged when the view shows
+ *  the row's status — without it a "done" view would light up every past date. */
+function lateDays(c: ViewColumn, row: ViewTable["rows"][number], statusKey: string | undefined): number {
+  if (!statusKey || !isDueField(cardInfo(c))) return 0;
+  return daysOverdue(toInput(row.cells[c.key]), today(), toInput(row.cells[statusKey]));
+}
+
+/** A due day gone by on a card: the date in the warning colour and how late
+ *  it is in words, so it does not rest on a small red date alone. */
+function DueValue({ c, row, statusKey, children }: {
+  c: ViewColumn; row: ViewTable["rows"][number]; statusKey: string | undefined; children: ReactNode;
+}) {
+  const late = lateDays(c, row, statusKey);
+  if (!late) return <>{children}</>;
+  return (
+    <span className={styles.overdue}>
+      {children}<span className={styles.lateNote}> · {lateText(late)}</span>
+    </span>
+  );
 }
 
 /** A date-typed column: its values read as "16 Sep 2026". */
@@ -867,27 +886,34 @@ function statText(s: Stat): string {
 }
 
 /** The narrowest a stat tile gets, and the gap between tiles (`.stats`). */
-const STAT_MIN = 120;
+const STAT_MIN = 132;
 const STAT_GAP = 12;
 
 /** The tiles of a `stats` view: the value large, its label under it, a ring
  *  when the entry asks for one. Read-only — every number comes from the engine.
- *  The grid is as many columns as fit, evened out so no tile is left alone on
- *  the last row. */
+ *  As many to a row as fit, evened out, and a short last row stretches to the
+ *  full width — three tiles are never two and a hole. In a column too narrow
+ *  for two, each figure is one line: the value, then its label. */
 export function StatsView({ stats }: { stats: StatsResult }) {
   const [ref, width] = useElementWidth<HTMLDivElement>();
+  const { isPhone } = useViewport();
   if (stats.stats.length === 0) return <div className={styles.stub}>Add a `stats:` entry — a label, an aggregate and a field, or an expression over other tiles.</div>;
   const cols = balancedColumns(width, stats.stats.length, STAT_MIN, STAT_GAP);
+  const inline = width > 0 && cols === 1 && stats.stats.length > 1;
   return (
-    <div className={styles.stats} ref={ref} style={width ? { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` } : undefined}>
+    <div
+      className={`${styles.stats} ${inline ? styles.statsInline : ""}`}
+      ref={ref}
+      style={{ "--stat-cols": cols } as React.CSSProperties}
+    >
       {stats.stats.map((s, i) => (
         <div key={`${s.label}-${i}`} className={`${styles.statTile} ${s.error ? styles.statError : ""}`} title={s.error ?? undefined}>
-          <div className={styles.statValue}>
+          <div className={`${styles.statValue} ${s.value !== null && s.value < 0 && s.format !== "ring" ? styles.numNegative : ""}`}>
             {s.format === "ring" && s.value !== null
-              ? <Ring inside size={48} pct={s.value} text={percentNumber(s.value)} />
+              ? <Ring inside size={inline || isPhone ? 36 : 48} pct={s.value} text={percentNumber(s.value)} />
               : statText(s)}
           </div>
-          <div className={styles.statLabel}>{s.label}</div>
+          <div className={styles.statLabel} title={s.label}>{s.label}</div>
           {s.error && <div className={styles.statNote}>{s.error}</div>}
         </div>
       ))}
@@ -984,29 +1010,31 @@ function EditableCell({ value, editable, saving, onCommit, render, forceOpen, on
 
 /** A date cell: at rest the day as stored; open, the date picker (typed input
  *  validated, or a click on the calendar). Nothing but a real day is written. */
-function DateCell({ value, editable, saving, onCommit, forceOpen, onDone, overdue }: {
+function DateCell({ value, editable, saving, onCommit, forceOpen, onDone, late }: {
   value: unknown;
   editable: boolean;
   saving: boolean;
   onCommit: (v: string) => void;
   forceOpen?: boolean;
   onDone?: () => void;
-  /** A due day gone by on an open row: said in the danger colour. */
-  overdue?: boolean;
+  /** Days a due day has gone by on an open row: said in the danger colour,
+   *  with a clock mark, and in words on hover. */
+  late?: number;
 }) {
   const [editing, setEditing] = useState(false);
   useEffect(() => { if (forceOpen && editable) setEditing(true); }, [forceOpen, editable]);
 
   const text = toInput(value);
-  if (!editable) return <span className={`${styles.cellReadonly} ${overdue ? styles.overdue : ""}`}>{dateText(value)}</span>;
+  const shown = late ? <><span className={styles.overdueMark} aria-hidden><ClockIcon size={11} /></span>{dateText(value)}</> : dateText(value);
+  if (!editable) return <span className={`${styles.cellReadonly} ${late ? styles.overdue : ""}`} title={late ? lateText(late) : undefined}>{shown}</span>;
   if (!editing) {
     return (
       <span
-        className={`${styles.cellEditable} ${text.trim() === "" ? styles.cellEmpty : ""} ${overdue ? styles.overdue : ""}`}
-        title="Click to edit"
+        className={`${styles.cellEditable} ${text.trim() === "" ? styles.cellEmpty : ""} ${late ? styles.overdue : ""}`}
+        title={late ? `${lateText(late)} — click to edit` : "Click to edit"}
         onClick={() => setEditing(true)}
       >
-        {saving ? "…" : dateText(value)}
+        {saving ? "…" : shown}
       </span>
     );
   }
@@ -1094,12 +1122,18 @@ function listFieldWidth(c: ViewColumn): number {
  *  it fits its columns to the room instead of scrolling sideways. */
 const FIT_BELOW = 720;
 
+/** A table's fixed columns (CortexViewBlock.module.css): the select tick, the
+ *  add-property "+", and a cell's side padding (`--cell-pad-x`). */
+const TICK_W = 28;
+const ADD_COL = 36;
+const CELL_PAD = 8;
+
 /** About how wide a column's cells run, by what they hold — enough to decide
  *  which columns fit without measuring a table that has not been drawn. */
 function estimateWidth(c: ViewColumn): number {
   const t = c.schema?.type;
   if (c.ty === "bool" || t === "checkbox") return 56;
-  if (isDateColumn(c)) return 96;
+  if (isDateColumn(c)) return 104;
   if (alignsRight(c)) return 84;
   if (isSelectColumn(c)) return 112;
   return 140;
@@ -1291,12 +1325,15 @@ function GroupSummary({ cols, funcs, values }: { cols: ViewColumn[]; funcs: Reco
   );
 }
 
-export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind }: {
+export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind, gutter }: {
   table: ViewTable; spec: string; source: string; onChanged: () => void;
   /** Lets the footer write a `summary:` pick back into the view spec. */
   onSpecChange?: (nextSpec: string) => void;
   /** mod+f while the table has focus: hand focus to the toolbar's search box. */
   onFind?: () => void;
+  /** The select ticks may hang in the page's gutter, so the titles line up
+   *  with the tabs and toolbar above (a database's own views, page-wide). */
+  gutter?: boolean;
 }) {
   const hostTitle = useContext(NoteTitleContext);
   const [savingKey, setSavingKey] = useState<string | null>(null);
@@ -1353,32 +1390,66 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
   const [live, setLive] = useState<{ key: string; width: number } | null>(null);
   useEffect(() => { setLive(null); }, [spec]);
   const widthOf = (c: ViewColumn): number | undefined => (live?.key === c.key ? live.width : specWidths[c.key]);
+  /** The width a column is drawn at: its own, or in a fitted table the one
+   *  fitColumns gave it (the title, first, takes the rest). */
+  const colWidth = (c: ViewColumn): number | undefined => {
+    if (!fit) return widthOf(c);
+    const i = cols.indexOf(c);
+    return i > 0 ? fit.widths[i - 1] : undefined;
+  };
 
   // In a dashboard column a table keeps its title readable and leaves out the
   // columns that do not fit, whole and from the end, instead of showing a
   // half-cut column at the edge; the header says how many are left out. A
-  // page-wide table scrolls sideways as before.
+  // page-wide table scrolls sideways as before. The widths fitColumns budgets
+  // are the widths drawn: a fitted table is laid out fixed from its
+  // <colgroup>, so neither the count nor a column can end up past the edge or
+  // under the sticky title. The width is the table's own container's,
+  // followed as it changes (a side peek opening narrows it).
   const [wrapRef, wrapWidth] = useElementWidth<HTMLDivElement>();
-  const cols = useMemo(() => {
-    if (wrapWidth === 0 || wrapWidth >= FIT_BELOW || allCols.length < 2) return allCols;
+  // The trailing column holds a row's actions and, in the header, the count:
+  // as wide as the wider of the two, measured once drawn (an estimate before).
+  const [measured, setMeasured] = useState({ actions: 0, chip: 0 });
+  const fit = useMemo(() => {
+    if (wrapWidth === 0 || wrapWidth >= FIT_BELOW || allCols.length < 2) return null;
     const [first, ...rest] = allCols;
-    // The tick, the row actions — as wide as the "12 hidden" count that may
-    // take their header — and the add-property column.
-    const n = fitColumns(wrapWidth, rest.map((c) => specWidths[c.key] ?? estimateWidth(c)), {
-      reserved: 28 + 88 + (schemaKey ? 36 : 0),
+    const widths = rest.map((c) => (live?.key === c.key ? live.width : specWidths[c.key]) ?? estimateWidth(c));
+    const action = (hidden: number) => 2 * CELL_PAD + Math.max(
+      measured.actions || (canOpen ? 66 : 26),
+      hidden > 0 ? measured.chip || 14 + 7 * `${hidden} hidden`.length : 0,
+    );
+    const opts = (hidden: number) => ({
+      reserved: TICK_W + action(hidden) + (schemaKey ? ADD_COL : 0),
       titleMin: Math.min(specWidths[first.key] ?? 160, 160),
     });
-    return [first, ...rest.slice(0, n)];
-  }, [allCols, wrapWidth, specWidths, schemaKey]);
+    let n = fitColumns(wrapWidth, widths, opts(0));
+    // The count takes room of its own, which may leave out one more.
+    if (n < rest.length) n = fitColumns(wrapWidth, widths, opts(rest.length - n));
+    return { cols: [first, ...rest.slice(0, n)], widths: widths.slice(0, n), action: action(rest.length - n) };
+  }, [allCols, wrapWidth, specWidths, live, schemaKey, canOpen, measured]);
+  const cols = fit?.cols ?? allCols;
   const leftOut = allCols.filter((c) => !cols.includes(c));
   // In a dashboard column the title takes what the other columns leave,
   // whether or not some were left out.
-  const fitted = wrapWidth > 0 && wrapWidth < FIT_BELOW && allCols.length >= 2;
+  const fitted = fit !== null;
+  useLayoutEffect(() => {
+    const t = tableRef.current;
+    if (!t) return;
+    const w = (cls: string) => (t.querySelector(`.${cls}`) as HTMLElement | null)?.offsetWidth ?? 0;
+    const actions = w(styles.rowActions) || measured.actions;
+    const chip = w(styles.moreCols) || measured.chip;
+    if (actions !== measured.actions || chip !== measured.chip) setMeasured({ actions, chip });
+  });
   // A table wider than its column scrolls sideways: the end with more to show
   // fades, and once scrolled the sticky title casts an edge over what passes
   // under it — never a sliver of the next heading cut mid-letter.
   const scrollRef = useRef<HTMLDivElement>(null);
-  const edges = useScrollFade(scrollRef, [cols, table.rows.length, isPhone], { maskStart: false });
+  const edges = useScrollFade(scrollRef, [cols, table.rows.length, isPhone, fitted], { maskStart: false });
+  // A fitted table has nothing to scroll; an offset left from when it was
+  // wider would slide its columns under the title.
+  useEffect(() => {
+    if (fitted && scrollRef.current) scrollRef.current.scrollLeft = 0;
+  }, [fitted, wrapWidth]);
   const writeWidth = (key: string, width: number | null) => {
     if (!onSpecChange) return;
     commands.parseViewSpec(spec)
@@ -1425,7 +1496,7 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
   /** Inline sizing for a column's header and cells: the width itself, and a
    *  `--col-w` the stylesheet turns into the clamp on the cell's content. */
   const sizeStyle = (c: ViewColumn, header: boolean): React.CSSProperties | undefined => {
-    const w = widthOf(c);
+    const w = colWidth(c);
     if (!w) return undefined;
     const vars = { "--col-w": `${w}px` } as React.CSSProperties;
     return header ? { ...vars, width: w, minWidth: w, maxWidth: w } : vars;
@@ -1461,6 +1532,9 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
     groupField ? { [groupField]: key === "—" ? "" : bucketed ? bucketStart(key) : key } : {};
   // The tick column, the data columns, the add-property column, the row menu.
   const colCount = 1 + cols.length + (schemaKey ? 1 : 0) + 1;
+  /** The group a section's add button names ("New task in Doing"): a value
+   *  the row will carry, not a date bucket or the no-value section. */
+  const groupLabel = (s: GroupSection): string | undefined => (s.key === "—" || bucketed ? undefined : displayName(s.label));
   /** The seed that lands a new row in the same group as `row`. */
   const groupSeedOf = (row: ViewTable["rows"][number] | undefined): Record<string, string> | undefined =>
     row && groupField && canAddInGroup && !bucketed ? { [groupField]: toInput(row.cells[groupField]) } : undefined;
@@ -1678,6 +1752,7 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
           value={row.cells[c.key]}
           options={c.schema!.options ?? []}
           multi={multi}
+          link={t === "relation"}
           editable={c.key !== "$body" && c.key !== "id"}
           placeholder={t === "person" ? "Unassigned" : t === "relation" ? "Link…" : "Empty"}
           quietPlaceholder
@@ -1737,7 +1812,7 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
           onCommit={(v) => commit(c, row.id, v, "date")}
           forceOpen={opening}
           onDone={done}
-          overdue={isOverdueCell(c, row, statusKey)}
+          late={lateDays(c, row, statusKey)}
         />
       );
     }
@@ -1874,7 +1949,7 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
             data-r={r}
             data-c={ci}
             tabIndex={here || (!active && r === 0 && ci === 0) ? 0 : -1}
-            className={`${here ? styles.cellActive : ""} ${alignsRight(c) ? styles.numRight : ""} ${widthOf(c) ? styles.sized : ""}`.trim() || undefined}
+            className={`${here ? styles.cellActive : ""} ${alignsRight(c) ? styles.numRight : ""} ${colWidth(c) ? styles.sized : ""}`.trim() || undefined}
             style={sizeStyle(c, false)}
             onFocus={(e) => { if (e.target === e.currentTarget && !here) moveTo({ r, c: ci }); }}
             onMouseDown={() => { if (!here) moveTo({ r, c: ci }); }}
@@ -1959,7 +2034,9 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
     const ranked = rankCardFields(infos.filter((f) => f !== lead && f.key !== groupField));
     const CARD_LINES = 3;
     const renderCard = (row: ViewTable["rows"][number]) => {
-      const filled = ranked.filter((f) => hasValue(row.cells[f.key]));
+      // A due date says how late it is, so a days-left count would repeat it.
+      const dueShown = ranked.some((f) => isDueField(f) && hasValue(row.cells[f.key]));
+      const filled = ranked.filter((f) => hasValue(row.cells[f.key]) && !(dueShown && isDaysLeftField(f)));
       const leadCol = lead && hasValue(row.cells[lead.key]) ? lead.col : null;
       return (
       <div key={row.id} className={styles.rowCard} role="listitem">
@@ -1984,13 +2061,13 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
             <div key={c.key} className={styles.rowCardField}>
               <span className={styles.rowCardKey}>{displayName(c.key)}</span>
               {isSelectColumn(c)
-                ? <SelectCell value={row.cells[c.key]} options={c.schema!.options ?? []} multi={c.schema!.type === "multi_select"} editable={false} onChange={() => {}} />
-                : <span className={`${styles.rowCardValue} ${isOverdueCell(c, row, statusKey) ? styles.overdue : ""}`}>{displayCell(c, row.cells[c.key], decimals[c.key])}</span>}
+                ? <SelectCell value={row.cells[c.key]} options={c.schema!.options ?? []} multi={c.schema!.type === "multi_select"} link={isRelation(c)} editable={false} onChange={() => {}} />
+                : <span className={styles.rowCardValue}><DueValue c={c} row={row} statusKey={statusKey}>{displayCell(c, row.cells[c.key], decimals[c.key])}</DueValue></span>}
             </div>
           ))}
           {filled.length > CARD_LINES && (
             <div className={styles.rowCardMore}>
-              {filled.length - CARD_LINES} more: {filled.slice(CARD_LINES).map((f) => inlineName(f.key)).join(", ")}
+              {filled.length - CARD_LINES} more: {filled.slice(CARD_LINES).map((f) => displayName(f.key)).join(", ")}
             </div>
           )}
         </div>
@@ -2024,6 +2101,7 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
                 <NewRowButton
                   source={source} spec={spec} onChanged={onChanged} onError={setErr}
                   extra={groupSeed(s.key)}
+                  group={groupLabel(s)}
                   onAddBlank={() => addBlank(groupSeed(s.key))}
                   templatesVersion={templatesVersion}
                   compact
@@ -2038,7 +2116,7 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
   }
 
   return (
-    <div className={fitted ? styles.tableFitted : undefined} ref={wrapRef}>
+    <div className={fitted ? styles.tableFitted : gutter ? styles.tableGutter : undefined} ref={wrapRef}>
      <div
       className={`${styles.tableWrap} ${edges.ends.start ? styles.tableScrolled : ""}`}
       ref={scrollRef}
@@ -2054,6 +2132,15 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
         aria-label={`Table — ${tableKeysHint()}`}
         data-find-scope={onFind ? "" : undefined}
       >
+        {fit && (
+          <colgroup>
+            <col style={{ width: TICK_W }} />
+            <col />
+            {fit.widths.map((w, i) => <col key={cols[i + 1].key} style={{ width: w }} />)}
+            {schemaKey && <col style={{ width: ADD_COL }} />}
+            <col style={{ width: fit.action }} />
+          </colgroup>
+        )}
         <thead>
           <tr>
             <th className={styles.selectCol}>
@@ -2068,7 +2155,7 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
             {cols.map((c) => (
               <th
                 key={c.key}
-                className={`${colClass(c)} ${alignsRight(c) ? styles.numRight : ""} ${widthOf(c) ? styles.sized : ""}`.trim()}
+                className={`${colClass(c)} ${alignsRight(c) ? styles.numRight : ""} ${colWidth(c) ? styles.sized : ""}`.trim()}
                 style={sizeStyle(c, true)}
               >
                 <ColumnHeader
@@ -2131,6 +2218,7 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
                   <NewRowButton
                     source={source} spec={spec} onChanged={onChanged} onError={setErr}
                     extra={groupSeed(s.key)}
+                    group={groupLabel(s)}
                     onAddBlank={() => addBlank(groupSeed(s.key))}
                     templatesVersion={templatesVersion}
                     compact
@@ -2241,6 +2329,7 @@ function BulkBar({ count, busy, columns, onSet, onDuplicate, onDelete, onClear }
             value={draft}
             options={col.schema!.options ?? []}
             multi={multi}
+            link={t === "relation"}
             placeholder={t === "person" ? "Unassigned" : t === "relation" ? "Link…" : "Empty"}
             onChange={setDraft}
           />
@@ -2343,13 +2432,15 @@ function RowMenu({ open, onToggle, items }: {
 
 /** "New row" — a plain button, or a dropdown (Blank / templates / New template)
  *  when the collection has row templates. */
-function NewRowButton({ source, spec, onAddBlank, onChanged, onError, extra, compact, templatesVersion = 0 }: {
+function NewRowButton({ source, spec, onAddBlank, onChanged, onError, extra, group, compact, templatesVersion = 0 }: {
   source: string; spec: string; onChanged: () => void; onError: (e: string) => void;
   /** Makes the blank row — the table's own, so the new row takes focus; a
    *  button without one (a view that is not a table) adds the row itself. */
   onAddBlank?: () => void;
   /** Fields seeded on top of the filter's — a table group's value, so the row lands in that section. */
   extra?: Record<string, string>;
+  /** The group the row lands in, named on the button. */
+  group?: string;
   /** The quieter in-group button. */
   compact?: boolean;
   /** Bumped when a template was saved elsewhere, so the list refreshes. */
@@ -2396,14 +2487,25 @@ function NewRowButton({ source, spec, onAddBlank, onChanged, onError, extra, com
     } catch (e) { onError(String(e)); }
   };
 
+  const label = `+ ${newRowLabel(collection, group)}`;
   if (!collection) {
-    return <button className={btnClass} onClick={addBlank}>+ New row</button>;
+    return <button className={btnClass} onClick={addBlank}>{label}</button>;
   }
 
+  // One control in two parts: the label adds a blank row, the chevron beside
+  // it (joined to it, highlighted with it) offers the templates.
   return (
     <div className={`${styles.newRowWrap} ${compact ? styles.newRowCompact : ""}`} ref={ref}>
-      <button className={btnClass} onClick={addBlank}>+ New row</button>
-      <button className={`${styles.newRowCaret} ${compact ? styles.newRowCaretCompact : ""}`} title="New from template" onClick={() => setOpen((o) => !o)}>▾</button>
+      <button className={btnClass} onClick={addBlank}>{label}</button>
+      <button
+        className={`${styles.newRowCaret} ${compact ? styles.newRowCaretCompact : ""}`}
+        title={`New ${rowNoun(collection)} from a template`}
+        aria-label={`New ${rowNoun(collection)} from a template`}
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <ChevronDownIcon size={12} />
+      </button>
       {open && (
         <div className={styles.newRowMenu}>
           <button className={styles.newRowItem} onClick={() => { setOpen(false); addBlank(); }}>Blank</button>
@@ -2452,7 +2554,7 @@ function CardChips({ cols, row }: { cols: ViewColumn[]; row: ViewTable["rows"][n
       {cols.map((c) => (
         <span key={c.key} className={styles.cardChip} title={displayName(c.key)}>
           <SelectCell value={row.cells[c.key]} options={c.schema!.options ?? []}
-            multi={c.schema!.type === "multi_select" || c.schema!.type === "relation"} editable={false} onChange={() => {}} />
+            multi={c.schema!.type === "multi_select" || c.schema!.type === "relation"} link={isRelation(c)} editable={false} onChange={() => {}} />
         </span>
       ))}
     </div>
@@ -2485,6 +2587,15 @@ export function BoardView({ table, spec, source, onChanged }: {
   // A phone shows one lane at a time under a switcher naming every lane with
   // its count; the switcher follows a swipe, and a tap brings its lane in.
   const [lane, setLane] = useState(0);
+  // The switcher is one row that scrolls, fading where more lanes wait, and
+  // keeps the lane in view whole.
+  const laneRef = useRef<HTMLDivElement>(null);
+  const laneFade = useScrollFade(laneRef, [isPhone, rows.length]);
+  useEffect(() => {
+    const strip = laneRef.current;
+    const chip = strip?.children[lane] as HTMLElement | undefined;
+    if (strip && chip) scrollIntoStrip(strip, chip);
+  }, [lane]);
   const onBoardScroll = () => {
     const el = boardRef.current;
     if (!isPhone || !el) return;
@@ -2597,7 +2708,7 @@ export function BoardView({ table, spec, source, onChanged }: {
   return (
     <>
     {switched && (
-      <div className={styles.laneSwitch} role="tablist" aria-label="Board columns">
+      <div className={styles.laneSwitch} role="tablist" aria-label="Board columns" ref={laneRef} onScroll={laneFade.onScroll} style={laneFade.style}>
         {shown.map((g, i) => (
           <button key={g} type="button" role="tab" aria-selected={laneOn === i}
             className={`${styles.laneBtn} ${laneOn === i ? styles.laneOn : ""}`} onClick={() => goLane(i)}>
@@ -2643,13 +2754,13 @@ export function BoardView({ table, spec, source, onChanged }: {
                 {fieldCols.filter((c) => !isSelectColumn(c) && hasValue(row.cells[c.key])).map((c) => (
                   <div key={c.key} className={styles.boardCardField}>
                     <span className={styles.boardCardKey}>{displayName(c.key)}</span>
-                    <span className={isOverdueCell(c, row, statusKey) ? styles.overdue : undefined}>{displayCell(c, row.cells[c.key])}</span>
+                    <span><DueValue c={c} row={row} statusKey={statusKey}>{displayCell(c, row.cells[c.key])}</DueValue></span>
                   </div>
                 ))}
               </div>
             ))}
           </div>
-          <button className={styles.boardAdd} onClick={() => addToGroup(g)}>+ Add</button>
+          <button className={styles.boardAdd} onClick={() => addToGroup(g)}>+ {newRowLabel(collectionKey(source), g === "—" ? null : displayName(labels.get(g) ?? g))}</button>
         </BoardColumn>
       ))}
       {folded.length > 0 && (
@@ -2659,7 +2770,7 @@ export function BoardView({ table, spec, source, onChanged }: {
             <span className={styles.boardColCount}>{folded.length}</span>
           </div>
           {folded.map((g) => (
-            <BoardFoldedChip key={g} group={g} onAdd={() => addToGroup(g)} onDrop={(id) => moveCard(id, g)} />
+            <BoardFoldedChip key={g} group={g} addLabel={newRowLabel(collectionKey(source), displayName(labels.get(g) ?? g))} onAdd={() => addToGroup(g)} onDrop={(id) => moveCard(id, g)} />
           ))}
         </div>
       )}
@@ -2739,10 +2850,10 @@ function BoardColumn({ group, onDrop, children }: { group: string; onDrop: (rowI
 }
 
 /** An empty group, folded to a chip: still a drop target, and a tap adds a row. */
-function BoardFoldedChip({ group, onAdd, onDrop }: { group: string; onAdd: () => void; onDrop: (rowId: string) => void }) {
+function BoardFoldedChip({ group, addLabel, onAdd, onDrop }: { group: string; addLabel: string; onAdd: () => void; onDrop: (rowId: string) => void }) {
   const dropRef = useDropTarget<HTMLButtonElement>(onDrop);
   return (
-    <button ref={dropRef} type="button" className={styles.boardFoldedChip} title={`Add a row to ${group}`} onClick={onAdd}>
+    <button ref={dropRef} type="button" className={styles.boardFoldedChip} title={addLabel} onClick={onAdd}>
       <span>{group}</span><span className={styles.boardFoldedPlus}>+</span>
     </button>
   );
@@ -2983,17 +3094,9 @@ export function CalendarView({ table, spec, source, onChanged, onModeChange }: {
     const rows = `auto${laneRows} minmax(${effMode === "week" ? 120 : 24}px, 1fr)`;
     return (
       <div key={ymd(weekStart)} className={styles.calWeek} style={{ gridTemplateRows: rows }}>
-        {days.map((d, i) => {
-          const key = ymd(d);
-          const outside = effMode === "month" && d.getMonth() !== month;
-          return (
-            <div
-              key={`bg-${key}`}
-              className={`${styles.calCell} ${outside ? styles.calOutside : ""}`}
-              style={{ gridColumn: i + 1, gridRow: "1 / -1" }}
-            />
-          );
-        })}
+        {days.map((d, i) => (
+          <div key={`bg-${ymd(d)}`} className={styles.calCell} style={{ gridColumn: i + 1, gridRow: "1 / -1" }} />
+        ))}
         {days.map((d, i) => {
           const key = ymd(d);
           const outside = effMode === "month" && d.getMonth() !== month;
@@ -3003,7 +3106,7 @@ export function CalendarView({ table, spec, source, onChanged, onModeChange }: {
                 {effMode === "week" || d.getDate() === 1 ? `${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)}` : d.getDate()}
               </span>
               {canOpen && !outside && (
-                <button className={styles.calAdd} title="Add here" onClick={() => addOn(key)}>+</button>
+                <button className={styles.calAdd} title={`${newRowLabel(collectionKey(source))} on this day`} onClick={() => addOn(key)}>+</button>
               )}
             </div>
           );
@@ -3044,16 +3147,18 @@ export function CalendarView({ table, spec, source, onChanged, onModeChange }: {
           {e.start !== e.end && <span className={styles.calDayEventSpan}>{e.start} → {e.end}</span>}
         </button>
       ))}
-      {canOpen && <button className={styles.calAddDay} onClick={() => addOn(dayKey)}>+ Add here</button>}
+      {canOpen && <button className={styles.calAddDay} onClick={() => addOn(dayKey)}>+ {newRowLabel(collectionKey(source))}</button>}
     </div>
   );
 
   return (
     <div className={styles.calendar}>
       <div className={styles.calHeader}>
-        <button className={styles.calNav} onClick={() => step(-1)}>‹</button>
-        <span className={styles.calTitle}>{title}</span>
-        <button className={styles.calNav} onClick={() => step(1)}>›</button>
+        <div className={styles.calNavGroup}>
+          <button className={styles.calNav} onClick={() => step(-1)} aria-label="Previous">‹</button>
+          <span className={styles.calTitle}>{title}</span>
+          <button className={styles.calNav} onClick={() => step(1)} aria-label="Next">›</button>
+        </div>
         <button className={styles.calToday} onClick={goToday}>Today</button>
         {!isPhone && (
           <div className={styles.calModes} role="tablist">
@@ -3065,7 +3170,10 @@ export function CalendarView({ table, spec, source, onChanged, onModeChange }: {
             ))}
           </div>
         )}
-        <span className={styles.calField}>by {inlineName(dateField)}{endField ? ` → ${inlineName(endField)}` : ""}</span>
+        {/* Which date places a row, beside the controls that move through dates. */}
+        <span className={styles.calField}>
+          Dated by <strong>{displayName(dateField)}</strong>{endField && <> → <strong>{displayName(endField)}</strong></>}
+        </span>
       </div>
       {isPhone ? (
         <>
@@ -3107,14 +3215,14 @@ export function CalendarView({ table, spec, source, onChanged, onModeChange }: {
               <DatePicker
                 value=""
                 autoFocus
-                placeholder="Day for the new row…"
+                placeholder={`Day for the ${newRowLabel(collectionKey(source)).toLowerCase()}…`}
                 inputClassName={styles.cellInput}
                 onChange={(d) => { setPicking(false); if (d) addOn(d); }}
                 onCancel={() => setPicking(false)}
               />
             </div>
           ) : (
-            <button className={styles.newRowBtn} onClick={() => setPicking(true)}>+ New row</button>
+            <button className={styles.newRowBtn} onClick={() => setPicking(true)}>+ {newRowLabel(collectionKey(source))}</button>
           )}
         </div>
       )}
@@ -3155,7 +3263,10 @@ export function GalleryView({ table, spec, source, onChanged }: {
   if (compact) {
     return (
       <div className={styles.galleryWrap}>
-        <div className={`${styles.gallery} ${size === "small" ? styles.gallerySmall : size === "large" ? styles.galleryLarge : ""}`}>
+        <div
+          className={`${styles.gallery} ${styles.galleryFit} ${size === "small" ? styles.gallerySmall : size === "large" ? styles.galleryLarge : ""}`}
+          style={{ "--cards": table.rows.length } as React.CSSProperties}
+        >
           {table.rows.map((row) => {
             const shown = fieldCols.filter((c) => hasValue(row.cells[c.key]));
             const [big, ...rest] = shown;
@@ -3179,7 +3290,7 @@ export function GalleryView({ table, spec, source, onChanged }: {
                     <div className={styles.galleryBig} title={big.key}>
                       {isSelectColumn(big)
                         ? <SelectCell value={row.cells[big.key]} options={big.schema!.options ?? []}
-                            multi={big.schema!.type === "multi_select"} editable={false} onChange={() => {}} />
+                            multi={big.schema!.type === "multi_select"} link={isRelation(big)} editable={false} onChange={() => {}} />
                         : displayCell(big, row.cells[big.key])}
                     </div>
                   )}
@@ -3200,7 +3311,7 @@ export function GalleryView({ table, spec, source, onChanged }: {
           onClick={() => commands.addRow(source, newRowId(), { title: "Untitled", created: today(), ...seedFromFilter(spec, hostTitle) })
             .then(onChanged).catch((e) => window.alert(String(e)))}
         >
-          + New card
+          + {newRowLabel(collectionKey(source))}
         </button>
       </div>
     );
@@ -3248,7 +3359,7 @@ export function GalleryView({ table, spec, source, onChanged }: {
         onClick={() => commands.addRow(source, newRowId(), { title: "Untitled", created: today(), ...seedFromFilter(spec) })
           .then(onChanged).catch((e) => window.alert(String(e)))}
       >
-        + New card
+        + {newRowLabel(collectionKey(source))}
       </button>
     </div>
   );
@@ -3318,7 +3429,7 @@ export function ListView({ table, spec, source, onChanged, onFind }: {
               isSelectColumn(c)
                 ? <span key={c.key} className={styles.listPills} title={displayName(c.key)}>
                     <SelectCell value={row.cells[c.key]} options={c.schema!.options ?? []}
-                      multi={c.schema!.type === "multi_select"} editable={false} onChange={() => {}} />
+                      multi={c.schema!.type === "multi_select"} link={isRelation(c)} editable={false} onChange={() => {}} />
                   </span>
                 : alignsRight(c) || isDateColumn(c)
                   // A number or a date says what it is: no box, no label (it is in the tooltip).
@@ -3769,6 +3880,15 @@ function CortexViewBody({ block, editor }: { block: any; editor: any }) {
   );
 }
 
+/** "No milestones yet." when the collection's name is a plural of what its
+ *  rows are; otherwise "Nothing here yet." (the button names the row). */
+function emptyText(source: string): string {
+  const name = collectionKey(source);
+  if (!name) return "Nothing here yet.";
+  const plural = inlineName(name).toLowerCase();
+  return plural !== rowNoun(name) && !rowNoun(name).endsWith(" entry") ? `No ${plural} yet.` : "Nothing here yet.";
+}
+
 /** A view with no rows yet: say so, and offer the first one right there —
  *  "add a row below" with nothing below to press is a dead end. */
 function EmptyView({ source, spec, onChanged }: { source: string; spec: string; onChanged: () => void }) {
@@ -3779,8 +3899,8 @@ function EmptyView({ source, spec, onChanged }: { source: string; spec: string; 
       .then(onChanged).catch((e) => window.alert(String(e)));
   return (
     <div className={styles.emptyView}>
-      <span className={styles.emptyText}>Nothing here yet.</span>
-      {canAdd && <button className={styles.newRowBtn} onClick={add}>+ New row</button>}
+      <span className={styles.emptyText}>{emptyText(source)}</span>
+      {canAdd && <button className={styles.newRowBtn} onClick={add}>+ {newRowLabel(collectionKey(source))}</button>}
     </div>
   );
 }

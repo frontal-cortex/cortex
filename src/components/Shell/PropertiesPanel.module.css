@@ -125,12 +125,13 @@
   background: var(--bg-hover);
 }
 
-/* Left: type icon + property name */
+/* Left: type icon + property name. 140px holds a name like "Completed" or
+   "Next action" without leaving short values stranded far from their label. */
 .propLabel {
   display: flex;
   align-items: center;
   gap: 8px;
-  width: 168px;
+  width: 140px;
   flex-shrink: 0;
   color: var(--text-secondary);
   font-size: var(--text-sm);
@@ -298,14 +299,16 @@
   color: var(--text-secondary);
 }
 
-/* "3 empty properties": the fold under the filled rows, in the row grid's
-   own inset so it reads as part of the list. */
+/* "3 empty properties" and "Add a property": rows of the list in all but
+   their tone — the chevron and the plus in the icon column (`.propIcon`),
+   their words on the property names' edge, at a row's height. */
 .foldBtn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  min-height: 30px;
   margin: 1px 0 0 -6px;
-  padding: 4px 6px;
+  padding: 0 8px 0 6px;
   border: none;
   border-radius: var(--radius-sm);
   background: none;
@@ -329,12 +332,14 @@
 .addPropBtn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  min-height: 30px;
   border: none;
   background: none;
   color: var(--text-tertiary);
+  font: inherit;
   font-size: var(--text-sm);
-  padding: 4px 6px;
+  padding: 0 8px 0 6px;
   margin-left: -6px;
   border-radius: var(--radius-sm);
   cursor: pointer;
@@ -372,17 +377,6 @@
 }
 .addPropInput:focus { outline: none; border-color: var(--border-focus); }
 
-.addPropConfirm {
-  font-size: var(--text-sm);
-  border: none;
-  border-radius: var(--radius-sm);
-  background: var(--accent);
-  color: var(--text-inverse);
-  padding: 5px 10px;
-  cursor: pointer;
-}
-.addPropConfirm:hover { filter: brightness(1.08); }
-
 .numberRow {
   display: flex;
   align-items: center;
@@ -397,6 +391,18 @@
 /* ── Phone ──────────────────────────────────────────────────────────────────
    The properties line is how a row's own fields are reached: a whole row to
    tap, and a chevron big enough to see which way it points. */
+/* The tap-tall meta line already spaces the panel from the body on a phone. */
+:root[data-viewport="phone"] .root { padding-bottom: var(--space-1); margin-bottom: 0; }
 :root[data-viewport="phone"] .meta { min-height: var(--tap-target); }
-:root[data-viewport="phone"] .foldBtn { min-height: var(--tap-target); }
+:root[data-viewport="phone"] .foldBtn,
+:root[data-viewport="phone"] .addPropBtn { min-height: var(--tap-target); }
+/* Each row a fingertip tall, the name column narrower so a value keeps more
+   than half of a 350px line, and names and values centred on one line. */
+:root[data-viewport="phone"] .propRow {
+  align-items: center;
+  min-height: var(--tap-target);
+  padding-block: 2px;
+}
+:root[data-viewport="phone"] .propLabel { width: 112px; gap: 6px; }
+:root[data-viewport="phone"] .propValue { min-height: 36px; }
 :root[data-viewport="phone"] .chevron svg { width: 15px; height: 15px; }

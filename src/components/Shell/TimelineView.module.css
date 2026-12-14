@@ -8,8 +8,10 @@
   /* The label column: what the titles need (--label-fit, set from them), no
      more than the room allows (--label-cap, narrowed in a small column). */
   --label-cap: 200px;
-  --grid-line: color-mix(in srgb, var(--border) 70%, transparent);
-  --weekend: color-mix(in srgb, var(--text-primary) 3%, transparent);
+  /* Week rules and weekend bands strong enough to read in a dark theme,
+     still well under the bars. */
+  --grid-line: var(--border);
+  --weekend: color-mix(in srgb, var(--text-primary) 5%, transparent);
   outline: none;
   border-radius: var(--radius-md);
   container-type: inline-size;
@@ -169,13 +171,16 @@
 }
 
 .bar {
+  --bar-fill: var(--bar-bg, color-mix(in srgb, var(--accent) 24%, var(--bg-panel)));
   position: absolute;
   top: 6px;
   height: calc(var(--row-h) - 12px);
   box-sizing: border-box;
+  display: flex;
+  align-items: center;
   border: none;
   border-radius: var(--radius-md);
-  background: var(--bar-bg, color-mix(in srgb, var(--accent) 24%, var(--bg-panel)));
+  background: var(--bar-fill);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bar-fg, var(--accent)) 35%, transparent);
   color: var(--bar-fg, var(--text-primary));
   font: inherit;
@@ -190,14 +195,31 @@
 }
 .bar:hover { box-shadow: inset 0 0 0 1.5px var(--bar-fg, var(--accent)); }
 .bar:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
-/* A long bar that starts off to the left keeps its title in view. */
+/* A long bar that starts off to the left keeps its dates in view, after a
+   chevron saying it began further back. */
 .barText {
   position: sticky;
   left: calc(var(--label-w) + 8px);
-  display: inline-block;
-  max-width: 100%;
-  vertical-align: middle;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 1 auto;
+  min-width: 0;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.barText > svg { flex: none; margin-left: -4px; }
+/* A bar running on past the right edge: a chevron cap pinned to that edge,
+   faded in from the bar, so the bar does not seem to end at the frame. */
+.barMore {
+  position: sticky;
+  right: 0;
+  flex: none;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  margin: 0 -8px 0 auto;
+  padding: 0 4px 0 14px;
+  background: linear-gradient(to right, transparent, var(--bar-fill) 55%);
 }
 
 /* A one-day item: a diamond centred on its day. */
@@ -281,6 +303,22 @@
 }
 
 .stub { font-size: var(--text-sm); color: var(--text-tertiary); font-style: italic; padding: var(--space-2) 0; }
+
+/* The colour key: the property the bars are coloured by, then a swatch per
+   option in use — under the rows, quiet, at the right like the tracker's. */
+.legend {
+  display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center;
+  gap: 2px var(--space-3);
+  padding: var(--space-2) var(--space-1) 0;
+  font-size: var(--text-xs); color: var(--text-tertiary);
+}
+.legendName { font-weight: 600; color: var(--text-secondary); }
+.legendItem { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.legendSwatch {
+  width: 14px; height: 8px; border-radius: 3px;
+  background: var(--bar-bg, color-mix(in srgb, var(--accent) 24%, var(--bg-panel)));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bar-fg, var(--accent)) 35%, transparent);
+}
 
 /* ── Setup ────────────────────────────────────────────────────────────────── */
 

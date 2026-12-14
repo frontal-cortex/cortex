@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { rankNotes, rankByLabel, matchRange, textTier, Tier, folderLabel, withoutTemplates, isTemplatePath, noteName, mergeResults, groupHeading } from "./results.ts";
+import { rankNotes, rankByLabel, matchRange, textTier, Tier, folderLabel, withoutTemplates, isTemplatePath, noteName, mergeResults, groupHeading, sharedTag, folderHints, commandGroup, byCommandGroup } from "./results.ts";
 
 const note = (title: string, path: string, tags: string[] = []) => ({ title, path, tags });
 
@@ -92,7 +92,7 @@ test("mergeResults orders title, tag, path, then body hits, without repeats", ()
     ["notes/ideas.md", "body"],
   ]);
   assert.equal(rows[1].tag, "tour");
-  assert.deepEqual(rows.map((_, i) => groupHeading(rows, i)), ["Titles", "Tags", "Folders", "In the text"]);
+  assert.deepEqual(rows.map((_, i) => groupHeading(rows, i)), ["Titles", "Tagged #tour", "Folders", "In the text"]);
   assert.equal(mergeResults(ranked, body, 0).length, 3, "body hits can be capped");
 });
 
@@ -100,4 +100,29 @@ test("a list from one group has no section labels", () => {
   const rows = mergeResults(rankNotes([note("Alpha", "a.md"), note("Alps", "b.md")], "al"), []);
   assert.equal(groupHeading(rows, 0), null);
   assert.equal(groupHeading(rows, 1), null);
+});
+
+test("the tag group names its tag only when its notes share one", () => {
+  const rows = mergeResults(rankNotes([note("Alpha", "a.md"), note("B", "b.md", ["alpha"]), note("C", "c.md", ["alphabet"])], "alpha"), []);
+  assert.equal(sharedTag(rows), null);
+  assert.equal(groupHeading(rows, 1), "Tagged");
+  const one = mergeResults(rankNotes([note("Alpha", "a.md"), note("B", "b.md", ["alpha"])], "alpha"), []);
+  assert.equal(groupHeading(one, 1), "Tagged #alpha");
+});
+
+test("a folder hint repeated down a whole group is dropped", () => {
+  const rows = mergeResults(rankNotes([
+    note("Tour: A", "notes/tour/a.md"), note("Tour: B", "notes/tour/b.md"), note("Books", "collections/books/_index.md", ["tour"]),
+  ], "tour"), []);
+  assert.deepEqual(folderHints(rows), ["", "", "collections / books"]);
+  const mixed = mergeResults(rankNotes([note("Tour: A", "notes/tour/a.md"), note("Tour: B", "notes/ideas/b.md")], "tour"), []);
+  assert.deepEqual(folderHints(mixed), ["tour", "ideas"]);
+});
+
+test("palette commands list by section, in order within each", () => {
+  assert.equal(commandGroup("button:0:Log"), "On this page");
+  assert.equal(commandGroup("tpl:daily.md"), "Create");
+  assert.equal(commandGroup("something-new"), "Vault");
+  const ids = ["sync", "graph", "new-note", "toggle-sidebar", "today", "button:0:Go"].map((id) => ({ id }));
+  assert.deepEqual(byCommandGroup(ids).map((c) => c.id), ["button:0:Go", "new-note", "today", "graph", "toggle-sidebar", "sync"]);
 });

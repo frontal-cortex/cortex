@@ -8,16 +8,16 @@
   min-height: 0;
 }
 
-/* The source is a segmented control: one frame, the chosen part filled —
-   not outlined buttons whose accent border reads like an active filter. */
+/* The source is a segmented control: one recessed track, the chosen part a
+   raised tile in the panel colour — no second frame inside the first, and
+   no accent tint that reads like an active filter. */
 .kinds {
   display: inline-flex;
   align-self: flex-start;
   padding: 2px;
   gap: 2px;
-  border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  background: var(--bg-app);
+  background: var(--bg-hover);
 }
 .kind {
   display: inline-flex; align-items: center; gap: 6px;
@@ -29,9 +29,13 @@
   font: inherit; font-size: var(--text-sm);
   cursor: pointer;
 }
-.kind:hover { background: var(--bg-hover); color: var(--text-primary); }
-/* Selected: the accent tint every segmented control in the app uses. */
-.kindOn, .kindOn:hover { background: var(--accent-light); color: var(--accent); font-weight: 500; }
+.kind:hover { color: var(--text-primary); }
+.kindOn, .kindOn:hover {
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  font-weight: 500;
+  box-shadow: var(--shadow-sm);
+}
 
 .lead, .hint {
   margin: 0;
@@ -78,6 +82,15 @@
   color: var(--text-primary);
 }
 .pick:hover { background: var(--bg-hover); }
+/* Until something is chosen, choosing is the next step: it carries the
+   accent, and Import waits. */
+.pickNext, .pickNext:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--text-inverse);
+  font-weight: 500;
+}
+.pickNext:hover { background: color-mix(in srgb, var(--accent) 88%, var(--text-primary)); }
 
 .input, .select {
   font: inherit;

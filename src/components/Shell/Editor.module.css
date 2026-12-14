@@ -9,8 +9,10 @@
   /* The page column's width, read by the page and by the status line under
      it, so the two always share their edges (see .wide and .full). */
   --page-max: var(--page-width);
-  /* How far above the status line the page fades out (see .statusLine). */
-  --scroll-fade: 28px;
+  /* How far above the status line the page fades out (see .statusLine):
+     short, so it softens a line cut by the edge without dimming the
+     heading or paragraph above it. */
+  --scroll-fade: 12px;
   flex: 1;
   height: 100%;
   display: flex;
@@ -145,19 +147,43 @@
    length, not `none`, so the find bar can measure from it.) */
 .full { --page-max: 100%; }
 
-/* On a wide page prose keeps a reading measure on the column's left edge,
-   but a roomier one than a note's: at the note measure a database's
-   description was a narrow strip under a 1070px view, half the page blank
-   beside it. 72 characters still reads as one line at a glance. */
-.wide .editorWrap :global(.bn-block-content:is(
+/* On a wide page prose keeps a reading measure, a roomier one than a note's
+   (72 characters still reads as one line at a glance), centred in the
+   column: flush left under a 1070px view it left half the page blank beside
+   it. The measure is set on the top-level block, in the body's own ch, so a
+   heading (set larger) keeps the paragraphs' edges and nested blocks indent
+   inside it; views, columns and other data blocks keep the full width. */
+.wide .editorWrap :global(.bn-editor > .bn-block-group > .bn-block-outer:is(
+  :has(> .bn-block > .bn-block-content:is(
   [data-content-type="paragraph"], [data-content-type="heading"],
   [data-content-type="bulletListItem"], [data-content-type="numberedListItem"],
   [data-content-type="checkListItem"], [data-content-type="toggleListItem"],
-  [data-content-type="quote"], [data-content-type="callout"],
-  [data-content-type="codeBlock"], [data-content-type="mathBlock"],
+  [data-content-type="quote"], [data-content-type="codeBlock"]
+  )),
+  :has(> .bn-block > .bn-react-node-view-renderer > .bn-block-content:is(
+  [data-content-type="callout"], [data-content-type="mathBlock"],
   [data-content-type="noteEmbed"], [data-content-type="bookmark"]
+  ))
 )) {
   max-width: max(var(--prose-measure), 72ch);
+  margin-inline: auto;
+}
+/* A heading that introduces a view (or any block wider than prose) names
+   it, so it takes the view's left edge rather than the prose's. */
+.wide .editorWrap :global(.bn-editor > .bn-block-group > .bn-block-outer:has(> .bn-block > .bn-block-content[data-content-type="heading"]):is(
+  :has(+ .bn-block-outer > .bn-block > .bn-block-content:not(:is(
+  [data-content-type="paragraph"], [data-content-type="heading"],
+  [data-content-type="bulletListItem"], [data-content-type="numberedListItem"],
+  [data-content-type="checkListItem"], [data-content-type="toggleListItem"],
+  [data-content-type="quote"], [data-content-type="codeBlock"]
+  ))),
+  :has(+ .bn-block-outer > .bn-block > .bn-react-node-view-renderer > .bn-block-content:not(:is(
+  [data-content-type="callout"], [data-content-type="mathBlock"],
+  [data-content-type="noteEmbed"], [data-content-type="bookmark"]
+  )))
+)) {
+  max-width: none;
+  margin-inline: 0;
 }
 
 .docInner {
@@ -205,8 +231,10 @@
   line-height: 1.2;
 }
 
+/* "Untitled" is a prompt, not a title: a step fainter than any real text,
+   so it plainly goes away on the first keystroke. */
 .titleInput::placeholder {
-  color: var(--text-tertiary);
+  color: var(--text-disabled);
 }
 
 /* The title is the page, not a field on it: the caret is its focus cue, and
@@ -477,20 +505,6 @@
   box-decoration-break: clone;
 }
 
-/* A ticked item is struck through, its code chips included (the chip's own
-   box kept the line from reaching its text). */
-.editorWrap :global([data-content-type="checkListItem"][data-checked="true"] .bn-inline-content code) {
-  text-decoration: line-through;
-}
-
-/* The checkbox sits on the first line's middle: BlockNote boxes it in a 24px
-   row, which at the page's 1.6 line height left it riding ~2px high and
-   wrapped lines hanging under the link rather than the text. */
-.editorWrap :global(.bn-block-content[data-content-type="checkListItem"] > div:has(> input)),
-.editorWrap :global(.bn-block-content[data-content-type="checkListItem"] > div > input) {
-  height: 1.6em;
-}
-
 /* Code blocks: the app's surface and mono face instead of BlockNote's fixed
    black box. Token colours are inline `var(--code-token-*)` styles written by
    shiki's CSS-variables theme (Shell/codeBlock.ts, tokens.css). */
@@ -504,7 +518,8 @@
   font-family: var(--font-mono);
   font-size: 0.875em;
   line-height: 1.55;
-  padding: 26px 16px 14px;
+  /* Room under the language caption, so it heads the code, not touches it. */
+  padding: 32px 16px 14px;
 }
 /* The language picker: a readable caption in the secondary tone at all
    times (BlockNote hides it until hover, then shows it at half strength). */
@@ -557,16 +572,18 @@
 }
 
 /* Word count and reading time — one quiet line under the page, on the page's
-   own width (wide and full pages included). The page fades out just above
-   it, so a line cut by the scroller's edge reads as more to come rather than
-   as text sliced in half. */
+   own width (wide and full pages included). It sits on its own opaque strip
+   of the page colour, below the scroller rather than over it, so text never
+   runs under the count; a short fade just above the strip turns a line cut
+   by the scroller's edge into "more below" rather than a slice. */
 .statusLine {
   position: relative;
   flex-shrink: 0;
   width: 100%;
   max-width: var(--page-max);
   margin: 0 auto;
-  padding: 3px var(--page-inset) 6px;
+  padding: var(--space-1) var(--page-inset) 6px;
+  background: var(--bg-panel);
   font-size: var(--text-xs);
   color: var(--text-tertiary);
   text-align: right;
@@ -579,7 +596,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* No count to show (a page of data): just the fade, no strip of its own. */
+/* No count to show (a page of data, an empty note): just the fade, no strip
+   of its own. */
 .statusLine:empty { padding-block: 0; }
 /* One count on screen: a row opened in the side peek (an editor in an aside
    beside this one) keeps its fade but not its own count. */
@@ -599,15 +617,17 @@
 }
 
 /* Find-in-note highlights (ProseMirror decorations, see lib/findInNote.ts) */
-/* Every match is tinted; the current one is filled solid, with the top text
-   tone on it so it stays legible inside a code chip too. Fill only — a ring
-   boxed inside a code chip's own box read as a third frame. */
+/* Every match is tinted; the current one is filled stronger, with the top
+   text tone on it so it stays legible inside a code chip too, and a bar
+   under it — a bar, not a ring: a ring boxed inside a code chip's own box
+   read as a third frame. Colours: tokens.css, find in note. */
 :global(.cortex-find-match) {
-  background: color-mix(in srgb, var(--git-dirty) 30%, transparent);
+  background: var(--find-match);
   border-radius: 2px;
 }
 :global(.cortex-find-match-active) {
-  background: color-mix(in srgb, var(--git-dirty) 62%, transparent);
+  background: var(--find-current);
+  box-shadow: inset 0 -2px 0 var(--find-current-bar);
   color: var(--text-primary);
 }
 /* The passage a selected comment thread quotes. */
@@ -680,3 +700,8 @@
    chrome on a desktop and permanent on a phone: tap-sized, then. */
 :root[data-viewport="phone"] .iconBtn { min-height: 36px; padding-right: 6px; }
 :root[data-viewport="phone"] .coverAddBtn { min-height: 34px; }
+
+/* While the find bar is open, the page's top clears it (8px down, 36px
+   tall): floating over the title it sat on the ascenders, and on a phone
+   it covered the title outright. After the phone rules, which it overrides. */
+.root.finding .docInner { padding-top: calc(var(--space-2) + 36px); }

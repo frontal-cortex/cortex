@@ -13,6 +13,16 @@
   flex-shrink: 0;
 }
 
+/* Glyph, input and clear button: one group. On a desktop it is just the
+   row; on a phone it is drawn as a field, with Cancel outside it. */
+.field {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
 /* The header is the field: no second box inside it, and no ring — the caret
    says where typing goes. */
 .input {
@@ -53,7 +63,15 @@
   cursor: pointer;
 }
 .clear:hover { background: var(--bg-active); color: var(--text-primary); }
-:root[data-viewport="phone"] .clear { width: var(--tap-target); height: var(--tap-target); background: none; }
+:root[data-viewport="phone"] .inputRow { padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); gap: var(--space-2); }
+:root[data-viewport="phone"] .field {
+  gap: var(--space-2);
+  padding: 0 0 0 var(--space-3);
+  background: var(--bg-hover);
+  border-radius: var(--radius-md);
+}
+:root[data-viewport="phone"] .input { padding: var(--space-2) 0; }
+:root[data-viewport="phone"] .clear { width: 40px; height: 40px; background: none; }
 
 /* Touch has no Escape key: a labelled way out, only where it is needed. */
 .cancel {
@@ -72,12 +90,35 @@
   .cancel { display: inline-flex; align-items: center; }
 }
 
+/* No bottom padding: a sticky box sticks to the padding edge, so padding
+   would leave a strip of the row under the veil showing. The ::after is
+   the bottom room instead. */
 .list {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: var(--space-2) 0;
+  padding: var(--space-2) 0 0;
+  scroll-padding-bottom: 40px;
   scrollbar-width: thin;
+}
+.list::after {
+  content: "";
+  display: block;
+  height: var(--space-2);
+}
+/* While rows run on below, the last visible one fades into the panel
+   instead of being sliced by the band under the list: a row's height of
+   gradient, solid for its last 10px. The negative margin keeps its share
+   of the scroll height the same 8px either way, so showing it never moves
+   the list. */
+.list[data-more]::after {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  height: 40px;
+  margin-top: calc(var(--space-2) - 40px);
+  background: linear-gradient(to bottom, transparent, var(--bg-panel) calc(100% - 10px));
+  pointer-events: none;
 }
 
 /* A section label in a list that mixes kinds of match (titles, tags, body

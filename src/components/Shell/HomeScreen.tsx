@@ -98,8 +98,10 @@ export function HomeScreen({ vaultName, notes, favorites, recent, onOpen, onToda
                   <span className={styles.dbIcon}>
                     {note.icon ? <span className={styles.dbEmoji}>{note.icon}</span> : <DatabaseIcon size={20} />}
                   </span>
-                  <span className={styles.dbTitle}>{noteName(note)}</span>
-                  <span className={styles.dbMeta}>{databaseSummary({ rows, children })}</span>
+                  <span className={styles.dbText}>
+                    <span className={styles.dbTitle}>{noteName(note)}</span>
+                    <span className={styles.dbMeta}>{databaseSummary({ rows, children })}</span>
+                  </span>
                 </button>
               ))}
             </div>,

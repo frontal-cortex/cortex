@@ -263,7 +263,7 @@ export function ImportModal({ onClose, onChanged, onOpenNote }: Props) {
               <label className={styles.field}>
                 <span className={styles.fieldLabel}>File</span>
                 <span className={styles.fieldRow}>
-                  <button className={styles.pick} onClick={pickCsv}>{csvPath ? "Change…" : "Choose CSV…"}</button>
+                  <button className={`${styles.pick} ${csvPath ? "" : styles.pickNext}`} onClick={pickCsv}>{csvPath ? "Change…" : "Choose CSV…"}</button>
                   <span className={styles.path} title={csvPath}>{csvPath ? baseName(csvPath) : "No file chosen"}</span>
                 </span>
               </label>
@@ -408,7 +408,7 @@ export function ImportModal({ onClose, onChanged, onOpenNote }: Props) {
               <label className={styles.field}>
                 <span className={styles.fieldLabel}>Folder</span>
                 <span className={styles.fieldRow}>
-                  <button className={styles.pick} onClick={pickFolder}>{mdPath ? "Change…" : "Choose folder…"}</button>
+                  <button className={`${styles.pick} ${mdPath ? "" : styles.pickNext}`} onClick={pickFolder}>{mdPath ? "Change…" : "Choose folder…"}</button>
                   <span className={styles.path} title={mdPath}>{mdPath || "No folder chosen"}</span>
                 </span>
               </label>
@@ -463,7 +463,7 @@ export function ImportModal({ onClose, onChanged, onOpenNote }: Props) {
               <label className={styles.field}>
                 <span className={styles.fieldLabel}>Export</span>
                 <span className={styles.fieldRow}>
-                  <button className={styles.pick} onClick={() => pickNotion(false)}>{notionPath ? "Change…" : "Choose zip…"}</button>
+                  <button className={`${styles.pick} ${notionPath ? "" : styles.pickNext}`} onClick={() => pickNotion(false)}>{notionPath ? "Change…" : "Choose zip…"}</button>
                   {isDesktop() && <button className={styles.pick} onClick={() => pickNotion(true)}>Folder…</button>}
                   <span className={styles.path} title={notionPath}>{notionPath ? baseName(notionPath) : "No export chosen"}</span>
                 </span>

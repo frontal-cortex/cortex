@@ -8,7 +8,9 @@
 // range column, when nothing is declared) draws each row from its start to its
 // end. Items with no start sit under "Unscheduled", with a prompt to set the
 // dates; a bar scrolled out of view leaves a dated hint at the edge it went
-// off, which brings it back. Read-only in this pass: click a bar to open
+// off, which brings it back, and one that runs past an edge is capped there
+// with a chevron. A bar carries its dates (its title is in the label column
+// beside it); a key under the axis names the colours. Read-only in this pass: click a bar to open
 // the row, j/k to move, Enter to open, t to scroll to today. Drag the axis to
 // pan (mouse, pen or finger — one pointer path), pinch or Ctrl+wheel to zoom;
 // `-` / `=` zoom from the keyboard.
@@ -18,9 +20,9 @@ import { ViewTable, ViewColumn } from "../../lib/commands";
 import { openRow } from "../../lib/rows";
 import { DRAG_THRESHOLD_PX, Point, clamp, distance, pinchFactor, wheelZoomFactor, zoomAnchored } from "../../lib/gestures";
 import { displayName, inlineName } from "../../lib/displayName";
-import { monthSpans, monthLabel, barLabelInside, labelWidth, openingScroll, offSide } from "../../lib/timelineAxis";
+import { monthSpans, monthLabel, barLabelInside, labelWidth, openingScroll, offSide, clippedEnds, spanLabel } from "../../lib/timelineAxis";
 import { rangeOf, rangeEnd } from "./PropertyInputs";
-import { TimelineIcon } from "./icons";
+import { ChevronLeftIcon, ChevronRightIcon, TimelineIcon } from "./icons";
 import styles from "./TimelineView.module.css";
 
 /** Pixels per day at the default zoom, and the zoom's bounds. */
@@ -46,12 +48,6 @@ function addDays(d: Date, n: number): Date {
 /** Whole days from a to b (both local midnights). */
 function daysBetween(a: Date, b: Date): number {
   return Math.round((b.getTime() - a.getTime()) / 86400000);
-}
-const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-/** "14 Nov" — a bar's end in an edge hint. */
-function shortDate(s: string): string {
-  const d = parseYmd(s);
-  return `${d.getDate()} ${MON[d.getMonth()]}`;
 }
 /** The Monday on or before d. */
 function mondayOf(d: Date): Date {
@@ -89,6 +85,8 @@ interface Item {
   title: string;
   start: string | null;
   end: string | null;
+  /** The colour property's value, for the key. */
+  status: string;
   color: string | null;
 }
 
@@ -132,7 +130,7 @@ export function TimelineView({ table, spec, source, onStartChange }: Props) {
       if (s && (!e || e < s)) e = s;
       const val = colorCol ? String(row.cells[colorCol.key] ?? "") : "";
       const color = colorCol?.schema?.options?.find((o) => o.name === val)?.color ?? null;
-      return { id: row.id, title: String(row.cells["title"] ?? row.id), start: s, end: e, color };
+      return { id: row.id, title: String(row.cells["title"] ?? row.id), start: s, end: e, status: val, color };
     });
     const scheduled = items.filter((i) => i.start).sort((a, b) => a.start!.localeCompare(b.start!));
     const unscheduled = items.filter((i) => !i.start);
@@ -306,8 +304,8 @@ export function TimelineView({ table, spec, source, onStartChange }: Props) {
     return <TimelineSetup table={table} onPick={(f) => onStartChange?.(f)} />;
   }
 
-  const barStyle = (it: Item): React.CSSProperties | undefined =>
-    it.color ? { "--bar-bg": `var(--tag-${it.color}-bg)`, "--bar-fg": `var(--tag-${it.color}-fg)` } as React.CSSProperties : undefined;
+  const barStyle = (color: string | null | undefined): React.CSSProperties | undefined =>
+    color ? { "--bar-bg": `var(--tag-${color}-bg)`, "--bar-fg": `var(--tag-${color}-fg)` } as React.CSSProperties : undefined;
 
   const row = (it: Item, idx: number) => {
     const left = it.start ? xOf(it.start) : 0;
@@ -315,13 +313,15 @@ export function TimelineView({ table, spec, source, onStartChange }: Props) {
     // A one-day item is a milestone: a diamond on its day, not a sliver.
     const milestone = days === 1;
     const barW = days * dayPx;
-    const inside = !milestone && barLabelInside(barW, it.title);
+    const span = it.start ? spanLabel(it.start, it.end!) : "";
+    const inside = !milestone && barLabelInside(barW, span);
     const open = canOpen ? () => openRow(source, it.id) : undefined;
-    // Off the visible stretch entirely: a dated hint at that edge.
-    const side = it.start && view.width > 0
-      ? offSide(left, left + Math.max(barW, dayPx), scrollX, scrollX + view.width - view.label)
-      : null;
-    const span = it.start ? (milestone ? shortDate(it.start) : `${shortDate(it.start)} – ${shortDate(it.end!)}`) : "";
+    // Off the visible stretch entirely: a dated hint at that edge. Running
+    // past an edge: a chevron capping the bar there, so it does not read as
+    // ending at the frame.
+    const visible = view.width > 0 ? [scrollX, scrollX + view.width - view.label] as const : null;
+    const side = it.start && visible ? offSide(left, left + Math.max(barW, dayPx), visible[0], visible[1]) : null;
+    const clip = it.start && visible && !milestone ? clippedEnds(left, left + barW, visible[0], visible[1]) : { start: false, end: false };
     return (
       <div
         key={it.id}
@@ -352,17 +352,19 @@ export function TimelineView({ table, spec, source, onStartChange }: Props) {
             <button
               type="button"
               className={`${styles.bar} ${milestone ? styles.milestone : ""}`}
-              style={{ ...barStyle(it), left: milestone ? left + dayPx / 2 : left, width: milestone ? undefined : barW }}
+              style={{ ...barStyle(it.color), left: milestone ? left + dayPx / 2 : left, width: milestone ? undefined : barW }}
               title={milestone ? `${it.title} · ${it.start}` : `${it.title} · ${it.start} → ${it.end}`}
+              aria-label={`${it.title}, ${span}`}
               onClick={open}
               tabIndex={-1}
             >
-              {inside && <span className={styles.barText}>{it.title}</span>}
+              {inside && <span className={styles.barText}>{clip.start && <ChevronLeftIcon size={11} />}{span}</span>}
+              {clip.end && <span className={styles.barMore} aria-hidden><ChevronRightIcon size={12} /></span>}
             </button>
           )}
           {it.start && !inside && (
             <span className={styles.barOutside} style={{ left: milestone ? left + dayPx / 2 + 12 : left + barW + 6 }} aria-hidden>
-              {it.title}
+              {span}
             </span>
           )}
         </div>
@@ -376,6 +378,9 @@ export function TimelineView({ table, spec, source, onStartChange }: Props) {
     ? `${displayName(startField)} → ${displayName(endField)}`
     : displayName(startField);
   const showToday = todayIdx >= 0 && todayIdx < weeks * 7;
+  // The colour key: the options the bars use, in the property's own order.
+  const used = new Set(all.map((i) => i.status));
+  const legend = colorCol?.schema?.options?.filter((o) => o.color && used.has(o.name)) ?? [];
   const todayX = todayIdx * dayPx + dayPx / 2;
 
   return (
@@ -442,6 +447,17 @@ export function TimelineView({ table, spec, source, onStartChange }: Props) {
       </div>
       {scheduled.length === 0 && unscheduled.length === 0 && (
         <div className={styles.stub}>Nothing here yet — add a row with a {inlineName(startField)}.</div>
+      )}
+      {legend.length > 0 && (
+        <div className={styles.legend} aria-label={`Bar colour: ${displayName(colorCol!.key)}`}>
+          <span className={styles.legendName}>{displayName(colorCol!.key)}</span>
+          {legend.map((o) => (
+            <span key={o.name} className={styles.legendItem}>
+              <span className={styles.legendSwatch} style={barStyle(o.color)} />
+              {o.name}
+            </span>
+          ))}
+        </div>
       )}
     </div>
   );

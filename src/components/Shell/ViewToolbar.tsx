@@ -211,7 +211,7 @@ export function ViewToolbar({ spec, fields, visibleColumns, isBoard, isTable, on
           className={`${styles.chip} ${filterCount ? styles.chipActive : ""}`}
           onClick={() => filterPop.setOpen((o) => !o)}
         >
-          Filter{filterCount ? ` · ${filterCount}` : ""}
+          Filter{filterCount ? <span className={styles.chipCount}>{filterCount}</span> : null}
         </button>
         {filterPop.open && (
           <div className={styles.popover}>
@@ -242,7 +242,7 @@ export function ViewToolbar({ spec, fields, visibleColumns, isBoard, isTable, on
             aria-expanded={optionsPop.open}
             onClick={() => optionsPop.setOpen((o) => !o)}
           >
-            <MoreIcon size={14} /> View options{optionsCount ? ` · ${optionsCount}` : ""}
+            <MoreIcon size={14} /> View options{optionsCount ? <span className={styles.chipCount}>{optionsCount}</span> : null}
           </button>
           {optionsPop.open && (
             <div className={`${styles.popover} ${styles.sheet}`} role="dialog" aria-label="View options">
@@ -272,7 +272,7 @@ export function ViewToolbar({ spec, fields, visibleColumns, isBoard, isTable, on
           className={`${styles.chip} ${s.sort.length ? styles.chipActive : ""}`}
           onClick={() => sortPop.setOpen((o) => !o)}
         >
-          Sort{s.sort.length ? ` · ${s.sort.length}` : ""}
+          Sort{s.sort.length ? <span className={styles.chipCount}>{s.sort.length}</span> : null}
         </button>
         {sortPop.open && (
           <div className={styles.popover}>

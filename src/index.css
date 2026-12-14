@@ -123,19 +123,24 @@ select:disabled {
 /* Checklist boxes. BlockNote's native checkbox is a 12px grey square that
    reads as disabled; this one is an outlined box in the tertiary tone,
    centred on the first line of its item, filled with the accent once ticked.
-   The wrapper is one line of the item's text tall, whatever the font size. */
+   Only the wrapper is one line of the item's text tall (BlockNote gives both
+   it and the input a 24px height); the box itself stays square, never
+   stretched to the line. */
 .bn-block-content[data-content-type="checkListItem"] > div:has(> input[type="checkbox"]) {
   display: flex;
   align-items: center;
-  height: 1.6em;
+  height: 1lh;
 }
 .bn-block-content[data-content-type="checkListItem"] input[type="checkbox"] {
   -webkit-appearance: none;
   appearance: none;
   display: inline-grid;
   place-content: center;
-  width: 16px;
-  height: 16px;
+  box-sizing: border-box;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  aspect-ratio: 1;
   margin: 0 10px 0 2px;
   border: 1.5px solid var(--text-tertiary);
   border-radius: var(--radius-sm);
@@ -152,8 +157,8 @@ select:disabled {
 }
 .bn-block-content[data-content-type="checkListItem"] input[type="checkbox"]:checked::before {
   content: "";
-  width: 10px;
-  height: 10px;
+  width: 11px;
+  height: 11px;
   background: var(--text-inverse);
   clip-path: polygon(14% 44%, 0 58%, 40% 96%, 100% 22%, 86% 8%, 39% 66%);
 }

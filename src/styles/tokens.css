@@ -25,8 +25,9 @@
   --mark-faint:     var(--text-disabled);
   --text-inverse:   #ffffff;
 
-  /* Borders */
-  --border:       #e1e4e8;
+  /* Borders. A step darker than a hairline: on white, cards, inputs and the
+     stat tiles need an edge that reads without a shadow. */
+  --border:       #d3d7dd;
   --border-focus: #a9adb4;
 
   /* Accents. Deep enough to hold 4.5:1 as link text on white, on the sidebar's
@@ -35,6 +36,18 @@
   --accent:       #1f66c1;
   --accent-light: #ebf2fc;
   --danger:       #d64545;
+  /* Danger as text (an overdue date, a negative sum, "No results"): --danger
+     is a fill and an icon colour, under 4.5:1 as small text. This one holds
+     4.5:1 on the page, the sidebar, a card and a hovered row in every theme
+     (a desktop palette's is mixed toward its top text tone, below). */
+  --danger-text:  #b42318;
+
+  /* Find in note: every match faintly tinted; the current one an opaque,
+     stronger tint under the top text tone (≥ 4.5:1 in every theme, inside a
+     code chip too) with a solid bar under it, so it is found at a glance. */
+  --find-match:        color-mix(in srgb, var(--git-dirty) 20%, transparent);
+  --find-current:      color-mix(in srgb, var(--git-dirty) 40%, var(--bg-panel));
+  --find-current-bar:  var(--git-dirty);
 
   /* Focus: one ring for every keyboard-focused control, drawn as an outline
      (`outline: var(--focus-ring)`) so it follows the element's radius. Only
@@ -54,9 +67,10 @@
      token, never a number of its own. */
   --disabled-opacity: 0.5;
 
-  /* Elevation. Overlays sit on a scrim that recedes the page (a wash of the
-     page colour plus a blur, never a grey veil) and float on one shadow. */
-  --scrim:          color-mix(in srgb, var(--bg-app) 55%, transparent);
+  /* Elevation. Overlays sit on a scrim that recedes the page (a dimming
+     wash plus a blur) and float on one shadow. On white a wash of the page
+     colour hardly dimmed at all, so the light scrim is a wash of the ink. */
+  --scrim:          rgba(20, 22, 26, 0.24);
   --scrim-blur:     3px;
   --shadow-sm:      0 1px 2px rgba(20, 22, 26, 0.06), 0 1px 3px rgba(20, 22, 26, 0.05);
   --shadow-md:      0 4px 14px rgba(20, 22, 26, 0.08), 0 1px 3px rgba(20, 22, 26, 0.06);
@@ -137,12 +151,13 @@
 
   /* Chart series: twelve hues far enough apart to tell a dozen categories
      apart. The tag palette is tuned for text on a pill, where neighbours may
-     be close; a stacked bar needs every colour to differ from the next. These
-     are the dark series' hues at the same chroma, set darker for white paper
-     (oklch L ≈ 0.59, yellows 0.65) — not a second, louder set of primaries. */
-  --chart-1:  #4f80b8;  --chart-2:  #cb7820;  --chart-3:  #429242;  --chart-4:  #c25659;
-  --chart-5:  #9568ab;  --chart-6:  #a98d00;  --chart-7:  #069088;  --chart-8:  #b75a7e;
-  --chart-9:  #9c7353;  --chart-10: #707f91;  --chart-11: #89991f;  --chart-12: #6e71ce;
+     be close; a stacked bar needs every colour to differ from the next (each
+     is ≥ 0.085 from the next in oklab). These are the dark series' hues set
+     darker for white paper (oklch L ≈ 0.60, yellows 0.66) and held to a
+     chroma of 0.11: at full strength a donut's one big slice shouted. */
+  --chart-1:  #5c83b0;  --chart-2:  #c38147;  --chart-3:  #569154;  --chart-4:  #b96364;
+  --chart-5:  #9370a5;  --chart-6:  #a7913d;  --chart-7:  #3c9089;  --chart-8:  #b06681;
+  --chart-9:  #99785f;  --chart-10: #738294;  --chart-11: #8d9a47;  --chart-12: #7378c0;
 
   /* Code blocks. shiki's CSS-variables theme (Shell/codeBlock.ts) colours
      tokens with these, so highlighting follows the theme without a re-render.
@@ -212,6 +227,7 @@
 
     --accent:       #3b8be6;
     --accent-light: #1c2c3e;
+    --danger-text:  #f28b82;
 
     --scrim:          color-mix(in srgb, #000 45%, transparent);
     --shadow-sm:      0 1px 2px rgba(0, 0, 0, 0.3);
@@ -245,6 +261,7 @@
 
   --accent:       #3b8be6;
   --accent-light: #1c2c3e;
+  --danger-text:  #f28b82;
 
   --scrim:          color-mix(in srgb, #000 45%, transparent);
   --shadow-sm:      0 1px 2px rgba(0, 0, 0, 0.3);
@@ -305,6 +322,9 @@
   --accent:       var(--palette-accent, var(--palette-blue));
   --accent-light: color-mix(in srgb, var(--palette-accent, var(--palette-blue)) 18%, var(--palette-background));
   --danger:       var(--palette-red);
+  /* Half the top text tone: the red of a muted palette (Miasma's is a
+     brown, Nord's a dusty rose) is too dim to read as small text alone. */
+  --danger-text:  color-mix(in oklab, var(--palette-red) 50%, var(--text-primary));
 
   --git-clean:    var(--palette-green);
   --git-dirty:    var(--palette-orange, var(--palette-yellow));
@@ -409,7 +429,8 @@
   --text-secondary: color-mix(in srgb, var(--palette-foreground) 92%, var(--palette-background));
   --text-tertiary:  color-mix(in srgb, var(--palette-foreground) 84%, var(--palette-background));
   --text-disabled:  color-mix(in srgb, var(--palette-foreground) 50%, var(--palette-background));
-  --scrim:          color-mix(in srgb, var(--palette-background) 55%, transparent);
+  --scrim:          color-mix(in srgb, var(--palette-foreground) 22%, transparent);
+  --danger-text:    color-mix(in oklab, var(--palette-red) 60%, var(--text-primary));
   --bg-sidebar:     color-mix(in srgb, var(--palette-background) 96%, var(--palette-foreground));
   --shadow-sm:      0 1px 2px rgba(0, 0, 0, 0.06), 0 1px 3px rgba(0, 0, 0, 0.05);
   --shadow-md:      0 4px 14px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.06);

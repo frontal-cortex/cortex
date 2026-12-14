@@ -141,10 +141,33 @@ export function mergeResults<T extends { path: string }>(ranked: Ranked<T>[], bo
 
 /** The section label to draw before row `i`, when the list mixes groups:
  *  the first row of each group gets its group's name. A list from one group
- *  needs no labels. */
+ *  needs no labels. The tag group lists notes, not tags, so it says which
+ *  tag they carry ("Tagged #tour") when they share one. */
 export function groupHeading<T>(rows: GroupedResult<T>[], i: number): string | null {
   if (!rows.length || rows.every((r) => r.group === rows[0].group)) return null;
-  return i === 0 || rows[i - 1].group !== rows[i].group ? GROUP_LABEL[rows[i].group] : null;
+  if (i !== 0 && rows[i - 1].group === rows[i].group) return null;
+  if (rows[i].group === "tag") {
+    const tag = sharedTag(rows);
+    return tag ? `Tagged #${tag}` : "Tagged";
+  }
+  return GROUP_LABEL[rows[i].group];
+}
+
+/** The one tag every tag-group row matched, or null when they differ. */
+export function sharedTag<T>(rows: GroupedResult<T>[]): string | null {
+  const tags = new Set(rows.filter((r) => r.group === "tag").map((r) => r.tag));
+  return tags.size === 1 ? ([...tags][0] ?? null) : null;
+}
+
+/** Rows' folders for the right-hand hint, blank where every row of a group
+ *  lives in the same folder: the same word down a whole section says
+ *  nothing (seven "tour"s under seven "Tour: …" titles). */
+export function folderHints<T extends { path: string }>(rows: GroupedResult<T>[]): string[] {
+  const folders = rows.map((r) => folderLabel(r.item.path));
+  return rows.map((r, i) => {
+    const peers = rows.flatMap((p, j) => (p.group === r.group ? [folders[j]] : []));
+    return peers.length > 1 && peers.every((f) => f === folders[i]) ? "" : folders[i];
+  });
 }
 
 /** A note's folder for a result's second line: `notes/tour/x.md` → `tour`,
@@ -197,4 +220,35 @@ export function noteName(note: { title: string; path: string }): string {
   const stem = fileStem(note.path);
   if (title === stem && /\p{L}/u.test(stem) && stem === stem.toUpperCase()) return stemWords(stem);
   return displayTitle(note);
+}
+
+// ── Commands, grouped ────────────────────────────────────────────────────────
+
+/** The command palette's sections, in the order they are listed when
+ *  nothing is typed (a query ranks across them instead). */
+export const COMMAND_GROUPS = ["On this page", "Create", "Go to", "View", "This note", "Vault"] as const;
+export type CommandGroup = (typeof COMMAND_GROUPS)[number];
+
+const COMMAND_GROUP_OF: Record<string, CommandGroup> = {
+  "new-note": "Create", today: "Create", capture: "Create", "new-database": "Create", "log-today": "Create",
+  graph: "Go to", "local-graph": "Go to", "recent-notes": "Go to", "find-in-note": "Go to", marketplace: "Go to",
+  settings: "Go to", "shortcut-help": "Go to", "focus-sidebar": "Go to",
+  "toggle-sidebar": "View", "toggle-properties": "View", "toggle-outline": "View", "toggle-comments": "View",
+  "toggle-terminal": "View", "monk-mode": "View", "toggle-theme": "View", "toggle-full-width": "View",
+  comment: "This note", "toggle-public": "This note",
+  sync: "Vault", import: "Vault", publish: "Vault", "check-updates": "Vault",
+};
+
+/** Which section a palette command belongs to, by its id: the open page's
+ *  buttons first, new-from-template with Create, anything unknown last. */
+export function commandGroup(id: string): CommandGroup {
+  if (id.startsWith("button:")) return "On this page";
+  if (id.startsWith("tpl:")) return "Create";
+  return COMMAND_GROUP_OF[id] ?? "Vault";
+}
+
+/** `items` in section order, keeping their order within a section. */
+export function byCommandGroup<T extends { id: string }>(items: T[]): T[] {
+  const rank = (t: T) => COMMAND_GROUPS.indexOf(commandGroup(t.id));
+  return items.map((t, i) => [t, i] as const).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([t]) => t);
 }

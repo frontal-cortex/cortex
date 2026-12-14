@@ -24,15 +24,13 @@ interface Props {
   onClose: () => void;
 }
 
-/** A row's right-hand note: when it was last changed, led by its folder
- *  only where that says something the tag doesn't (`#tour` notes in
- *  `tour/` need no "tour" on every row). */
-function rowMeta(path: string, modified: number, tag: string): string {
-  const folder = folderLabel(path);
-  const last = folder.split(" / ").pop()?.toLowerCase();
+/** A row's right-hand note: its folder (by its own name) and when it was
+ *  last changed — the folder on every row or on none: shown only when the
+ *  notes do not all live in one folder. */
+function rowMeta(path: string, modified: number, withFolder: boolean): string {
+  const folder = folderLabel(path).split(" / ").pop() || "notes";
   const age = modified ? relativeTime(modified) : "";
-  const place = folder && last !== tag.split("/").pop()?.toLowerCase() ? folder : "";
-  return [place, age].filter(Boolean).join(" · ");
+  return [withFolder ? folder : "", age].filter(Boolean).join(" · ");
 }
 
 export function TagView({ tag, tags, notes, onOpenTag, onNavigate, onClose }: Props) {
@@ -43,6 +41,8 @@ export function TagView({ tag, tags, notes, onOpenTag, onNavigate, onClose }: Pr
     () => notes.filter((n) => !n.path.startsWith("templates/") && hasTag(n.tags, tag)),
     [notes, tag],
   );
+
+  const mixedFolders = useMemo(() => new Set(matching.map((n) => folderLabel(n.path))).size > 1, [matching]);
 
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
@@ -96,8 +96,11 @@ export function TagView({ tag, tags, notes, onOpenTag, onNavigate, onClose }: Pr
         <div className={styles.children}>
           <span className={styles.childrenLabel}>Subtags</span>
           {node.children.map((c) => (
-            <button key={c.path} className={styles.chip} onClick={() => onOpenTag(c.path)} title={`#${c.path}`}>
-              #{c.name}<span className={styles.chipCount}>{c.count}</span>
+            // The full path, as the rows spell it (#tour/linking), with a
+            // chevron: it opens that tag's page.
+            <button key={c.path} className={styles.chip} onClick={() => onOpenTag(c.path)} title={`Open #${c.path}`}>
+              #{c.path}<span className={styles.chipCount}>{c.count}</span>
+              <span className={styles.chipGo} aria-hidden><ChevronRightIcon size={11} /></span>
             </button>
           ))}
         </div>
@@ -117,7 +120,7 @@ export function TagView({ tag, tags, notes, onOpenTag, onNavigate, onClose }: Pr
               active={i === active}
               icon={n.icon ? <span className={styles.emoji}>{n.icon}</span> : <FileIcon />}
               title={noteName(n)}
-              meta={rowMeta(n.path, n.modified, display)}
+              meta={rowMeta(n.path, n.modified, mixedFolders)}
               tooltip={n.path}
               onActivate={() => setActive(i)}
               onPick={() => onNavigate(n.path)}

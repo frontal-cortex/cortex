@@ -23,7 +23,7 @@ import { DatePicker } from "./DatePicker";
 import { DateRangeInput, FilesInput, Ring, filesOf, formatRange, rangeOf } from "./PropertyInputs";
 import {
   CalendarIcon, CheckSquareIcon, SelectDotIcon, TagsListIcon, PersonIcon,
-  LinkIcon, RelationIcon, TextLinesIcon, PlusIcon, ChevronRightIcon, GlobeIcon, MoreIcon,
+  LinkIcon, RelationIcon, TextLinesIcon, PlusIcon, ChevronRightIcon, GlobeIcon, MoreIcon, ClockIcon, FileIcon,
 } from "./icons";
 import styles from "./PropertiesPanel.module.css";
 
@@ -140,18 +140,29 @@ function inferType(v: unknown): PropType {
   return "text";
 }
 
+/** A status: a ring half filled, a select's dot moving along — so a row's
+ *  Status does not wear the same icon as its Priority and Area. */
+function StatusIcon({ size = 15 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 6.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
 function PropIcon({ type }: { type: PropType }) {
   switch (type) {
     case "date":
     case "date_range": return <CalendarIcon size={15} />;
     case "created_time":
-    case "edited_time": return <span className={styles.glyph}>⏱</span>;
+    case "edited_time": return <ClockIcon size={15} />;
     case "created_by":
     case "edited_by": return <PersonIcon size={15} />;
-    case "files": return <span className={styles.glyph}>📎</span>;
+    case "files": return <FileIcon size={15} />;
     case "checkbox": return <CheckSquareIcon size={15} />;
-    case "select":
-    case "status": return <SelectDotIcon size={15} />;
+    case "status": return <StatusIcon />;
+    case "select": return <SelectDotIcon size={15} />;
     case "multi_select": return <TagsListIcon size={15} />;
     case "person": return <PersonIcon size={15} />;
     case "url": return <LinkIcon size={15} />;
@@ -318,7 +329,8 @@ export function PropertiesPanel({ frontmatter, notePath, lastEdit, expanded, onT
       );
     }
   }
-  const created = formatDate(frontmatter[CREATED]);
+  // Open, the panel has its own Created row: the line does not say it twice.
+  const created = expanded && listed.some((i) => i.name === CREATED) ? null : formatDate(frontmatter[CREATED]);
   const edited = lastEdit?.author ? `Edited by ${lastEdit.author} · ${relativeTime(lastEdit.timestamp)}` : null;
   const emptyLine = !created && !edited && chips.length === 0;
   const hint = expanded ? "Hide properties" : emptyLine ? "Add a property" : "Properties";
@@ -361,6 +373,7 @@ export function PropertiesPanel({ frontmatter, notePath, lastEdit, expanded, onT
                   value={frontmatter[item.name] as string | string[] | null | undefined}
                   options={item.options}
                   multi={item.type === "multi_select" || item.type === "relation"}
+                  link={item.type === "relation"}
                   placeholder={prompt}
                   onChange={(next) => set(item.name, next)}
                   onOptionsChange={
@@ -420,7 +433,8 @@ export function PropertiesPanel({ frontmatter, notePath, lastEdit, expanded, onT
       {folded && (
         <button type="button" className={styles.foldBtn} onClick={() => setUnfoldedFor(notePath)}
           title={[...folded].map((n) => displayName(n)).join(", ")}>
-          <ChevronRightIcon size={11} /> {folded.size} empty {folded.size === 1 ? "property" : "properties"}
+          <span className={styles.propIcon}><ChevronRightIcon size={13} /></span>
+          {folded.size} empty {folded.size === 1 ? "property" : "properties"}
         </button>
       )}
 
@@ -548,7 +562,8 @@ function AddProperty({ onAdd }: { onAdd: (name: string, type: PropType) => void 
   return (
     <div className={styles.addProp} ref={ref}>
       <button className={styles.addPropBtn} onClick={() => setOpen((o) => !o)}>
-        <PlusIcon size={13} /> Add a property
+        <span className={styles.propIcon}><PlusIcon size={14} /></span>
+        Add a property
       </button>
       {open && (
         <div className={styles.addPropMenu}>
@@ -566,7 +581,7 @@ function AddProperty({ onAdd }: { onAdd: (name: string, type: PropType) => void 
             options={ADD_TYPES.map((t) => ({ value: t.value, label: t.label }))}
             onChange={(v) => setType(v as PropType)}
           />
-          <button className={styles.addPropConfirm} onClick={submit}>Add</button>
+          <button className="btn btn-primary" onClick={submit} disabled={!name.trim()}>Add</button>
         </div>
       )}
     </div>

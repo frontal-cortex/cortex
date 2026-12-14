@@ -159,27 +159,34 @@
 .clearBtn:hover { color: var(--text-primary); }
 
 /* ── Tree area ───────────────────────────────────────────────── */
+/* No bottom padding: a sticky box sticks to the padding edge, so padding
+   here would leave a strip of rows showing between the veil and the
+   footer's border. The veil's own height is the bottom room. */
 .treeArea {
   flex: 1;
   overflow-y: auto;
-  padding: var(--space-2) 0 var(--space-1);
+  padding: var(--space-2) 0 0;
+  /* A row moved to by the keyboard stops clear of the veil. */
+  scroll-padding-bottom: 40px;
   scrollbar-width: thin;
   scrollbar-color: var(--bg-active) transparent;
 }
 /* The last rows fade out above the footer instead of being sliced by its
    border. A sticky veil rather than a mask: a mask would also clip the
-   context menus the rows open. Its own height is the room the final row
+   context menus the rows open. Taller than a row (28px) so a row crossing
+   the edge dissolves whole; solid sidebar for its last 10px so no glyph
+   tops show on the border, and nothing but the sidebar's own surface (a
+   mixed colour shows as a strip). Its height is the room the final row
    scrolls into, clear of the fade. */
 .treeArea::after {
   content: "";
   position: sticky;
   bottom: 0;
-  z-index: 1;
+  z-index: 2;
   display: block;
-  /* A full row's height, so a row crossing the edge dissolves whole rather
-     than showing its top half over a hard line. */
-  height: calc(var(--space-6) + var(--space-2));
-  background: linear-gradient(to bottom, transparent, var(--bg-sidebar) 85%);
+  height: 40px;
+  margin-top: var(--space-1);
+  background: linear-gradient(to bottom, transparent, var(--bg-sidebar) calc(100% - 10px));
   pointer-events: none;
 }
 
@@ -364,16 +371,29 @@
 }
 
 /* A result is one row — title with its folder beside it, then the matched
-   lines — so the selection fill and the hover cover all of it. */
+   lines — so the selection fill and the hover cover all of it. The title
+   is the row's primary text; the excerpt sits 4px below it, quieter. */
 .searchResults .resultRow {
   display: grid;
   grid-template-columns: 14px minmax(0, 1fr) auto;
   column-gap: 6px;
-  row-gap: 1px;
-  padding-top: 4px;
-  padding-bottom: 6px;
+  row-gap: 4px;
+  padding-top: 6px;
+  padding-bottom: 7px;
   margin-bottom: 2px;
+  border-radius: var(--radius-md);
 }
+.searchResults .resultRow > :nth-child(2) {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+/* The open note: the quick switcher's selection — a quiet fill and an
+   accent edge — rather than the tree's solid block. */
+.searchResults .resultCurrent {
+  background: var(--bg-hover);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.searchResults .resultCurrent > :first-child { color: var(--accent); }
 
 /* The matched lines of the body, under the title and aligned with it: two
    lines of their own, nothing else sharing them. */

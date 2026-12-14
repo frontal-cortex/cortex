@@ -153,7 +153,7 @@ function kindLabel(type: string | null | undefined): string | null {
 function Referrer({ note, onNavigate, action }: { note: Backlink; onNavigate: (path: string) => void; action?: React.ReactNode }) {
   const [all, setAll] = useState(false);
   const shown = all ? note.contexts : note.contexts.slice(0, CONTEXTS_SHOWN);
-  const more = note.contexts.length - shown.length;
+  const more = note.contexts.length - CONTEXTS_SHOWN;
   return (
     <div className={styles.entry}>
       <div className={styles.row}>
@@ -174,8 +174,9 @@ function Referrer({ note, onNavigate, action }: { note: Backlink; onNavigate: (p
             </button>
           ))}
           {more > 0 && (
-            <button type="button" className={styles.more} onClick={() => setAll(true)}>
-              {more} more {more === 1 ? "mention" : "mentions"}
+            <button type="button" className={styles.more} aria-expanded={all} onClick={() => setAll((a) => !a)}>
+              <Chevron open={all} />
+              {all ? "Fewer mentions" : `${more} more ${more === 1 ? "mention" : "mentions"}`}
             </button>
           )}
         </div>

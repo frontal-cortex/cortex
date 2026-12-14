@@ -8,7 +8,7 @@ import { Point, clamp, distance, midpoint, pinchFactor, wheelZoomFactor } from "
 import {
   buildGraph, buildLegend, colorOf, nodeRadius, clampDepth, MIN_DEPTH, MAX_DEPTH,
   GraphNode, GraphMode, ColorBy, labelEligible, graphBounds, fitTransform, placeLabels, labelText, LABEL_PX,
-  nodeFill, legendLabel, showsIcon, ViewTransform,
+  nodeFill, legendLabel, showsIcon, ViewTransform, LabelSide, labelOrigin, landmarks, LOCAL_MAX_RADIUS,
 } from "../../lib/graph";
 import { shortcutFor } from "../../lib/keymap";
 import { CloseIcon, SearchIcon } from "./icons";
@@ -69,16 +69,18 @@ const COLOR_OPTIONS: Array<{ value: ColorBy; label: string }> = [
 ];
 
 /** Space a node keeps around it: its circle, or half its label in a roomy graph. */
-function collideRadius(n: GraphNode, roomy: boolean): number {
-  const r = nodeRadius(n.degree) + 8;
+function collideRadius(n: GraphNode, roomy: boolean, maxR: number): number {
+  const r = nodeRadius(n.degree, maxR) + 8;
   return roomy ? Math.max(r, Math.min(130, (labelText(n.title, ROOMY_LABEL).length * LABEL_PX.char) / 2 + 6)) : r;
 }
 
-/** A node's drawn radius at this zoom: its size by links, but never smaller
- *  on screen than MIN_NODE_PX. */
-function drawnRadius(degree: number, scale: number): number {
-  return Math.max(nodeRadius(degree), MIN_NODE_PX / scale);
+/** A node's drawn radius at this zoom: its size by links (capped at `maxR`),
+ *  but never smaller on screen than MIN_NODE_PX. */
+function drawnRadius(degree: number, scale: number, maxR: number): number {
+  return Math.max(nodeRadius(degree, maxR), MIN_NODE_PX / scale);
 }
+/** The largest node radius: a local graph's few nodes stay modest. */
+const DEFAULT_MAX_RADIUS = 26;
 
 /** A label's width on screen, measured in the UI face at the label's 12px
  *  so collision boxes fit the real glyphs (an estimate runs long on narrow
@@ -131,6 +133,9 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
 
   // Local mode needs a centre; without an open note the toggle is disabled.
   const localMode = mode === "local" && currentPath !== null;
+  const maxR = localMode ? LOCAL_MAX_RADIUS : DEFAULT_MAX_RADIUS;
+  const maxRRef = useRef(maxR);
+  maxRRef.current = maxR;
 
   useEffect(() => {
     commands.getLinkGraph().then(setRawLinks).catch(() => setFailed(true));
@@ -141,6 +146,8 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
     [notes, rawLinks, localMode, currentPath, depth, filter, showOrphans, showRelations, showTemplates],
   );
   const legend = useMemo(() => buildLegend(model.nodes, colorBy), [model.nodes, colorBy]);
+  // The legend lists the biggest keys; the rest open on request.
+  const [legendOpen, setLegendOpen] = useState(false);
   const centre = localMode ? currentPath : null;
   // The open note is the one you are looking from, in either mode: it is
   // always named, its neighbours are named first when there is room, and the
@@ -282,7 +289,7 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
     // A small graph (a local one, a filtered one) spreads out enough that
     // every name fits beside its node; a big one packs by circles.
     const roomy = model.nodes.length <= ROOMY_GRAPH;
-    s.force("collide", forceCollide<SimNode>((d) => collideRadius(d, roomy)));
+    s.force("collide", forceCollide<SimNode>((d) => collideRadius(d, roomy, maxRRef.current)));
     (s.force("x") as ForceX<SimNode>).strength(roomy ? 0 : GRAVITY);
     (s.force("y") as ForceY<SimNode>).strength(roomy ? 0 : GRAVITY);
     s.nodes(nodesRef.current);
@@ -330,7 +337,7 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
    *  the legend, so no node sits under it. */
   const fitNow = useCallback((glide: boolean): ViewTransform | null => {
     const svg = svgRef.current;
-    const bounds = graphBounds(nodesRef.current.map((n) => ({ x: n.x, y: n.y, r: nodeRadius(n.degree) })));
+    const bounds = graphBounds(nodesRef.current.map((n) => ({ x: n.x, y: n.y, r: nodeRadius(n.degree, maxRRef.current) })));
     if (!svg || !bounds) return null;
     const width = svg.clientWidth || sizeRef.current.width;
     const height = svg.clientHeight || sizeRef.current.height;
@@ -357,22 +364,27 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
   // best-connected first, then the hubs this zoom has room for (leaves are
   // named only zoomed in). Every one of those passes the collision check:
   // a label whose box would land on a name or a node already there waits for
-  // a zoom or the pointer. Until the first placement, nothing but the open
-  // note is named.
-  const [placed, setPlaced] = useState<Set<string> | null>(null);
+  // a zoom or the pointer. The dozen best-connected notes are landmarks:
+  // named at any zoom, on whichever side of their node has room, even over
+  // a small node's circle — so a fitted graph of hundreds still says what
+  // each region is. Until the first placement, nothing but the open note
+  // is named.
+  const [placed, setPlaced] = useState<Map<string, LabelSide> | null>(null);
   const placeNow = useCallback((scaleNow?: number) => {
     const scale = scaleNow ?? transformRef.current.scale;
     const nodes = nodesRef.current;
     const near = nearRef.current;
     const eligible = labelEligible(nodes, scale, near);
+    const hubs = landmarks(nodes);
     const max = labelMax(nodes.length);
     setPlaced(placeLabels(nodes.map((n) => {
       const text = labelText(n.title, max);
       const open = n.id === centreRef.current || n.id === focusRef.current;
       return {
-        id: n.id, x: n.x ?? 0, y: n.y ?? 0, r: drawnRadius(n.degree, scale), text, w: labelWidth(text),
+        id: n.id, x: n.x ?? 0, y: n.y ?? 0, r: drawnRadius(n.degree, scale, maxRRef.current), text, w: labelWidth(text),
         priority: (near.has(n.id) ? 1000 : 0) + n.degree - (n.distance ?? 0) * 0.5,
-        named: eligible.has(n.id),
+        named: eligible.has(n.id) || hubs.has(n.id),
+        landmark: hubs.has(n.id),
         force: open,
       };
     }), scale));
@@ -622,7 +634,7 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
                     className={`${styles.edge} ${(l as SimLink & { kind?: string }).kind === "relation" ? styles.edgeRelation : ""} ${onFocus ? styles.edgeFocus : ""}`} />;
                 })}
                 {nodes.map((n) => {
-                  const r = drawnRadius(n.degree, transform.scale);
+                  const r = drawnRadius(n.degree, transform.scale, maxR);
                   const color = colorBy === "none" ? "gray" : colorOf(n, colorBy, legend);
                   const isCentre = n.id === centre || (!centre && n.id === focus);
                   const dim = n.distance !== undefined && n.distance > 1 ? 1 - (n.distance - 1) * 0.2 : 1;
@@ -647,28 +659,29 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
                   );
                 })}
                 {/* Names on their own layer above every node and edge, each
-                    on a halo of the canvas colour, hung a gap below its node.
-                    The hovered name comes last, on a plate, over everything. */}
+                    on a plate of the canvas colour (edges pass under it, so a
+                    name is never struck through), on the side of its node
+                    it was placed. The hovered name comes last, over
+                    everything; it and the open note's plates are outlined. */}
                 <g className={styles.labels} aria-hidden>
                   {[...nodes.filter((n) => n.id !== hovered && (placed ? placed.has(n.id) : n.id === focus || n.id === centre)),
                     ...nodes.filter((n) => n.id === hovered)].map((n) => {
-                    const r = drawnRadius(n.degree, transform.scale);
+                    const r = drawnRadius(n.degree, transform.scale, maxR);
                     const text = labelText(n.title, labelMax(nodes.length));
                     const isOpen = n.id === centre || n.id === focus;
-                    const plated = n.id === hovered || isOpen;
+                    const outlined = n.id === hovered || isOpen;
+                    const side: LabelSide = (n.id !== hovered && placed?.get(n.id)) || "below";
                     const k = 1 / transform.scale;
-                    const top = r + LABEL_PX.gap * k;
                     const w = (labelWidth(text) ?? text.length * LABEL_PX.char) * (isOpen ? 1.06 : 1);
+                    const o = labelOrigin(side, 0, 0, r, w * k, LABEL_PX.height * k, LABEL_PX.gap * k);
                     return (
                       <g key={n.id} ref={(el) => { labelEls.current.set(n.id, el); }} transform={`translate(${n.x ?? 0},${n.y ?? 0})`}
-                        opacity={n.distance !== undefined && n.distance > 1 && !plated ? 1 - (n.distance - 1) * 0.2 : 1}>
-                        {plated && (
-                          <rect className={styles.labelPlate} x={-(w / 2 + 6) * k} y={top - 1 * k} width={(w + 12) * k} height={(LABEL_PX.height + 4) * k}
-                            rx={4 * k} strokeWidth={k} />
-                        )}
-                        <text y={top + (LABEL_PX.height - 2) * k} textAnchor="middle" fontSize={LABEL_FONT_PX * k}
-                          strokeWidth={5 * k}
-                          className={`${styles.nodeLabel} ${isOpen ? styles.nodeLabelOpen : ""} ${plated ? styles.nodeLabelPlated : ""}`}>
+                        opacity={n.distance !== undefined && n.distance > 1 && !outlined ? 1 - (n.distance - 1) * 0.2 : 1}>
+                        <rect className={outlined ? styles.labelPlate : styles.labelPlateQuiet}
+                          x={o.x - 5 * k} y={o.y - 1.5 * k} width={(w + 10) * k} height={(LABEL_PX.height + 3) * k}
+                          rx={4 * k} strokeWidth={k} />
+                        <text x={o.x + (w * k) / 2} y={o.y + (LABEL_PX.height - 2.5) * k} textAnchor="middle" fontSize={LABEL_FONT_PX * k}
+                          className={`${styles.nodeLabel} ${isOpen ? styles.nodeLabelOpen : ""} ${outlined ? styles.nodeLabelPlated : ""}`}>
                           {text}
                         </text>
                       </g>
@@ -689,14 +702,18 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
             )}
             {(legend.length > 0 || focus) && (
               <div ref={legendRef} className={styles.legend} aria-label={colorBy === "none" ? "Legend" : `Colour by ${colorBy}`}>
-                {legend.slice(0, LEGEND_MAX).map((e) => (
+                {legend.slice(0, legendOpen ? legend.length : LEGEND_MAX).map((e) => (
                   <span key={e.key} className={styles.legendItem} title={`${colorBy === "tag" ? `#${e.key}` : e.key} · ${e.count} note${e.count === 1 ? "" : "s"}`}>
                     <span className={styles.swatch} style={{ background: nodeFill(e.color) }} />
                     {legendLabel(e.key, colorBy)}
                     <span className={styles.legendCount}>{e.count}</span>
                   </span>
                 ))}
-                {legend.length > LEGEND_MAX && <span className={styles.legendMore}>+{legend.length - LEGEND_MAX} more</span>}
+                {legend.length > LEGEND_MAX && (
+                  <button className={styles.legendMore} onClick={() => setLegendOpen((o) => !o)} aria-expanded={legendOpen}>
+                    {legendOpen ? "Fewer" : `+${legend.length - LEGEND_MAX} more`}
+                  </button>
+                )}
                 {/* What the accent edges are. */}
                 {focus && (
                   <span className={`${styles.legendItem} ${styles.legendEdge}`}>

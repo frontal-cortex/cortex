@@ -2,26 +2,23 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--bg-panel);
-  padding: var(--space-2) var(--space-3);
+  padding: 0 var(--space-3) var(--space-2);
   margin: var(--space-2) 0;
   user-select: none;
 }
 
+/* The source's header: a tinted strip across the frame, so the borrowed text
+   below reads as another note's, not more of this one. The frame, the strip
+   and the open-note arrow say "embed" without a label. */
 .bar {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  margin-bottom: var(--space-1);
-}
-
-/* A quiet kind label: with the frame, it says "this is borrowed". */
-.badge {
-  font-family: var(--font-sans);
-  font-size: var(--text-2xs);
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-tertiary);
+  margin: 0 calc(-1 * var(--space-3)) var(--space-1);
+  padding: var(--space-1) var(--space-3);
+  background: var(--bg-hover);
+  border-bottom: 1px solid var(--border);
+  border-radius: calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0 0;
 }
 
 .titleLink {
@@ -97,9 +94,10 @@
 
 /* The borrowed note in the page's own face and size: it is text to read,
    not a thumbnail of it. */
+/* The host's rhythm (BlockNote's 1.5), so the embed does not look zoomed. */
 .content {
   color: var(--text-body);
-  line-height: 1.6;
+  line-height: 1.5;
 }
 
 .content p {

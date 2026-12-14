@@ -125,6 +125,34 @@ export function heatLevel(done: number, expected: number): number {
   return expected === 0 ? 0 : Math.min(4, Math.ceil((4 * done) / expected));
 }
 
+/** A past day in the year heatmap: "off" when nothing was asked of it and
+ *  nothing done (before the habits began, a rest day), so it reads like the
+ *  month grid's not-scheduled day rather than a missed one; else its shade.
+ *  Something logged on a day that asked for nothing counts in full. */
+export function dayLevel(done: number, expected: number): number | "off" {
+  if (expected === 0) return done > 0 ? 4 : "off";
+  return heatLevel(done, expected);
+}
+
+/** The year's month names, each over the week column its 1st falls in, so a
+ *  name marks where its month begins. `days` are YYYY-MM-DD from a Monday. */
+export function monthColumns(days: string[]): { col: number; month: number }[] {
+  const out: { col: number; month: number }[] = [];
+  days.forEach((d, i) => {
+    if (Number(d.slice(8, 10)) === 1) out.push({ col: Math.floor(i / 7), month: Number(d.slice(5, 7)) - 1 });
+  });
+  return out;
+}
+
+/** The days of a sideways-scrolled grid that are in view beside the pinned
+ *  names: the first and last at least half shown. `view` is the width the
+ *  days have (the scroller less the name column). */
+export function visibleDays(scrollLeft: number, view: number, dayW: number, days: number): { first: number; last: number } {
+  const clampDay = (n: number) => Math.max(0, Math.min(days - 1, n));
+  const first = clampDay(Math.round(scrollLeft / dayW));
+  return { first, last: Math.max(first, clampDay(Math.round((scrollLeft + view) / dayW) - 1)) };
+}
+
 /** A habit's mark fill from its category's palette name. The tag tokens are
  *  pill colours — a pale wash and a text tone, dark in a light theme — so a
  *  solid square takes the chart series of the same hue, which is made to be

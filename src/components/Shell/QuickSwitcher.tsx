@@ -13,7 +13,7 @@ import styles from "./QuickSwitcher.module.css";
 import { Modal } from "./Modal";
 import { Kbd, Keys } from "./Kbd";
 import { ResultRow, ResultKeys } from "./ResultRow";
-import { rankNotes, rankByLabel, folderLabel, withoutTemplates, isTemplatePath, noteName, mergeResults, groupHeading, GroupedResult } from "../../lib/results";
+import { rankNotes, rankByLabel, withoutTemplates, isTemplatePath, noteName, mergeResults, groupHeading, sharedTag, folderHints, commandGroup, byCommandGroup, GroupedResult } from "../../lib/results";
 import { getNoteButtons, subscribeNoteButtons, describeButton } from "../../lib/buttons";
 import { pressButton } from "./ButtonBlock";
 
@@ -375,9 +375,11 @@ export function QuickSwitcher({
       onToggleSidebar, onToggleTerminal, onToggleMonk, onFocusSidebar, onToggleProperties, onFindInNote, onToggleOutline,
       onToggleComments, onComment, onPublish, onCheckForUpdates, onTogglePublic, isPublic, onToggleFullWidth, isFullWidth, noteButtons, onClose]);
 
-  const actionResults = isActionMode === "actions"
-    ? rankByLabel(buildActions(), rawQuery, (a) => a.label, (a) => a.description)
-    : [];
+  // With nothing typed, commands list by section (Create, Go to, View…);
+  // a query ranks them across sections, unlabelled.
+  const actionResults = isActionMode !== "actions" ? []
+    : rawQuery ? rankByLabel(buildActions(), rawQuery, (a) => a.label, (a) => a.description)
+    : byCommandGroup(buildActions());
 
   const items = isActionMode === "notes"
     ? noteRows.map((r, i) => ({ id: r.item.path, type: "note" as const, note: r.item, index: i }))
@@ -404,45 +406,73 @@ export function QuickSwitcher({
     }
   }
 
+  const rowTag = sharedTag(noteRows);
+  const hints = folderHints(noteRows);
+
   const placeholder = isActionMode === "actions"
     ? "Run a command…"
     : "Jump to note… (type > for commands)";
   const activeAction = isActionMode === "actions" ? actionResults[clamped] : undefined;
 
+  // Whether rows run on below the list's edge: then a veil fades the last
+  // one out instead of the description band slicing it. Re-measured as the
+  // rows change and as the band under the list grows or shrinks.
+  const [moreBelow, setMoreBelow] = useState(false);
+  const measureMore = useCallback(() => {
+    const el = listRef.current;
+    setMoreBelow(!!el && el.scrollHeight - el.clientHeight - el.scrollTop > 2);
+  }, []);
+  useEffect(() => {
+    measureMore();
+    const el = listRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measureMore);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [measureMore, items.length > 0]);
+  useEffect(measureMore, [measureMore, items.length, query]);
+
   return (
     <Modal label={isActionMode === "actions" ? "Command palette" : "Quick switcher"} onClose={onClose} width={600} className={styles.panel}>
       <div className={styles.inputRow}>
-        {/* The mode glyph stands in for the typed ">", which the input hides. */}
-        {isActionMode === "actions"
-          ? <span className={styles.cmdPrefix} aria-hidden>&gt;</span>
-          : <SearchIcon size={15} />}
-        <input
-          ref={inputRef}
-          className={styles.input}
-          placeholder={placeholder}
-          value={isActionMode === "actions" ? query.slice(1) : query}
-          onChange={(e) => setQuery(isActionMode === "actions" ? `>${e.target.value}` : e.target.value)}
-          onKeyDown={(e) => {
-            // Backspace on an empty command line leaves command mode.
-            if (isActionMode === "actions" && e.key === "Backspace" && query === ">") { e.preventDefault(); setQuery(""); return; }
-            handleKeyDown(e);
-          }}
-          aria-label={placeholder}
-          aria-controls="switcher-list"
-        />
-        {/* Clearing the query is its own act, apart from leaving. */}
-        {rawQuery && (
-          <button className={styles.clear} onClick={() => { setQuery(isActionMode === "actions" ? ">" : ""); inputRef.current?.focus(); }}
-            title="Clear" aria-label="Clear the search"><CloseIcon size={13} /></button>
-        )}
+        {/* The field — glyph, input and its clear button — is one group;
+            Cancel (phones) stands outside it, so clearing and leaving are
+            never side by side. */}
+        <div className={styles.field}>
+          {/* The mode glyph stands in for the typed ">", which the input hides. */}
+          {isActionMode === "actions"
+            ? <span className={styles.cmdPrefix} aria-hidden>&gt;</span>
+            : <SearchIcon size={15} />}
+          <input
+            ref={inputRef}
+            className={styles.input}
+            placeholder={placeholder}
+            value={isActionMode === "actions" ? query.slice(1) : query}
+            onChange={(e) => setQuery(isActionMode === "actions" ? `>${e.target.value}` : e.target.value)}
+            onKeyDown={(e) => {
+              // Backspace on an empty command line leaves command mode.
+              if (isActionMode === "actions" && e.key === "Backspace" && query === ">") { e.preventDefault(); setQuery(""); return; }
+              handleKeyDown(e);
+            }}
+            aria-label={placeholder}
+            aria-controls="switcher-list"
+          />
+          {rawQuery && (
+            <button className={styles.clear} onClick={() => { setQuery(isActionMode === "actions" ? ">" : ""); inputRef.current?.focus(); }}
+              title="Clear" aria-label="Clear the search"><CloseIcon size={13} /></button>
+          )}
+        </div>
         <button className={styles.cancel} onClick={onClose}>Cancel</button>
       </div>
 
       {items.length > 0 && (
-        <div ref={listRef} id="switcher-list" className={styles.list} role="listbox">
+        <div ref={listRef} id="switcher-list" className={styles.list} role="listbox"
+          data-more={moreBelow || undefined} onScroll={measureMore}>
           {isActionMode === "notes"
             ? noteRows.map(({ item: note, group, tag }, i) => {
                 const heading = groupHeading(noteRows, i);
+                // The heading names a shared tag; only mixed tags need one per row.
+                const tagHint = group === "tag" && tag && !rowTag ? `#${tag}` : undefined;
                 return (
                   <Fragment key={note.path}>
                     {heading && <div className={styles.group} role="presentation">{heading}</div>}
@@ -455,7 +485,7 @@ export function QuickSwitcher({
                       // A body hit says where the words are; every other row
                       // is one line, its reason (the tag) or its folder at the end.
                       detail={group === "body" && note.snippet ? <Snippet text={note.snippet} /> : undefined}
-                      meta={group === "tag" && tag ? `#${tag}` : folderLabel(note.path) || undefined}
+                      meta={tagHint ?? (hints[i] || undefined)}
                       tooltip={note.path}
                       onActivate={() => setActiveIndex(i)}
                       onPick={() => { onSelect(note.path); onClose(); }}
@@ -464,8 +494,11 @@ export function QuickSwitcher({
                 );
               })
             : actionResults.map((action, i) => (
+                <Fragment key={action.id}>
+                {!rawQuery && (i === 0 || commandGroup(actionResults[i - 1].id) !== commandGroup(action.id)) && (
+                  <div className={styles.group} role="presentation">{commandGroup(action.id)}</div>
+                )}
                 <ResultRow
-                  key={action.id}
                   index={i}
                   active={i === clamped}
                   icon={action.icon}
@@ -476,6 +509,7 @@ export function QuickSwitcher({
                   onActivate={() => setActiveIndex(i)}
                   onPick={action.run}
                 />
+                </Fragment>
               ))}
         </div>
       )}
@@ -503,7 +537,8 @@ export function QuickSwitcher({
         <span><Kbd>↵</Kbd> {isActionMode === "actions" ? "run" : "open"}</span>
         <span><Kbd>Esc</Kbd> close</span>
         {isActionMode === "notes" && (
-          <span className={styles.keysEnd}><Kbd>&gt;</Kbd> or <Keys combo={shortcutFor("command-palette")} /> commands</span>
+          // The input's placeholder already says "type > for commands".
+          <span className={styles.keysEnd}><Keys combo={shortcutFor("command-palette")} /> commands</span>
         )}
       </ResultKeys>
     </Modal>

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { monthSpans, monthLabel, barLabelInside, labelWidth, openingScroll, offSide } from "./timelineAxis.ts";
+import { monthSpans, monthLabel, barLabelInside, labelWidth, openingScroll, offSide, clippedEnds, spanLabel } from "./timelineAxis.ts";
 
 test("months are cut to the axis at both ends and cover every day once", () => {
   const spans = monthSpans(new Date(2026, 10, 23), 56); // Mon 23 Nov, eight weeks
@@ -44,4 +44,19 @@ test("a bar wholly outside the visible stretch says which side it is on", () => 
   assert.equal(offSide(900, 1000, 200, 800), "right");
   assert.equal(offSide(150, 250, 200, 800), null);
   assert.equal(offSide(100, 900, 200, 800), null);
+});
+
+test("a bar running past the visible stretch is cued at that end only", () => {
+  assert.deepEqual(clippedEnds(500, 1200, 0, 900), { start: false, end: true });
+  assert.deepEqual(clippedEnds(-50, 300, 0, 900), { start: true, end: false });
+  assert.deepEqual(clippedEnds(-50, 1200, 0, 900), { start: true, end: true });
+  assert.deepEqual(clippedEnds(100, 300, 0, 900), { start: false, end: false });
+  assert.deepEqual(clippedEnds(1000, 1200, 0, 900), { start: false, end: false }, "wholly off: the edge hint's job");
+});
+
+test("a bar names its dates as briefly as they allow", () => {
+  assert.equal(spanLabel("2026-11-09", "2026-11-16"), "9 – 16 Nov");
+  assert.equal(spanLabel("2026-11-23", "2027-01-14"), "23 Nov – 14 Jan");
+  assert.equal(spanLabel("2026-12-14", "2026-12-14"), "14 Dec");
+  assert.equal(spanLabel("2026-11-09", "2027-11-16"), "9 Nov – 16 Nov");
 });

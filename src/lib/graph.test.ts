@@ -1,7 +1,7 @@
 // Run with `npm run test:lib` (node's built-in runner; no bundler needed).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildGraph, buildLegend, colorOf, parseFilter, resolveLinks, nodeRadius, labelEligible, fitTransform, graphBounds, placeLabels, labelText, nodeFill, legendLabel, showsIcon } from "./graph.ts";
+import { buildGraph, buildLegend, colorOf, parseFilter, resolveLinks, nodeRadius, labelEligible, fitTransform, graphBounds, placeLabels, labelText, nodeFill, legendLabel, showsIcon, landmarks, labelOrigin } from "./graph.ts";
 import type { GraphOptions } from "./graph.ts";
 import type { NoteEntry } from "./commands";
 
@@ -124,10 +124,11 @@ test("legend ranks keys by count and colours wrap past the palette", () => {
   assert.deepEqual(byFolder.map((e) => e.key), ["notes", "notes/work"]);
   assert.deepEqual(buildLegend(g.nodes, "none"), []);
 
-  const many = Array.from({ length: 10 }, (_, i) => ({ id: `${i}`, title: "", icon: null, tags: [`t${i}`], folder: "", degree: 0 }));
+  const many = Array.from({ length: 14 }, (_, i) => ({ id: `${i}`, title: "", icon: null, tags: [`t${i}`], folder: "", degree: 0 }));
   const legend = buildLegend(many, "tag");
-  assert.equal(legend.length, 10);
-  assert.equal(legend[8].color, legend[0].color);
+  assert.equal(legend.length, 14);
+  assert.equal(new Set(legend.slice(0, 12).map((e) => e.color)).size, 12, "twelve keys, twelve colours");
+  assert.equal(legend[12].color, legend[0].color);
 });
 
 test("node radius grows with the square root of the link count, capped", () => {
@@ -182,22 +183,23 @@ test("graphBounds covers circles and the label space under them", () => {
   assert.deepEqual(graphBounds([{ x: 0, y: 0, r: 5 }, { x: 10, y: -10, r: 5 }], 20), { minX: -5, minY: -15, maxX: 15, maxY: 25 });
 });
 
-test("placeLabels keeps the higher-priority label when two collide", () => {
+test("placeLabels keeps the higher-priority label where two collide, and moves the other", () => {
   const cands = [
     { id: "a", x: 0, y: 0, r: 7, text: "Tour: Writing", priority: 1 },
     { id: "b", x: 40, y: 4, r: 7, text: "Second Brain", priority: 5 },
     { id: "c", x: 300, y: 0, r: 7, text: "Far away", priority: 0 },
   ];
   const shown = placeLabels(cands, 1);
-  assert.ok(shown.has("b") && !shown.has("a"), "the hub wins the overlap");
-  assert.ok(shown.has("c"), "a label with room is always drawn");
-  assert.ok(placeLabels(cands, 8).has("a"), "zoomed in, the boxes shrink apart");
+  assert.equal(shown.get("b"), "below", "the hub keeps the reading position");
+  assert.equal(shown.get("a"), "above", "the other label moves to a side with room");
+  assert.equal(shown.get("c"), "below", "a label with room is always drawn below");
+  assert.equal(placeLabels(cands, 8).get("a"), "below", "zoomed in, the boxes shrink apart");
   // An unnamed node still keeps labels off its circle.
   const blocked = placeLabels([
     { id: "hub", x: 0, y: 0, r: 7, text: "Hub", priority: 3 },
     { id: "leaf", x: 0, y: 16, r: 7, text: "Leaf", priority: 0, named: false },
   ], 1);
-  assert.deepEqual([...blocked], [], "the hub's label would land on the leaf");
+  assert.notEqual(blocked.get("hub"), "below", "the hub's label would land on the leaf");
 });
 
 test("placeLabels always names a forced label and keeps the rest off it", () => {
@@ -211,13 +213,40 @@ test("placeLabels always names a forced label and keeps the rest off it", () => 
   assert.ok(!shown.has("nb"), "a neighbour whose label would cover it waits");
 });
 
+test("a landmark is named over small nodes, never over another label", () => {
+  // A hub ringed by leaves: no side of it is clear of their circles.
+  const ring = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => ({
+    id: `leaf${i}`, x: Math.cos(i * Math.PI / 4) * 24, y: Math.sin(i * Math.PI / 4) * 24, r: 5, text: "", priority: 0, named: false,
+  }));
+  const hub = { id: "hub", x: 0, y: 0, r: 12, text: "Projects", priority: 10 };
+  assert.ok(!placeLabels([hub, ...ring], 1).has("hub"), "an ordinary label waits for room");
+  assert.ok(placeLabels([{ ...hub, landmark: true }, ...ring], 1).has("hub"), "a landmark is drawn on its plate");
+  const rival = { id: "rival", x: 0, y: 0, r: 12, text: "Projects", priority: 99, force: true };
+  assert.equal(placeLabels([rival, { ...hub, x: 1, landmark: true }], 1).get("hub"), "above", "but never over a name");
+});
+
+test("landmarks are the best-connected nodes", () => {
+  const nodes = Array.from({ length: 30 }, (_, i) => ({ id: `n${i}`, degree: i % 7 }));
+  const top = landmarks(nodes, 5);
+  assert.equal(top.size, 5);
+  assert.ok([...top].every((id) => nodes.find((n) => n.id === id)!.degree === 6 || nodes.find((n) => n.id === id)!.degree === 5));
+  assert.equal(landmarks([{ id: "a", degree: 1 }]).size, 0, "a leaf is no landmark");
+});
+
 test("placeLabels uses a measured width when given", () => {
   const near = [
     { id: "a", x: 0, y: 0, r: 5, text: "ab", priority: 2, w: 200 },
     { id: "b", x: 90, y: 0, r: 5, text: "cd", priority: 1 },
   ];
-  assert.ok(!placeLabels(near, 1).has("b"), "a wide measured label claims its whole width");
-  assert.ok(placeLabels(near.map((c) => ({ ...c, w: undefined })), 1).has("b"), "estimated, two short names fit");
+  assert.notEqual(placeLabels(near, 1).get("b"), "below", "a wide measured label claims its whole width");
+  assert.equal(placeLabels(near.map((c) => ({ ...c, w: undefined })), 1).get("b"), "below", "estimated, two short names fit");
+});
+
+test("a label's box sits on the side it was placed", () => {
+  assert.deepEqual(labelOrigin("below", 0, 0, 10, 40, 14, 3), { x: -20, y: 13 });
+  assert.deepEqual(labelOrigin("above", 0, 0, 10, 40, 14, 3), { x: -20, y: -27 });
+  assert.deepEqual(labelOrigin("right", 0, 0, 10, 40, 14, 3), { x: 13, y: -7 });
+  assert.deepEqual(labelOrigin("left", 0, 0, 10, 40, 14, 3), { x: -53, y: -7 });
 });
 
 test("node colours fill from the chart series; legend keys read short", () => {

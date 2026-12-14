@@ -50,7 +50,6 @@ function NoteEmbed({ block, editor }: { block: any; editor: any }) {
   return (
     <div className={styles.embed} contentEditable={false}>
       <div className={styles.bar}>
-        <span className={styles.badge}>Embed</span>
         {ref?.found ? (
           <button className={styles.titleLink} onClick={() => navigateTo(target)} title="Open source note">
             {ref.title}{section ? ` › ${section}` : ""}

@@ -27,6 +27,7 @@ import { GearIcon } from "./icons";
 import chartStyles from "./ChartSettings.module.css";
 import { useViewport } from "../../hooks/useViewport";
 import { revealDelta, revealRoom } from "../../lib/reveal";
+import { newRowLabel } from "../../lib/displayName";
 
 
 export function viewIcon(type: ViewType, size = 14) {
@@ -182,6 +183,8 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: P
   const updateActive = (v: ViewDef) => onViewsChange(views.map((x, i) => (i === activeIdx ? v : x)));
   const onSpecChange = (nextSpec: string) => updateActive(viewFromSpec(nextSpec, active.name));
 
+  // Says what it makes ("New task"), as every add button in the views does.
+  const newLabel = newRowLabel(source.match(/^collections\/([^/]+)/)?.[1]);
   // A row made from here opens straight away with its title selected, so
   // typing names it. Left in place, an Untitled row in a tracker or a gallery
   // had no field to rename it from.
@@ -259,7 +262,7 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: P
             )}
           </div>
         </>)}
-        <button className={styles.newBtn} onClick={newRow} title="New row">+ New</button>
+        <button className={styles.newBtn} onClick={newRow}>+ {newLabel}</button>
         {trailing}
         {menuFor !== null && views[menuFor] && (
           <div className={styles.tabMenu} style={{ left: menuLeft }} ref={menuRef}>
@@ -323,7 +326,7 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: P
                         ? <ListView table={shown} spec={activeSpec} source={source} onChanged={reload} onFind={focusSearch} />
                       : active.type === "timeline"
                         ? <TimelineView table={shown} spec={activeSpec} source={source} onStartChange={(f) => updateActive({ ...active, start: f })} />
-                        : <DataTable table={shown} spec={activeSpec} source={source} onChanged={reload} onSpecChange={onSpecChange} onFind={focusSearch} />)
+                        : <DataTable table={shown} spec={activeSpec} source={source} onChanged={reload} onSpecChange={onSpecChange} onFind={focusSearch} gutter />)
               : loading ? <div className={styles.stub}>Loading…</div> : null)}
        </ErrorBoundary>
       </div>

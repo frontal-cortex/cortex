@@ -242,6 +242,7 @@
   padding: 4px 12px;
   cursor: pointer;
   flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .newBtn:hover {
@@ -260,7 +261,7 @@
 }
 
 .error {
-  color: var(--danger);
+  color: var(--danger-text, var(--danger));
   font-size: var(--text-sm);
   padding: var(--space-2) 0;
 }
@@ -339,13 +340,15 @@
   gap: 6px;
   max-width: 100%;
   min-height: var(--tap-target);
-  padding: 0 var(--space-2) 0 2px;
-  border: none;
-  background: transparent;
+  /* A control, not the page's heading: an outlined surface at the size of
+     the rows it switches. */
+  padding: 0 var(--space-2) 0 var(--space-2);
+  border: 1px solid color-mix(in srgb, var(--border-focus) 70%, var(--border));
+  background: var(--bg-app);
   color: var(--text-primary);
   font: inherit;
-  font-size: var(--text-base);
-  font-weight: 600;
+  font-size: var(--text-sm);
+  font-weight: 500;
   cursor: pointer;
   border-radius: var(--radius-sm);
 }

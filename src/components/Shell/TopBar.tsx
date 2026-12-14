@@ -38,13 +38,17 @@ interface Props {
   /** A page of the app (Settings, Templates) rather than a note is showing:
    *  page-only actions (focus mode) have nothing to act on. */
   appPage?: boolean;
+  /** A note is open under the app page (Settings, Templates). */
+  noteBehind?: boolean;
+  /** The Home page is showing (no note, no app page). */
+  onHome?: boolean;
 }
 
 export function TopBar({
   vaultName, breadcrumb, pageTitle, status, syncing, hasRemote, canBack, canForward, onBack, onForward,
   onSync, onOpenGraph, onOpenSwitcher, onToday, onQuickCapture,
   leftOpen, rightOpen, onToggleLeft, onToggleRight, onToggleMonk,
-  commentsOpen, unresolvedComments, hasNote, onToggleComments, appPage = false,
+  commentsOpen, unresolvedComments, hasNote, onToggleComments, appPage = false, noteBehind = false, onHome = false,
 }: Props) {
   const ahead = status?.ahead ?? 0;
   const behind = status?.behind ?? 0;
@@ -79,10 +83,12 @@ export function TopBar({
       <span className={styles.phoneTitle}>{pageTitle}</span>
 
       <div className={styles.actions}>
-        <button className={styles.action} onClick={onToday} title={`Today's note (${shortcutFor("today")})`}>
+        {/* On a phone's Home page the same two are the first cards below:
+            the bar leaves them to the page. */}
+        <button className={`${styles.action} ${onHome ? styles.phoneHidden : ""}`} onClick={onToday} title={`Today's note (${shortcutFor("today")})`}>
           <TodayIcon size={15} />
         </button>
-        <button className={styles.action} onClick={onQuickCapture} title={`Quick capture (${shortcutFor("quick-capture")})`}>
+        <button className={`${styles.action} ${onHome ? styles.phoneHidden : ""}`} onClick={onQuickCapture} title={`Quick capture (${shortcutFor("quick-capture")})`}>
           <SparkleIcon size={15} />
         </button>
         <button className={styles.action} onClick={onOpenSwitcher} title={`Quick switcher (${shortcutFor("quick-switcher")})`}>
@@ -92,7 +98,9 @@ export function TopBar({
           <GraphIcon size={15} />
         </button>
         {/* Actions that cannot act here are not shown greyed out: sync waits
-            for a remote (Settings → Git & sync), comments for an open note. */}
+            for a remote (Settings → Git & sync), comments for an open note.
+            Over a note, though, Settings and Templates keep the note's set
+            in place (disabled), so opening them never shifts the icons. */}
         {hasRemote && <button
           className={`${styles.action} ${unsynced ? styles.actionUnsynced : ""}`}
           onClick={onSync}
@@ -107,9 +115,10 @@ export function TopBar({
             </span>
           )}
         </button>}
-        {hasNote && <button
-          className={`${styles.action} ${commentsOpen ? styles.actionOn : ""}`}
+        {(hasNote || (appPage && noteBehind)) && <button
+          className={`${styles.action} ${commentsOpen && hasNote ? styles.actionOn : ""}`}
           onClick={onToggleComments}
+          disabled={!hasNote}
           title={`Toggle comments (${shortcutFor("toggle-comments")})${unresolvedComments ? ` — ${unresolvedComments} open` : ""}`}
         >
           <CommentIcon size={15} />
@@ -120,7 +129,7 @@ export function TopBar({
             <TerminalIcon size={15} />
           </button>
         )}
-        {!appPage && <button className={`${styles.action} ${styles.phoneHidden}`} onClick={onToggleMonk} title={`Monk mode — just the page (${shortcutFor("monk-mode")})`}>
+        {(!appPage || noteBehind) && <button className={`${styles.action} ${styles.phoneHidden}`} onClick={onToggleMonk} disabled={appPage} title={`Monk mode — just the page (${shortcutFor("monk-mode")})`}>
           <MonkIcon size={15} />
         </button>}
       </div>

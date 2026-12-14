@@ -99,58 +99,6 @@
   color: var(--text-tertiary);
 }
 
-/* ── Buttons ────────────────────────────────────────────────────────────── */
-/* Three weights, one per role: `primary` is the dialog's confirm (the accent
-   fill, one per dialog), `secondary` an alternative action (an outline), and
-   `ghost` the way out (Cancel, Close) — text only, so it never competes. */
-.primary,
-.secondary,
-.ghost {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 0 var(--space-4);
-  border-radius: var(--radius-md);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background var(--motion-fast), border-color var(--motion-fast), opacity var(--motion-fast);
-}
-.primary {
-  border: 1px solid var(--accent);
-  background: var(--accent);
-  color: var(--text-inverse);
-}
-.primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 88%, var(--text-primary));
-}
-.secondary {
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--text-secondary);
-}
-.ghost {
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-secondary);
-}
-.secondary:hover:not(:disabled),
-.ghost:hover:not(:disabled) {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-/* A confirm that can't act yet stays the accent, faded: still plainly the
-   dialog's main action, plainly not ready. */
-.primary:disabled,
-.secondary:disabled,
-.ghost:disabled {
-  opacity: var(--disabled-opacity);
-  cursor: default;
-}
-
 /* ── Phone ──────────────────────────────────────────────────────────────── */
 /* A sheet from the top edge: the keyboard takes the bottom half. */
 :root[data-viewport="phone"] .scrim {
@@ -164,9 +112,4 @@
 :root[data-viewport="phone"] .close {
   width: var(--tap-target);
   height: var(--tap-target);
-}
-:root[data-viewport="phone"] .primary,
-:root[data-viewport="phone"] .secondary,
-:root[data-viewport="phone"] .ghost {
-  min-height: var(--tap-target);
 }

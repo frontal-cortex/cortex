@@ -26,10 +26,14 @@
   background: var(--bg-hover);
 }
 
+/* A pill may shrink to its column (a fitted table's cell): its label ends
+   in an ellipsis rather than running into the next column. */
 .pill {
   display: inline-flex;
   align-items: center;
   gap: 3px;
+  min-width: 0;
+  max-width: 100%;
   padding: 1px 8px;
   border-radius: 10px;
   font-family: var(--font-sans);
@@ -39,24 +43,48 @@
   white-space: nowrap;
 }
 
-/* A multi-value's remove button is for the cell being edited: at rest a
-   column of pills each carrying an "×" is noise. Kept in the layout, so the
-   pill does not grow under the pointer. */
-.pillX {
+.pillText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A relation's value is a link to another row, not an option: a neutral
+   chip with a link mark, so two relations (category, account) and a select
+   beside them are told apart, and colour keeps meaning "which option". */
+.linkPill {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  box-shadow: inset 0 0 0 1px var(--border);
+  border-radius: var(--radius-sm);
+  padding: 1px 6px 1px 5px;
+}
+
+.linkMark {
   display: inline-flex;
+  flex: none;
+  color: var(--text-tertiary);
+}
+
+/* A multi-value's remove button is for the cell being edited: at rest a
+   column of pills each carrying an "×" is noise, and an empty slot for it
+   leaves every label off-centre. It takes room only under the pointer or
+   while the cell has focus. */
+.pillX {
+  display: none;
   align-items: center;
+  flex: none;
   border: none;
   background: transparent;
   color: inherit;
-  opacity: 0;
+  opacity: 0.6;
   cursor: pointer;
   padding: 0;
-  transition: opacity var(--motion-fast, 0.1s) ease;
 }
 
 .trigger:hover .pillX,
 .wrap:focus-within .pillX {
-  opacity: 0.6;
+  display: inline-flex;
 }
 
 .pillX:hover,

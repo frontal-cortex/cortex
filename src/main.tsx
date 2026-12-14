@@ -1,4 +1,6 @@
 import ReactDOM from "react-dom/client";
+// First, so a component's own module (loaded with App) wins a tie with it.
+import "./styles/buttons.css";
 import App from "./App";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { installLinkGuard } from "./lib/links";

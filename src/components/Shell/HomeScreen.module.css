@@ -147,18 +147,18 @@
 }
 .noteCard:hover { background: var(--bg-hover); border-color: var(--border); }
 
+/* The bare icon (or the note's emoji), not a grey tile: a filled square
+   beside a title reads as a disabled button. */
 .noteIcon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-md);
-  background: var(--bg-hover);
+  width: 20px;
+  height: 20px;
   color: var(--text-tertiary);
 }
-.noteCard:hover .noteIcon { background: var(--bg-active); }
+.noteCard:hover .noteIcon { color: var(--text-secondary); }
 
 .noteText { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .noteTitle, .noteMeta {
@@ -181,12 +181,14 @@
   gap: var(--space-3);
 }
 
+/* Icon beside the name and count: a card as tall as its two lines, not a
+   tall tile with an empty corner. */
 .dbCard {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  padding: var(--space-3) var(--space-4) var(--space-3);
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 64px;
+  padding: var(--space-3) var(--space-4);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--bg-panel);
@@ -200,12 +202,15 @@
 .dbIcon {
   display: inline-flex;
   align-items: center;
-  height: 28px;
-  margin-bottom: var(--space-2);
+  justify-content: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
   color: var(--text-tertiary);
 }
 .dbEmoji { font-size: 24px; line-height: 1; }
 
+.dbText { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .dbTitle {
   max-width: 100%;
   font-size: var(--text-sm);
@@ -218,6 +223,9 @@
   font-size: var(--text-xs);
   color: var(--text-tertiary);
   font-variant-numeric: lining-nums tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ── Phone ──────────────────────────────────────────────────────────────── */
@@ -226,24 +234,25 @@
   gap: var(--space-6);
 }
 :root[data-viewport="phone"] .title { font-size: var(--text-xl); }
-/* Three equal tiles, icon over label: no hints, no keys, no wrapping 2 + 1. */
+/* One compact row of three buttons, icon beside label: no hints, no keys,
+   no wrapping 2 + 1, and the notes below start higher. */
 :root[data-viewport="phone"] .actions { gap: var(--space-2); }
 :root[data-viewport="phone"] .action {
-  flex-direction: column;
   justify-content: center;
-  gap: var(--space-1);
-  min-height: 76px;
+  gap: var(--space-2);
+  min-height: 52px;
   padding: var(--space-2);
-  text-align: center;
 }
-:root[data-viewport="phone"] .actionText { flex: none; align-items: center; }
+:root[data-viewport="phone"] .actionIcon { width: 28px; height: 28px; }
+:root[data-viewport="phone"] .actionText { flex: none; }
 :root[data-viewport="phone"] .actionHint { display: none; }
 :root[data-viewport="phone"] .noteGrid { grid-template-columns: minmax(0, 1fr); gap: 0; margin-inline: calc(-1 * var(--space-4)); }
 :root[data-viewport="phone"] .noteCard { min-height: var(--tap-target); padding-block: var(--space-1); }
-:root[data-viewport="phone"] .noteIcon { width: 28px; height: 28px; }
 /* Four recent notes on a phone, so the databases start above the fold. */
 :root[data-viewport="phone"] .recentGrid > :nth-child(n + 5) { display: none; }
 :root[data-viewport="phone"] .dbGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
 /* Two columns: an odd last card takes the whole row instead of sitting alone. */
 :root[data-viewport="phone"] .dbCard:last-child:nth-child(odd) { grid-column: 1 / -1; }
-:root[data-viewport="phone"] .dbCard { padding: var(--space-3); }
+:root[data-viewport="phone"] .dbCard { min-height: 56px; padding: var(--space-2) var(--space-3); gap: var(--space-2); }
+:root[data-viewport="phone"] .dbIcon { width: 26px; height: 26px; }
+:root[data-viewport="phone"] .dbEmoji { font-size: 20px; }

@@ -188,7 +188,7 @@
 .action:hover:not(:disabled) { background: var(--bg-active); color: var(--text-primary); }
 .action:disabled { opacity: var(--disabled-opacity); cursor: default; }
 .actionPrimary { color: var(--accent); font-weight: 600; }
-.actionDanger:hover:not(:disabled) { color: var(--danger); }
+.actionDanger:hover:not(:disabled) { color: var(--danger-text); }
 .hint {
   margin-left: auto;
   font-size: var(--text-2xs);

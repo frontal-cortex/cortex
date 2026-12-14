@@ -644,7 +644,7 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
                 icon={n.icon ? <span className={styles.emoji}>{n.icon}</span> : <FileIcon />}
                 label={noteName(n)}
                 title={n.path}
-                className={styles.resultRow}
+                className={`${styles.resultRow} ${n.path === selectedPath ? styles.resultCurrent : ""}`}
                 onClick={() => onSelect(n.path)}
                 // Where the note lives, by its folder's own name (the full
                 // path is the row's tooltip): quiet, on the title's line,

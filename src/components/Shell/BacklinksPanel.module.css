@@ -132,14 +132,20 @@
   color: var(--text-secondary);
   border-left-color: var(--accent);
 }
-/* "3 more mentions": the rest of a referrer's lines, on request. */
+/* "3 more mentions": the rest of a referrer's lines, on request — a
+   disclosure, so it wears a chevron and the secondary tone rather than
+   passing for one more line of grey metadata. */
 .more {
   align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
   background: none;
   border: none;
   padding: 2px var(--space-2) 2px calc(var(--space-2) + 2px);
   font-size: var(--text-xs);
-  color: var(--text-tertiary);
+  font-weight: 500;
+  color: var(--text-secondary);
   cursor: pointer;
   border-radius: var(--radius-sm);
 }

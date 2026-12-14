@@ -9,8 +9,15 @@ import { CSSProperties, KeyboardEvent, ReactNode, Ref } from "react";
 import { CloseIcon } from "./icons";
 import styles from "./Modal.module.css";
 
-/** Shared classes for buttons and keycaps inside a modal (`modal.primary`…). */
-export const modal = styles;
+/** Shared classes for a dialog's buttons (`modal.primary`…): the app-wide
+ *  button system (styles/buttons.css) at the large size — the confirm is the
+ *  primary, an alternative the secondary, the way out (Cancel) the ghost. */
+export const modal = {
+  ...styles,
+  primary: "btn btn-lg btn-primary",
+  secondary: "btn btn-lg btn-secondary",
+  ghost: "btn btn-lg btn-ghost",
+};
 
 export function Modal({
   label, onClose, width = 560, placement = "top", layer, className, panelRef, onKeyDown, children,

@@ -69,3 +69,19 @@ export function openingScroll(todayX: number, firstX: number, view: number, pad 
 export function offSide(x0: number, x1: number, from: number, to: number): "left" | "right" | null {
   return x1 <= from ? "left" : x0 >= to ? "right" : null;
 }
+
+/** Which ends of a bar from x0 to x1 run past the visible stretch [from, to]
+ *  while the bar itself is in view: the ends that get a continuation cue. */
+export function clippedEnds(x0: number, x1: number, from: number, to: number): { start: boolean; end: boolean } {
+  const shown = x1 > from && x0 < to;
+  return { start: shown && x0 < from, end: shown && x1 > to };
+}
+
+/** What a bar says: its dates, since its title is already in the label
+ *  column beside it — "9 – 16 Nov", "23 Nov – 14 Jan", "14 Dec" for a day. */
+export function spanLabel(start: string, end: string): string {
+  const [, sm, sd] = start.split("-").map(Number);
+  const [, em, ed] = end.split("-").map(Number);
+  if (start === end) return `${sd} ${MON[sm - 1]}`;
+  return sm === em && start.slice(0, 4) === end.slice(0, 4) ? `${sd} – ${ed} ${MON[em - 1]}` : `${sd} ${MON[sm - 1]} – ${ed} ${MON[em - 1]}`;
+}
