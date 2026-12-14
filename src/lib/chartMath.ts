@@ -38,14 +38,14 @@ export function niceTicks(min: number, max: number, target = 4, baseline: Baseli
 /** How wide one bar may get: past this a bar reads as a block, not a mark. */
 export const BAND_MAX = 40;
 
-/** The ticks of a count axis from zero. A small count (a top under five)
- *  runs one past its peak in steps of one — one task a week on 0 · 1 · 2,
- *  so the bar stands at half height: not "maxed out" on a 0–1 axis, and
- *  not a quarter of an empty 0–4 plot either. Larger counts take niceTicks'
- *  whole steps. */
+/** The ticks of a count axis from zero. A small count (a top of four or
+ *  less) runs to its peak exactly in steps of one — one task a week on
+ *  0 · 1, not on 0 · 1 · 2 with half the plot empty above every bar (the
+ *  bar's own label says the number). Larger counts take niceTicks' whole
+ *  steps. */
 export function countTicks(min: number, max: number): number[] {
-  if (min < 0 || max >= 5) return niceTicks(min, max, 4, "zero", true);
-  const top = Math.floor(Math.max(0, max)) + 1;
+  if (min < 0 || max > 4) return niceTicks(min, max, 4, "zero", true);
+  const top = Math.max(1, Math.ceil(max));
   return Array.from({ length: top + 1 }, (_, i) => i);
 }
 
@@ -88,9 +88,9 @@ const MONDAY0 = 4;
 export type TimeBucket = "day" | "week" | "month" | "quarter" | "year";
 
 /** The shortest run of buckets a date-bucketed bar chart shows, ending at
- *  the current period: two weeks of data in a run of eight reads as a quiet
- *  start, two bars alone as a broken chart. */
-export const MIN_BUCKETS: Record<TimeBucket, number> = { day: 14, week: 8, month: 6, quarter: 4, year: 5 };
+ *  the current period: two bars alone read as a broken chart, but a run of
+ *  empty weeks before them is most of the plot spent on nothing. */
+export const MIN_BUCKETS: Record<TimeBucket, number> = { day: 7, week: 4, month: 4, quarter: 4, year: 4 };
 
 /** Each bucket as a run of whole numbers, and back, and the bucket a date falls in. */
 const BUCKETS: Record<TimeBucket, { index: (x: string) => number; key: (i: number) => string; of: (day: string) => string }> = {
@@ -164,6 +164,16 @@ export function timeAxis(xs: string[], today: string | null, max = 120): string[
   const out: string[] = [];
   for (let i = start; i <= end; i++) out.push(b.key(i));
   return out;
+}
+
+/** A bar chart's x axis: date buckets start at the first one holding a
+ *  value (empty periods before the data are a blank half-chart), then run on
+ *  to now over at least MIN_BUCKETS (timeAxis). Categories are left alone.
+ *  `xs` must be sorted. */
+export function barAxis(xs: string[], hasValue: (x: string) => boolean, today: string | null): string[] {
+  if (!timeBucket(xs)) return xs;
+  const first = xs.findIndex(hasValue);
+  return timeAxis(first > 0 ? xs.slice(first) : xs, today);
 }
 
 /** A value short enough to sit on top of a bar: 950, 1.2k, 12k, 3.4M. */

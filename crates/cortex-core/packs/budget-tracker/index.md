@@ -20,10 +20,6 @@ stats:
   - {label: Net worth, source: collections/accounts, agg: sum, field: balance, filter: "active == true", format: currency}
 ```
 
-::: columns 1 2 1
-
-## Quick actions
-
 ```cortex-button
 label: New expense
 action: add-row
@@ -47,6 +43,8 @@ collection: transfers
 values: {date: "{{today}}"}
 open: true
 ```
+
+::: columns 1 2 1
 
 ## Budgets
 

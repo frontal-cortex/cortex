@@ -130,25 +130,20 @@ function markSizeFor(dayW: number, month: boolean, touch: boolean): number {
 
 /** The year view: a pinned column for the names (and the heatmap's weekday
  *  margin), then a column per week. A cell grows with the room up to a
- *  ceiling; below a readable floor the weeks scroll under the names. */
+ *  ceiling; below a readable floor the weeks scroll under the names. The
+ *  pixels whole cells leave over go to the name column (up to its ceiling),
+ *  so the weeks end on the view's right edge, where its key and bar end. */
 export const HEAT_MIN = 10;
-export const HEAT_MAX = 18;
+export const HEAT_MAX = 22;
 export function yearLayout(width: number, weeks: number, nameChars: number): { nameW: number; cell: number; gap: number; scroll: boolean } {
-  const nameW = nameNeed(width, nameChars);
-  const room = Math.max(0, width - nameW);
+  const need = nameNeed(width, nameChars);
+  const room = Math.max(0, width - need);
   const gap = room / weeks >= 14 ? 3 : 2;
   const fit = Math.floor((room - (weeks - 1) * gap) / weeks);
-  return { nameW, cell: Math.max(HEAT_MIN, Math.min(HEAT_MAX, fit)), gap, scroll: fit < HEAT_MIN };
-}
-
-/** A habit's week in its year strip: nothing to say yet (every day ahead),
- *  nothing asked of it (not scheduled, or before it began), or how much of
- *  what it asked for was done, 0–4. */
-export function weekLevel(cells: string[], target: number): number | "future" | "off" {
-  if (cells.every((c) => c === "future")) return "future";
-  if (cells.every((c) => c === "off" || c === "future")) return "off";
-  const done = cells.filter((c) => c === "done").length;
-  return done === 0 ? 0 : Math.max(1, Math.min(4, Math.ceil((4 * done) / Math.max(1, Math.min(target, 7)))));
+  const cell = Math.max(HEAT_MIN, Math.min(HEAT_MAX, fit));
+  const scroll = fit < HEAT_MIN;
+  const spare = scroll ? 0 : room - weeks * cell - (weeks - 1) * gap;
+  return { nameW: need + Math.min(spare, Math.max(0, NAME_MAX - need)), cell, gap, scroll };
 }
 
 /** Day numbers kept when a month is too narrow for all of them: the 1st,
@@ -183,20 +178,6 @@ export function monthColumns(days: string[]): { col: number; month: number }[] {
   });
   if (days.length && (out[0]?.col ?? Infinity) >= 3) out.unshift({ col: 0, month: Number(days[0].slice(5, 7)) - 1 });
   return out;
-}
-
-/** Three months, in weeks: the least a year view shows. */
-export const YEAR_MIN_WEEKS = 13;
-
-/** The first week a year view opens on, from each day's count of things done
- *  (Monday first): the week of the first log, so a young tracker is not a
- *  year of empty squares, but never fewer than three months before the end.
- *  Nothing logged: the whole range. */
-export function yearFirstWeek(done: number[]): number {
-  const first = done.findIndex((n) => n > 0);
-  if (first < 0) return 0;
-  const weeks = Math.ceil(done.length / 7);
-  return Math.max(0, Math.min(Math.floor(first / 7), weeks - YEAR_MIN_WEEKS));
 }
 
 /** The days of a sideways-scrolled grid that are in view beside the pinned

@@ -78,20 +78,25 @@
   font-weight: 500;
 }
 
-/* Reveal-on-hover: the way in when the line is empty or the panel is closed. */
+/* The way in: a small chevron (a + on an empty line) right after the last
+   item, always shown — on touch too — so the line reads as something that
+   opens; its words ("Properties", "Hide properties") come up under the
+   pointer, on focus and while open. */
 .metaHint {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  margin-left: auto;
   color: var(--text-tertiary);
-  opacity: 0;
-  transition: opacity 0.12s ease;
   white-space: nowrap;
 }
-.meta:hover .metaHint,
-.meta:focus-visible .metaHint,
-.metaOpen .metaHint { opacity: 1; }
+.metaHintText {
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.meta:hover .metaHintText,
+.meta:focus-visible .metaHintText,
+.metaOpen .metaHintText { opacity: 1; }
+.meta:hover .metaHint { color: var(--text-secondary); }
 
 .chevron { display: inline-flex; transition: transform 0.12s ease; }
 .chevronOpen { transform: rotate(90deg); }
@@ -123,7 +128,7 @@
   box-sizing: border-box;
 }
 
-.propRow:hover {
+.propRow:not(.propRowComputed):hover {
   background: var(--bg-hover);
 }
 
@@ -293,13 +298,17 @@
   accent-color: var(--accent);
 }
 
-/* A computed value (created / edited time and by): shown, never edited. */
+/* A computed value (created / edited time and by): shown, never edited, so
+   it answers no pointer — no row or value fill, the arrow cursor — and sits
+   in the secondary tone where an editable value is in the primary. */
 .readonly {
   display: block;
   padding: 3px 7px;
   font-size: var(--text-sm);
   color: var(--text-secondary);
+  cursor: default;
 }
+.propRowComputed .propLabel { cursor: default; }
 
 /* "3 empty properties" and "Add a property": one line of actions under the
    list, not two more rows of it — side by side, a step below the grid, in

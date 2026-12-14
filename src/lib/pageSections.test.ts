@@ -20,19 +20,19 @@ test("blank lines are not content; text, links, tables and images are", () => {
 
 test("the about section is the text after the page's own views", () => {
   const doc = [h("t", "Intro"), views("v"), p("e"), h("h", "How"), p("a", "One row per task."), p("b", "More."), p("z")];
-  assert.deepEqual(aboutSection(doc, "tasks"), { afterId: "v", leadId: "a", ids: ["e", "h", "a", "b", "z"] });
+  assert.deepEqual(aboutSection(doc, "tasks"), { afterId: "v", ids: ["e", "h", "a", "b", "z"] });
 });
 
 test("a dashboard under the views stays in sight: the section is the prose after it", () => {
   const cols: PageBlock = { id: "c", type: "columnList", children: [{ id: "c1", type: "column", children: [p("x", "Your habits")] }] };
   const doc = [views("v"), cols, h("h", "Charts"), { id: "w", type: "cortexView" }, p("a", "Every habit is a row."), p("b", "Tick one.")];
-  assert.deepEqual(aboutSection(doc, "habits"), { afterId: "w", leadId: "a", ids: ["a", "b"] });
+  assert.deepEqual(aboutSection(doc, "habits"), { afterId: "w", ids: ["a", "b"] });
   assert.equal(aboutSection([views("v"), p("a", "intro"), { id: "w", type: "cortexView" }], "habits"), null);
 });
 
 test("views naming this collection count; another collection's do not", () => {
   assert.equal(aboutSection([views("v", "books"), p("a", "x")], "tasks"), null);
-  assert.equal(aboutSection([views("v", "tasks"), p("a", "x")], "tasks")?.leadId, "a");
+  assert.deepEqual(aboutSection([views("v", "tasks"), p("a", "x")], "tasks")?.ids, ["a"]);
 });
 
 test("no section when only blank lines follow the views, or there are none", () => {
@@ -40,8 +40,8 @@ test("no section when only blank lines follow the views, or there are none", () 
   assert.equal(aboutSection([p("a", "x")], "tasks"), null);
 });
 
-test("a section of headings only leads with its heading", () => {
-  assert.equal(aboutSection([views("v"), h("h", "Notes")], "tasks")?.leadId, "h");
+test("a section of headings only is still a section", () => {
+  assert.deepEqual(aboutSection([views("v"), h("h", "Notes")], "tasks")?.ids, ["h"]);
 });
 
 test("nested blocks belong to the section", () => {

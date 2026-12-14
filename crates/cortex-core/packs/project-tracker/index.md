@@ -38,18 +38,6 @@ views:
   filter: status == 'done' and completed != ''
 ---
 
-::: columns 1 2
-
-## Quick add
-
-```cortex-button
-label: New project
-action: add-row
-collection: projects
-values: {status: active, priority: p2, start: "{{today}}"}
-open: true
-```
-
 ```cortex-button
 label: New milestone
 action: add-row
@@ -57,10 +45,6 @@ collection: milestones
 values: {date: "{{today+7}}"}
 open: true
 ```
-
-:::
-
-## At a glance
 
 ```cortex-view
 source: collections/projects
@@ -71,8 +55,6 @@ stats:
   - {label: Milestones this month, source: collections/milestones, agg: count, filter: "date >= @month and date < @month+1"}
   - {label: Finished this year, source: collections/projects, agg: count, filter: "status == 'done' and completed >= @year"}
 ```
-
-::: end
 
 ```cortex-views
 collection: projects

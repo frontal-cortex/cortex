@@ -182,8 +182,8 @@
 }
 
 .viewTypeCaret {
-  color: var(--text-tertiary);
-  font-size: var(--text-xs);
+  display: inline-flex;
+  color: var(--text-secondary);
 }
 
 .viewTypeMenu {
@@ -299,6 +299,9 @@
   /* One side padding for headers and cells, so a label starts where its
      values do (DataTable's CELL_PAD budgets the same). */
   --cell-pad-x: var(--space-2);
+  /* What the table sits on — the page, a peek, a card — so the pinned cells
+     and the summary paint that surface, not a band of another grey. */
+  --table-bg: var(--surface, var(--bg-panel));
   width: max-content;
   min-width: 100%;
   border-collapse: separate;
@@ -325,7 +328,11 @@
   font-size: var(--text-xs);
   letter-spacing: 0;
   padding: 6px var(--cell-pad-x);
-  border-bottom: 1px solid var(--border);
+  /* The header's rule is drawn inside every cell (an inset on its last
+     pixel) rather than as a border: the pinned cells cannot keep a border
+     under their sticky paint, and one recipe for all keeps the line level. */
+  border-bottom: 0;
+  box-shadow: inset 0 -1px 0 var(--border);
   white-space: nowrap;
   position: relative;
 }
@@ -387,9 +394,11 @@
 }
 
 /* The first column is the tick that selects a row, the second the title.
-   Both stay put while the rest scrolls sideways, opaque and above what
-   passes under them (a column's resize grip included); they keep the row's
-   rule, so the line under a row runs unbroken. */
+   Both stay put while the rest scrolls sideways, above what passes under
+   them (a column's resize grip included); they keep the row's rule, so the
+   line under a row runs unbroken. The title paints the table's surface;
+   the tick only once something can pass under it, so at rest it is never
+   a band beside the rows. */
 .table th:first-child,
 .table td:first-child,
 .table th:nth-child(2),
@@ -397,22 +406,17 @@
   position: sticky;
   left: 0;
   z-index: 2;
-  background: var(--bg-app);
+}
+.table th:nth-child(2),
+.table td:nth-child(2),
+:where(.tableScrolled) .table th:first-child,
+:where(.tableScrolled) .table td:first-child {
+  background: var(--table-bg);
 }
 
 .table th:nth-child(2),
 .table td:nth-child(2) {
   left: 28px;
-}
-
-/* The header's rule under the pinned tick and title is drawn inside those
-   cells (an inset shadow on the row's last pixel, where the other cells'
-   border falls): their own border went missing under the sticky paint, so
-   the line started at the third column. */
-.table th:first-child,
-.table th:nth-child(2) {
-  border-bottom: 0;
-  box-shadow: inset 0 -1px 0 var(--border);
 }
 
 /* The title is the one column without a width, so a table narrower than
@@ -469,7 +473,7 @@
 }
 
 .table tr.rowSelected td {
-  background: color-mix(in srgb, var(--accent) 7%, var(--bg-app));
+  background: color-mix(in srgb, var(--accent) 7%, var(--table-bg));
 }
 
 /* The row open in the side peek: the active surface and an accent bar on
@@ -483,8 +487,8 @@
 }
 /* Where the ticks hang in the page's gutter the row starts at its title,
    and so does the mark. */
-.tableGutter .table tr.rowPeeked td.selectCol {
-  background: var(--bg-app);
+.tableGutter .tableWrap:not(.tableScrolled) .table tr.rowPeeked td.selectCol {
+  background: transparent;
   box-shadow: none;
 }
 .tableGutter .table tr.rowPeeked td:nth-child(2) {
@@ -718,17 +722,30 @@
 }
 
 /* Columns a dashboard column had no room for: the count, at the header's
-   right end, names them on hover. */
+   right end, names them on hover and opens the properties list — so it
+   looks pressable, an outlined chip, not a tag. */
 .moreCols {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
   padding: 0 6px;
+  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  background: var(--bg-hover);
+  background: transparent;
   color: var(--text-secondary);
+  font: inherit;
   font-size: var(--text-xs);
   font-weight: 500;
   white-space: nowrap;
   cursor: help;
+}
+button.moreCols {
+  cursor: pointer;
+}
+button.moreCols:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-focus);
+  color: var(--text-primary);
 }
 
 /* A fitted table fills its column, laid out fixed from its <colgroup>: the
@@ -985,6 +1002,20 @@
   white-space: nowrap;
 }
 
+/* Under a pointer it waits for its lane to be pointed at: one "+ New task
+   in …" under every lane beside the tab bar's "New task" was three ways to
+   do one thing at rest. A phone, with nothing to hover, keeps it. */
+@media (hover: hover) {
+  :root:not([data-viewport="phone"]) .boardAdd {
+    opacity: 0;
+    transition: opacity var(--motion-fast) ease;
+  }
+  :root:not([data-viewport="phone"]) .boardCol:hover .boardAdd,
+  :root:not([data-viewport="phone"]) .boardAdd:focus-visible {
+    opacity: 1;
+  }
+}
+
 /* The gallery's button sits under the cards, not against them. */
 .gallery + .newRowBtn {
   margin-top: var(--space-2);
@@ -1012,9 +1043,11 @@
   max-width: 260px;
   min-height: 60px;
   flex: 1 1 200px;
-  /* Lanes sit on the sidebar tone so white cards lift by tone, not shadow. */
+  /* Lanes are a faint tint of whatever they sit on, so cards lift by tone,
+     not shadow — in a desktop palette too, where the sidebar tone is the
+     page's own and the lanes vanished. */
   padding: var(--space-2);
-  background: var(--bg-sidebar);
+  background: color-mix(in srgb, var(--bg-hover) 55%, transparent);
   border-radius: var(--radius-md);
   outline: 2px dashed transparent;
   outline-offset: 2px;
@@ -1063,7 +1096,8 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  background: var(--bg-panel);
+  background: var(--bg-raised, var(--bg-panel));
+  --surface: var(--bg-raised, var(--bg-panel));
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: var(--space-2) var(--space-3) var(--space-3);
@@ -1085,8 +1119,19 @@
   position: absolute;
   top: 4px;
   right: 4px;
+  z-index: 1;
   display: flex;
   gap: 2px;
+  border-radius: var(--radius-sm);
+}
+
+/* The open and delete buttons sit over the title's end while the card is
+   pointed at, on the card's own surface, instead of the title wrapping
+   early around room kept for them at rest. */
+.boardCard:hover .cardActions,
+.galleryCompact:hover .cardActions {
+  background: inherit;
+  padding-left: 4px;
 }
 
 .cardOpen,
@@ -1126,7 +1171,6 @@
   font-weight: 500;
   color: var(--text-primary);
   margin-bottom: var(--space-1);
-  padding-right: 40px; /* clear the action buttons */
   cursor: pointer;
 }
 
@@ -1141,17 +1185,31 @@
   margin-bottom: var(--space-1);
 }
 
-/* A field is one fixed-height line, label then value, so a chip row and a
-   text row are the same height and every value starts at one x. */
-.boardCardField {
+/* A card in a lane of finished work. */
+.boardCardTitle.cardTitleDone,
+.boardCardTitleOpen.cardTitleDone {
+  color: var(--text-secondary);
+}
+.boardCardTitleOpen.cardTitleDone:hover {
+  color: var(--accent);
+}
+
+/* A card's fields: one line each, label then value, the labels in one
+   column as wide as the longest of them (capped), so every value starts at
+   one x and a short "Due" does not hold a third of the card. */
+.cardFields {
   display: grid;
-  grid-template-columns: minmax(56px, 34%) minmax(0, 1fr);
+  grid-template-columns: fit-content(56px) minmax(0, 1fr);
+  grid-auto-rows: minmax(24px, auto);
   align-items: center;
-  gap: var(--space-2);
-  min-height: 24px;
+  column-gap: var(--space-3);
   min-width: 0;
   font-size: var(--text-sm);
   color: var(--text-primary);
+}
+
+.boardCardField {
+  display: contents;
 }
 
 .boardCardField > :last-child {
@@ -1633,7 +1691,8 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   overflow: hidden;
-  background: var(--bg-panel);
+  background: var(--bg-raised, var(--bg-panel));
+  --surface: var(--bg-raised, var(--bg-panel));
 }
 
 .galleryCard:hover .cardActions {
@@ -1978,7 +2037,7 @@
 /* Grouped table: one section per group value, foldable, with its own add row. */
 .groupRow td {
   padding: 0;
-  background: var(--bg-app);
+  background: var(--table-bg);
   border-bottom: 1px solid var(--border);
 }
 
@@ -2055,7 +2114,7 @@
   border-bottom: none;
   border-top: 1px solid var(--border);
   padding: 2px var(--space-2);
-  background: var(--bg-app);
+  background: var(--table-bg);
 }
 
 /* No calculation chosen yet: the row is only the "Calculate" prompts that
@@ -2116,8 +2175,9 @@
 }
 
 .summaryCaret {
-  font-size: var(--text-2xs);
-  opacity: 0.6;
+  display: inline-flex;
+  align-self: center;
+  opacity: 0.7;
 }
 
 .summaryMenu {
@@ -2617,7 +2677,7 @@
 /* ── Grouped sections: per-group summaries ─────────────────────────────────── */
 .groupSummaryRow td {
   padding: 2px var(--space-2);
-  background: var(--bg-app);
+  background: var(--table-bg);
   border-bottom: 1px solid var(--border);
 }
 .groupSummaryInline {
@@ -2699,6 +2759,27 @@
   min-width: 0;
   max-width: none;
 }
+/* A compact card's share as a bar the card's width (CardMeter). */
+.cardMeter {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.meterTrack {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--bg-active);
+  overflow: hidden;
+}
+.meterFill {
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.meterHigh {
+  background: var(--warning, var(--git-dirty));
+}
 .galleryLine {
   display: flex;
   align-items: center;
@@ -2729,7 +2810,8 @@
   flex: 1 1 calc((100% - (var(--stat-cols, 4) - 1) * var(--stat-gap)) / var(--stat-cols, 4) - 0.5px);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  background: var(--bg-panel);
+  background: var(--bg-raised, var(--bg-panel));
+  --surface: var(--bg-raised, var(--bg-panel));
   padding: var(--space-3);
   display: flex;
   flex-direction: column;
@@ -2842,6 +2924,29 @@
 :root[data-viewport="phone"] .statValue {
   min-height: 36px;
   font-size: 18px;
+}
+/* Narrow: the figure beside its label in a short tile (StatsView's
+   compactTiles), so a phone's checklist or a peeked page's view starts
+   near the top instead of under a wall of tall boxes. */
+.statsCompact {
+  --stat-gap: 8px;
+}
+.stats.statsCompact .statTile {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 56px;
+  padding: var(--space-2) var(--space-3);
+}
+.stats.statsCompact .statValue {
+  flex: 0 1 auto;
+  min-height: 0;
+  font-size: 20px;
+}
+.statsCompact .statLabel {
+  flex: 1 1 0;
+  min-width: 3em;
+  margin-top: 0;
 }
 .statError {
   border-style: dashed;

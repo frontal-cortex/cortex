@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { rankCardFields, leadField, isOverdue } from "./cardFields.ts";
+import { rankCardFields, leadField, isOverdue, isDoneValue } from "./cardFields.ts";
 
 const task = [
   { key: "title" },
@@ -60,4 +60,9 @@ test("a days-left count is recognised by its key", async () => {
   assert.ok(isDaysLeftField({ key: "Days to go" }));
   assert.ok(!isDaysLeftField({ key: "days" }));
   assert.ok(!isDaysLeftField({ key: "due" }));
+});
+
+test("a done-like status reads as finished", () => {
+  for (const v of ["done", "Done", " complete ", "Finished", "closed"]) assert.equal(isDoneValue(v), true, v);
+  for (const v of ["doing", "todo", "", "done soon"]) assert.equal(isDoneValue(v), false, v);
 });

@@ -300,7 +300,9 @@ export function PropertiesPanel({ frontmatter, notePath, lastEdit, expanded, onT
     if (item.name === CREATED || item.name === "publish") continue;
     const v = frontmatter[item.name];
     if (!hasValue(v)) continue;
-    const colorFor = (name: string) => item.options.find((o) => o.name === name)?.color ?? autoColor(name);
+    // Nested tags (`tour/linking`) take their root's hue, so a family reads as one.
+    const colorFor = (name: string) => item.options.find((o) => o.name === name)?.color
+      ?? autoColor(item.name === "tags" ? name.split("/")[0] : name);
     if (Array.isArray(v)) {
       for (const entry of v) {
         const name = String(entry);
@@ -351,7 +353,7 @@ export function PropertiesPanel({ frontmatter, notePath, lastEdit, expanded, onT
           {emptyLine && !expanded
             ? <PlusIcon size={11} />
             : <span className={`${styles.chevron} ${expanded ? styles.chevronOpen : ""}`}><ChevronRightIcon size={11} /></span>}
-          {hint}
+          <span className={styles.metaHintText}>{hint}</span>
         </span>
       </button>
 
@@ -361,7 +363,7 @@ export function PropertiesPanel({ frontmatter, notePath, lastEdit, expanded, onT
           const prompt = emptyPrompt(item.name, item.type);
           const fixed = isAuthorshipType(item.type) || item.type === "checkbox";
           return (
-          <div className={styles.propRow} key={item.name}>
+          <div className={`${styles.propRow} ${isAuthorshipType(item.type) ? styles.propRowComputed : ""}`} key={item.name}>
             <div className={styles.propLabel}>
               <span className={styles.propIcon}><PropIcon type={item.type} /></span>
               <span className={styles.propName} title={item.name}>{displayName(item.name)}</span>

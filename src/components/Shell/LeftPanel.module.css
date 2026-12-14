@@ -5,6 +5,7 @@
   min-width: var(--left-panel-width);
   height: 100%;
   background: var(--bg-sidebar);
+  --surface: var(--bg-sidebar);
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
@@ -166,27 +167,25 @@
   flex: 1;
   overflow-y: auto;
   padding: var(--space-2) 0 0;
-  /* A row moved to by the keyboard stops clear of the veil. */
-  scroll-padding-bottom: 40px;
+  /* A row moved to by the keyboard stops clear of the fade. */
+  scroll-padding-bottom: 28px;
   scrollbar-width: thin;
   scrollbar-color: var(--bg-active) transparent;
 }
-/* The last rows fade out above the footer instead of being sliced by its
-   border. A sticky veil rather than a mask: a mask would also clip the
-   context menus the rows open. Taller than a row (28px) so a row crossing
-   the edge dissolves whole; solid sidebar for its last 10px so no glyph
-   tops show on the border, and nothing but the sidebar's own surface (a
-   mixed colour shows as a strip). Its height is the room the final row
-   scrolls into, clear of the fade. */
+/* The last rows fade out over 24px above the footer instead of being sliced
+   by its border. A sticky veil in the sidebar's own colour, which on that
+   solid surface draws exactly what a mask would — and, unlike a mask, does
+   not clip the context menus the rows open. Its height is the room the
+   final row scrolls into, clear of the fade. */
 .treeArea::after {
   content: "";
   position: sticky;
   bottom: 0;
   z-index: 2;
   display: block;
-  height: 40px;
+  height: 24px;
   margin-top: var(--space-1);
-  background: linear-gradient(to bottom, transparent, var(--bg-sidebar) calc(100% - 10px));
+  background: linear-gradient(to bottom, transparent, var(--bg-sidebar));
   pointer-events: none;
 }
 

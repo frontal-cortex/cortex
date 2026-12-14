@@ -9,7 +9,7 @@ import { useState, useEffect, useMemo, useRef, useCallback, type ReactNode } fro
 import { commands, ViewTable, ChartResult, StatsResult, ViewDef, ViewType } from "../../lib/commands";
 import { VIEW_TYPES, defaultViewOfType, viewFromSpec, specFromView } from "../../lib/database";
 import {
-  DataTable, BoardView, CalendarView, GalleryView, ListView, MiniChart, StatsView, BoardSetup, MissingCollection, missingCollection, NoMatch, EmptyView, COMPACT_BELOW,
+  DataTable, BoardView, CalendarView, GalleryView, ListView, MiniChart, StatsView, BoardSetup, MissingCollection, missingCollection, NoMatch, EmptyView, COMPACT_BELOW, ViewHasNewContext,
   newRowId, today, seedFromFilter, searchRows,
 } from "./CortexViewBlock";
 import { ViewToolbar } from "./ViewToolbar";
@@ -201,6 +201,8 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing, emb
   // A page whose own button already adds this collection's rows ("Quick add")
   // keeps that one: the view's primary would be a second, louder copy.
   const pageCreates = usePageCreates(rootNode, collection);
+  // A table's "N hidden" pressed: the toolbar opens its properties list.
+  const [showColumns, setShowColumns] = useState(false);
   // A row made from here opens straight away with its title selected, so
   // typing names it. Left in place, an Untitled row in a tracker or a gallery
   // had no field to rename it from.
@@ -307,10 +309,13 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing, emb
           onSearchChange={setSearch}
           searchRef={searchRef}
           compact={compact}
+          showColumns={showColumns}
+          onColumnsShown={() => setShowColumns(false)}
         />
       )}
 
       <div className={styles.content}>
+       <ViewHasNewContext.Provider value={!pageCreates}>
        <ErrorBoundary inline label={`the ${active.name} view`} key={`${activeIdx}:${active.type}`}>
         {error && (missingCollection(error)
           ? <MissingCollection name={missingCollection(error)!} />
@@ -348,9 +353,11 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing, emb
                         ? <ListView table={shown} spec={activeSpec} source={source} onChanged={reload} onFind={focusSearch} />
                       : active.type === "timeline"
                         ? <TimelineView table={shown} spec={activeSpec} source={source} onStartChange={(f) => updateActive({ ...active, start: f })} />
-                        : <DataTable table={shown} spec={activeSpec} source={source} onChanged={reload} onSpecChange={onSpecChange} onFind={focusSearch} gutter quiet={embedded} />)
+                        : <DataTable table={shown} spec={activeSpec} source={source} onChanged={reload} onSpecChange={onSpecChange} onFind={focusSearch} gutter quiet={embedded}
+                            onShowColumns={() => setShowColumns(true)} />)
               : loading ? <div className={styles.stub}>Loading…</div> : null)}
        </ErrorBoundary>
+       </ViewHasNewContext.Provider>
       </div>
     </div>
   );

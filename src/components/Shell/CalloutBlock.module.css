@@ -5,7 +5,9 @@
 .callout {
   box-sizing: border-box;
   width: 100%;
-  background: color-mix(in srgb, var(--callout-tint) 55%, var(--bg-panel));
+  /* Also what a table inside it pins its columns on (tokens.css --surface). */
+  --surface: color-mix(in srgb, var(--callout-tint) 55%, var(--bg-panel));
+  background: var(--surface);
   border: 1px solid var(--callout-tint);
   display: flex;
   gap: var(--space-2);

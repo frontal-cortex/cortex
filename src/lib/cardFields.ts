@@ -53,6 +53,12 @@ export function leadField<T extends CardField>(fields: T[], group?: string | nul
 
 const DONE_VALUE = /^(done|complete|completed|closed|cancell?ed|dropped|archived|finished)$/i;
 
+/** A status that means the work is over ("Done", "Finished"): a board's
+ *  lane of these reads quieter than the lanes still in play. */
+export function isDoneValue(status: string): boolean {
+  return DONE_VALUE.test(status.trim());
+}
+
 /** A due day that has passed on a row that is not finished: the view should
  *  flag it. `day` and `today` are `YYYY-MM-DD`; `status` is the row's status
  *  text, empty when it has none. */

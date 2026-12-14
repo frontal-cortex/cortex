@@ -38,13 +38,16 @@ interface Props {
   /** A page of the app (Settings, Templates) rather than a note is showing:
    *  page-only actions (focus mode) have nothing to act on. */
   appPage?: boolean;
+  /** Close the app page (Settings) — on a phone the bar carries its Done,
+   *  so the page doesn't stack a second toolbar under this one. */
+  onDone?: () => void;
 }
 
 export function TopBar({
   vaultName, breadcrumb, pageTitle, status, syncing, hasRemote, canBack, canForward, onBack, onForward,
   onSync, onOpenGraph, onOpenSwitcher, onToday, onQuickCapture,
   leftOpen, rightOpen, onToggleLeft, onToggleRight, onToggleMonk,
-  commentsOpen, unresolvedComments, hasNote, onToggleComments, appPage = false,
+  commentsOpen, unresolvedComments, hasNote, onToggleComments, appPage = false, onDone,
 }: Props) {
   const ahead = status?.ahead ?? 0;
   const behind = status?.behind ?? 0;
@@ -82,7 +85,9 @@ export function TopBar({
         {/* Three groups, divided: making things, finding things, and the
             panes around the page. Only what can act here is drawn, and the
             groups end on the bar's right edge whatever their count. */}
-        <div className={styles.group}>
+        {/* A phone keeps the sidebar toggle, search and "…": making things
+            moves into the menu. */}
+        <div className={`${styles.group} ${styles.phoneHidden}`}>
           <IconButton onClick={onToday} label="Today's note" shortcut="today"><TodayIcon size={15} /></IconButton>
           <IconButton onClick={onQuickCapture} label="Quick capture" shortcut="quick-capture"><SparkleIcon size={15} /></IconButton>
         </div>
@@ -129,6 +134,8 @@ export function TopBar({
             the page (comments, sync, the graph) waits behind "…". */}
         <PhoneMore
           items={[
+            { label: "Today's note", icon: <TodayIcon size={15} />, run: onToday },
+            { label: "Quick capture", icon: <SparkleIcon size={15} />, run: onQuickCapture },
             ...(hasNote ? [{
               label: unresolvedComments ? `Comments (${unresolvedComments} open)` : "Comments",
               icon: <CommentIcon size={15} />, on: commentsOpen, run: onToggleComments,
@@ -138,6 +145,7 @@ export function TopBar({
           ]}
           badge={(hasNote && unresolvedComments > 0) || unsynced}
         />
+        {onDone && <button className={styles.done} onClick={onDone}>Done</button>}
       </div>
     </header>
   );

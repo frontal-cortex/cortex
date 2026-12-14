@@ -1,14 +1,14 @@
-/* A button block: a tonal button from the shared system (styles/buttons.css
-   `btn btn-tonal` — the accent as a wash, accent text, an accent hairline). Of the
-   four variants it is the tool beside the data; the one solid accent on a
-   page stays with that page's own main action. This module only lays it
-   out. Its edit affordance is a small badge on its corner, out of the flow.
+/* A button block: a secondary button from the shared system
+   (styles/buttons.css `btn btn-secondary` — a neutral outline, the primary
+   label, its action icon in the accent). The one solid accent on a page
+   stays with that page's own main action. This module only lays it out.
+   Its edit affordance is a small badge on its corner, out of the flow.
 
-   Consecutive button blocks pack into one row (the `.bn-block-outer:has(…
-   cortexButton)` rule in index.css; in a column and on a phone, the
-   equal-width row below). The root carries `data-run` (how many buttons
-   share the row) and, for one that adds rows, `data-creates` (the
-   collection). */
+   Consecutive button blocks sit side by side at their own width, wrapping
+   (the `.bn-block-outer:has(… cortexButton)` inline-block rule in
+   index.css), in a column as anywhere else. The root carries `data-run`
+   (how many buttons share the row) and, for one that adds rows,
+   `data-creates` (the collection). */
 
 .wrap {
   position: relative;
@@ -20,6 +20,7 @@
 }
 
 .pill { max-width: 100%; }
+.pill > svg { color: var(--accent); }
 .pill > span {
   min-width: 0;
   overflow: hidden;
@@ -32,85 +33,53 @@
   border-style: dashed;
   border-color: var(--danger);
 }
+.pillBroken > svg { color: inherit; }
 
-/* ── A row of quick actions ──────────────────────────────────────────────────
-   In a column (a dashboard's side), and anywhere on a phone, a run of
-   consecutive buttons is one row of equal shares, never under 120px: a
-   wrapping flex row in which every other block takes a whole line (BlockNote
-   spaces blocks with padding, not margins, so nothing that used to collapse
-   is doubled). A run of two or three is all on one line when it fits and
-   one per line when it doesn't — never 2 + 1 with a lone wide one. That is
-   the flex-basis below: zero (shares) while the row is at least the run's
-   width (`--run-min`, set from `data-run`), huge (a line each) under it.
-   Longer runs simply wrap. */
-:global(.bn-block-outer:has(> .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="column"]) > .bn-block > .bn-block-group:has(> .bn-block-outer > .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="cortexButton"])),
+/* ── A run of buttons on a phone ─────────────────────────────────────────────
+   Two or three consecutive buttons share one line in equal parts, never one
+   per line (three 44px slabs push the page's data below the fold); a longer
+   run fills lines of three. A share is narrow, so its icon sits over its
+   label, like the home screen's quick actions. A button alone keeps its own
+   width. The row is a wrapping flex row in which every other block takes a
+   whole line (BlockNote spaces blocks with padding, not margins, so nothing
+   that used to collapse is doubled). */
 :root[data-viewport="phone"] :global(.bn-block-group:has(> .bn-block-outer > .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="cortexButton"])) {
   display: flex;
   flex-wrap: wrap;
   column-gap: var(--space-2);
 }
-:global(.bn-block-outer:has(> .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="column"]) > .bn-block > .bn-block-group:has(> .bn-block-outer > .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="cortexButton"]) > .bn-block-outer:not(:has(> .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="cortexButton"]))),
 :root[data-viewport="phone"] :global(.bn-block-group:has(> .bn-block-outer > .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="cortexButton"]) > .bn-block-outer:not(:has(> .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="cortexButton"]))) {
   flex: 0 0 100%;
   min-width: 0;
 }
-:global(.bn-block-outer:has(> .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="column"]) > .bn-block > .bn-block-group > .bn-block-outer:has(> .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="cortexButton"])),
 :root[data-viewport="phone"] :global(.bn-block-group > .bn-block-outer:has(> .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="cortexButton"])) {
   display: block;
-  flex: 1 1 calc((var(--run-min, 0px) - 100%) * 999);
-  min-width: 120px;
+  flex: 0 1 auto;
+  min-width: 0;
   max-width: 100%;
   margin-right: 0;
 }
-/* 120px a button and the gaps between them. */
-:global(.bn-block-outer:has(> .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="cortexButton"]):has([data-run="2"])) { --run-min: calc(2 * 120px + var(--space-2)); }
-:global(.bn-block-outer:has(> .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="cortexButton"]):has([data-run="3"])) { --run-min: calc(3 * 120px + 2 * var(--space-2)); }
-/* A lone button in a desktop column keeps its own width; on a phone it
-   spans the line like the rest. */
-:root:not([data-viewport="phone"]) :global(.bn-block-outer:has(> .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="column"]) > .bn-block > .bn-block-group > .bn-block-outer:has(> .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="cortexButton"]):has([data-run="1"])) {
-  flex: 0 1 auto;
-  min-width: 0;
+:root[data-viewport="phone"] :global(.bn-block-group > .bn-block-outer:has(> .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="cortexButton"]):has([data-run="2"])) {
+  flex: 0 0 calc((100% - var(--space-2)) / 2);
 }
-/* The block content is a flex row (BlockNote's), so the button's frame has
-   to grow into it as well, or it hugs its label. */
-:global(.bn-block-outer:has(> .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="column"])) .wrap,
-:root[data-viewport="phone"] .wrap {
+:root[data-viewport="phone"] :global(.bn-block-group > .bn-block-outer:has(> .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="cortexButton"]):not(:has([data-run="1"])):not(:has([data-run="2"]))) {
+  flex: 0 0 calc((100% - 2 * var(--space-2)) / 3);
+}
+/* The block content is a flex row (BlockNote's), so a share's frame has to
+   grow into it as well, or it hugs its label. */
+:root[data-viewport="phone"] .wrap:not([data-run="1"]) {
   display: flex;
   flex: 1 1 auto;
   min-width: 0;
 }
-:global(.bn-block-outer:has(> .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="column"])) .pill,
-:root[data-viewport="phone"] .pill {
+:root[data-viewport="phone"] .wrap:not([data-run="1"]) .pill {
   flex: 1;
   min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 6px;
 }
-
-/* ── A column of nothing but headings and buttons ────────────────────────────
-   ("## Quick add" and its buttons beside a row of stat tiles.) Side by side,
-   it takes the width of its buttons — one equal-width row under its heading
-   — and the neighbour takes the rest, instead of a third of the page with
-   two small buttons in its corner and a dead block under them. A grid, not
-   the flex row: a wrapping flex row's natural width counts the heading as
-   if it sat beside the buttons. Its top is the neighbour's: columns start
-   together, both with their heading. Stacked (a narrow pane, a phone), it is
-   a column like any other. */
-@container (width > 800px) {
-  :root:not([data-viewport="phone"]) :global(.bn-block-outer:has(> .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="column"]):has(> .bn-block > .bn-block-group > .bn-block-outer > .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="cortexButton"]):not(:has(> .bn-block > .bn-block-group > .bn-block-outer > .bn-block > .bn-block-content:not([data-content-type="heading"]))):not(:has(> .bn-block > .bn-block-group > .bn-block-outer > .bn-block > .bn-react-node-view-renderer > .bn-block-content:not([data-content-type="cortexButton"])))) {
-    flex: 0 1 auto !important;
-    max-width: 50%;
-  }
-  :root:not([data-viewport="phone"]) :global(.bn-block-outer:has(> .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="column"]):has(> .bn-block > .bn-block-group > .bn-block-outer > .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="cortexButton"]):not(:has(> .bn-block > .bn-block-group > .bn-block-outer > .bn-block > .bn-block-content:not([data-content-type="heading"]))):not(:has(> .bn-block > .bn-block-group > .bn-block-outer > .bn-block > .bn-react-node-view-renderer > .bn-block-content:not([data-content-type="cortexButton"]))) > .bn-block > .bn-block-group) {
-    display: grid;
-    grid-template-columns: repeat(var(--run-cols, 2), minmax(120px, 1fr));
-    gap: var(--space-1) var(--space-2);
-    align-items: center;
-  }
-  :root:not([data-viewport="phone"]) :global(.bn-block-outer:has(> .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="column"]):has(> .bn-block > .bn-block-group > .bn-block-outer > .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="cortexButton"]):not(:has(> .bn-block > .bn-block-group > .bn-block-outer > .bn-block > .bn-block-content:not([data-content-type="heading"]))):not(:has(> .bn-block > .bn-block-group > .bn-block-outer > .bn-block > .bn-react-node-view-renderer > .bn-block-content:not([data-content-type="cortexButton"]))) > .bn-block > .bn-block-group:has([data-run="1"])) { --run-cols: 1; }
-  :root:not([data-viewport="phone"]) :global(.bn-block-outer:has(> .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="column"]):has(> .bn-block > .bn-block-group > .bn-block-outer > .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="cortexButton"]):not(:has(> .bn-block > .bn-block-group > .bn-block-outer > .bn-block > .bn-block-content:not([data-content-type="heading"]))):not(:has(> .bn-block > .bn-block-group > .bn-block-outer > .bn-block > .bn-react-node-view-renderer > .bn-block-content:not([data-content-type="cortexButton"]))) > .bn-block > .bn-block-group:has([data-run="3"])) { --run-cols: 3; }
-  :root:not([data-viewport="phone"]) :global(.bn-block-outer:has(> .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="column"]):has(> .bn-block > .bn-block-group > .bn-block-outer > .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="cortexButton"]):not(:has(> .bn-block > .bn-block-group > .bn-block-outer > .bn-block > .bn-block-content:not([data-content-type="heading"]))):not(:has(> .bn-block > .bn-block-group > .bn-block-outer > .bn-block > .bn-react-node-view-renderer > .bn-block-content:not([data-content-type="cortexButton"]))) > .bn-block > .bn-block-group > .bn-block-outer:not(:has(> .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="cortexButton"]))) {
-    grid-column: 1 / -1;
-  }
-}
+:root[data-viewport="phone"] .wrap:not([data-run="1"]) .pill > span { max-width: 100%; }
 
 .edit {
   position: absolute;

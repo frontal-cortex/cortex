@@ -9,14 +9,21 @@
   /* The page column's width, read by the page and by the status line under
      it, so the two always share their edges (see .wide and .full). */
   --page-max: var(--page-width);
-  /* The fade over the scroller's foot, above the status line. */
-  --status-fade: var(--space-4);
+  /* The fade over the scroller's foot, above the status line: a few pixels,
+     enough to soften a line the edge cuts through. Taller, it dimmed whole
+     headings and backlinks that were in plain view. */
+  --status-fade: 4px;
+  /* The status line's own height (its padding and one line of its type). */
+  --status-height: calc(15px + 1.5 * var(--text-xs));
+  /* What the page paints, for what sits on it and must match it: a table's
+     pinned columns, a summary row (tokens.css --surface). */
+  --surface: var(--bg-panel);
   flex: 1;
   height: 100%;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--bg-panel);
+  background: var(--surface);
 }
 
 .empty {
@@ -173,10 +180,11 @@
   max-width: var(--page-max);
   margin: 0 auto;
   /* Above the title, room for the find bar to float clear of it (34px tall,
-     4px down: FindBar.module.css). Under the last block, room for the fade
-     over the scroller's foot and a gap under that, so the end of the page
-     comes to rest whole and clear of the status line. */
-  padding: 44px 0 calc(var(--status-fade) + var(--space-6));
+     4px down: FindBar.module.css). Under the last block, a status line's
+     height and a gap under that, so the end of the page — the last heading,
+     the backlinks — comes to rest whole, well clear of the fade and the
+     count. */
+  padding: 44px 0 calc(var(--status-height) + var(--space-6));
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -215,6 +223,9 @@
   outline: none;
   padding: 0;
   font-family: var(--font-prose);
+  /* Ysabeau's default figures are old-style: a dated title ("Mon 14 Dec
+     2026") bobbed up and down. Titles and headings take lining figures. */
+  font-variant-numeric: lining-nums;
   letter-spacing: -0.02em;
   line-height: 1.2;
 }
@@ -494,6 +505,7 @@
    belongs to the text it introduces. The space is in em of the heading. */
 .editorWrap :global([data-content-type="heading"]) {
   --level: 1.6em;
+  font-variant-numeric: lining-nums;
   padding-top: 0.95em;
   padding-bottom: 0.1em;
   line-height: 1.25;
@@ -697,7 +709,8 @@
   max-width: var(--page-max);
   margin: 0 auto;
   padding: 9px var(--page-inset) 6px;
-  background: var(--bg-panel);
+  height: var(--status-height);
+  background: var(--surface);
   font-size: var(--text-xs);
   color: var(--text-tertiary);
   text-align: right;
@@ -720,7 +733,7 @@
   left: 0;
   right: 0;
   height: var(--status-fade);
-  background: linear-gradient(to bottom, transparent, var(--bg-panel));
+  background: linear-gradient(to bottom, transparent, var(--surface));
   pointer-events: none;
 }
 .statusText {
@@ -793,6 +806,14 @@
    the hover-only header actions always shown. */
 :root[data-viewport="phone"] .docInner { padding-top: var(--space-4); }
 :root[data-viewport="phone"] .titleInput { font-size: 28px; }
+/* Stacked, a dashboard's columns put each section heading straight under
+   the last section's tiles or buttons: a column's first heading takes the
+   full gap above it, as any other does. Only the very first block on the
+   page (or of the first column of a first row) stays snug under the title. */
+:root[data-viewport="phone"] .wide .editorWrap :global([data-content-type="heading"]),
+:root[data-viewport="phone"] .wide .editorWrap :global(.bn-block-group > .bn-block-outer:first-child > .bn-block > [data-content-type="heading"]) { padding-top: var(--space-6); }
+:root[data-viewport="phone"] .wide .editorWrap :global(.bn-editor > .bn-block-group > .bn-block-outer:first-child > .bn-block > [data-content-type="heading"]),
+:root[data-viewport="phone"] .wide .editorWrap :global(.bn-editor > .bn-block-group > .bn-block-outer:first-child > .bn-block > .bn-block-group > .bn-block-outer:first-child > .bn-block > .bn-block-group > .bn-block-outer:first-child > .bn-block > [data-content-type="heading"]) { padding-top: 3px; }
 /* No gutter for the "add icon" button on a phone: it takes a slot before the
    title while the title area is in use. */
 :root[data-viewport="phone"] .iconBtnGroupEmpty { position: static; width: 0; overflow: hidden; }

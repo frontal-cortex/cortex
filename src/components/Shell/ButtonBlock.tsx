@@ -103,7 +103,7 @@ function Button({ block, editor }: { block: any; editor: any }) {
       data-creates={spec.action === "add-row" && spec.collection ? spec.collection : undefined}>
       <button
         type="button"
-        className={`btn btn-tonal ${styles.pill} ${!known ? styles.pillBroken : ""}`}
+        className={`btn btn-secondary ${styles.pill} ${!known ? styles.pillBroken : ""}`}
         onClick={press}
         aria-busy={busy}
         title={known ? describeButton(spec) : `Unknown action "${spec.action}"`}

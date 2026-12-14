@@ -11,6 +11,7 @@
   z-index: 50;
   display: flex;
   background: var(--bg-app);
+  --surface: var(--bg-app);
   color: var(--text-primary);
   overflow: hidden;
 }
@@ -296,6 +297,32 @@
   color: var(--text-secondary);
   line-height: 1.45;
 }
+/* The fold after a hint's first sentence: a quiet word, not a link. */
+.hintMore {
+  display: inline;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: var(--text-tertiary);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.hintMore:hover { color: var(--text-primary); }
+.hintMore:focus-visible { outline: var(--focus-ring); outline-offset: 1px; border-radius: 2px; }
+
+/* A row that does nothing under the current choices: it says why, and its
+   control steps back until you reach for it. */
+.inactiveNote {
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
+}
+.rowInactive .label { color: var(--text-secondary); }
+.rowInactive .control { opacity: 0.6; transition: opacity var(--motion-fast); }
+.rowInactive:is(:hover, :focus-within) .control { opacity: 1; }
+
 /* The key, after the label: hidden until the row is hovered or focused (or a
    search matches it). It takes the rest of the label line from a zero basis,
    so it never wraps to a line of its own; it elides instead. Its space is
@@ -377,7 +404,40 @@
 }
 .pathInputHead { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pathInputTail { flex-shrink: 0; }
-.inputNarrow { width: 96px; text-align: right; }
+/* A number with its unit inside the box, as wide as every other control. */
+.numberField {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-app);
+  padding-right: 8px;
+}
+.numberField:focus-within { border-color: var(--border-focus); }
+.numberInput {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: none;
+  outline: none;
+  padding: 5px 8px;
+  font: inherit;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+.numberUnit { font-size: var(--text-sm); color: var(--text-tertiary); }
+:root[data-viewport="phone"] .numberField { min-height: var(--tap-target); }
+
+/* Two settings of one key (field and direction) side by side. */
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+  width: 100%;
+}
 
 /* A value you read, not edit: plain text with no box, so it is plainly not
    a field; any way to change it is a button beside it. */
@@ -651,8 +711,8 @@
 .sectionPicker { display: none; }
 
 /* Phone: the nav becomes a strip of section chips above the content. The
-   top bar already says "Settings", so the rail's own title goes and its ×
-   joins the search row. */
+   top bar already says "Settings" and carries Done, so the rail's own title
+   and × go. */
 :root[data-viewport="phone"] .page { flex-direction: column; }
 :root[data-viewport="phone"] .nav {
   width: auto;
@@ -665,8 +725,7 @@
 }
 :root[data-viewport="phone"] .navHead { display: contents; }
 :root[data-viewport="phone"] .navTitle { display: none; }
-:root[data-viewport="phone"] .search { grid-row: 1; grid-column: 1; margin-right: 0; }
-:root[data-viewport="phone"] .closeBtn { grid-row: 1; grid-column: 2; margin: 0 var(--space-1) var(--space-2); }
+:root[data-viewport="phone"] .search { grid-row: 1; }
 /* Twelve sections never fit a strip at 390px: the nav is one full-width
    picker naming the section you are in, opening the system's own list. */
 :root[data-viewport="phone"] .navList { display: none; }
@@ -699,15 +758,9 @@
 }
 .sectionPicker select:focus-visible { outline: var(--focus-ring); outline-offset: -1px; border-radius: var(--radius-md); }
 .pickerChevron { position: absolute; right: 12px; display: inline-flex; color: var(--text-tertiary); pointer-events: none; }
-/* The search and its close share one 44px row. */
-:root[data-viewport="phone"] .search { height: var(--tap-target); margin-bottom: var(--space-2); }
-:root[data-viewport="phone"] .closeBtn {
-  height: var(--tap-target); padding: 0 var(--space-2); margin: 0 var(--space-1) var(--space-2);
-  color: var(--accent); font-size: var(--text-sm); font-weight: 500;
-}
-.closeDone { display: none; }
-:root[data-viewport="phone"] .closeIcon { display: none; }
-:root[data-viewport="phone"] .closeDone { display: inline; }
+/* The search takes the whole row: Done lives in the top bar. */
+:root[data-viewport="phone"] .search { grid-column: 1 / -1; height: var(--tap-target); margin-bottom: var(--space-2); margin-right: var(--space-3); }
+:root[data-viewport="phone"] .closeBtn { display: none; }
 /* One line with its middle elided, the same height as Copy beside it; a
    tap (PathValue) shows it whole. */
 :root[data-viewport="phone"] .pathRow { align-items: stretch; }

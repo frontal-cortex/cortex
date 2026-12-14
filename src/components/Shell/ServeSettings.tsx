@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { commands, ServeConfig, ServeStatus } from "../../lib/commands";
+import { Dropdown } from "./Dropdown";
 import styles from "./ServeSettings.module.css";
 
 export function ServeSettings() {
@@ -125,15 +126,17 @@ export function ServeSettings() {
 
       <div className={styles.group}>
         <div className={styles.groupTitle}>Who can sign in</div>
-        <select
+        {/* The shared select, as on every other Settings row: themed list,
+            drawn chevron (the native one was a 4px triangle). */}
+        <Dropdown
           className={styles.select}
           value={config.auth}
-          disabled={busy}
-          onChange={(e) => save({ auth: e.target.value as ServeConfig["auth"] })}
-        >
-          <option value="tailscale">Tailscale accounts</option>
-          <option value="token">Anyone with the pairing code</option>
-        </select>
+          options={[
+            { value: "tailscale", label: "Tailscale accounts" },
+            { value: "token", label: "Anyone with the pairing code" },
+          ]}
+          onChange={(v) => { if (!busy) save({ auth: v as ServeConfig["auth"] }); }}
+        />
 
         {config.auth === "tailscale" && (
           <label className={styles.field}>

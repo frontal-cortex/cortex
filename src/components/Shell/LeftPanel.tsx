@@ -8,7 +8,7 @@ import { commands } from "../../lib/commands";
 import { capabilities } from "../../lib/host";
 import {
   buildTree, buildCollectionNodes, attachCollections, flattenTree, displayTitle, folderNotePath,
-  ExplorerSort, SORT_FIELDS,
+  ExplorerSort, SORT_FIELDS, TreeNode,
 } from "../../lib/fileTree";
 import { useDropTarget } from "../../hooks/usePointerDrag";
 import { FileTree, LeafRow, ActionRow, TreeActions, A11yFor, NEW_NOTE_HINT, COLLECTION_DRAG } from "./FileTree";
@@ -243,20 +243,6 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
     setNewFolderIn(parentPath);
   }, [toggleDir, toggleSection]);
 
-  // One tree: folders, then the collections that live at each level (by their
-  // page's `parent:`, top level otherwise), then notes. Rows never appear.
-  const notesTree = useMemo(() => {
-    const { roots, underFolder } = buildCollectionNodes(notes);
-    return attachCollections(buildTree(notes, "notes/", dirs, explorerSort), roots, underFolder);
-  }, [notes, dirs, explorerSort]);
-  const templateTree = useMemo(() => buildTree(notes, "templates/", [], explorerSort), [notes, explorerSort]);
-  // Recent notes that still exist, in order — a renamed or trashed one drops out.
-  const recentNotes = useMemo(() => {
-    const byPath = new Map(notes.map((n) => [n.path, n]));
-    return recent.map((p) => byPath.get(p)).filter((n): n is NoteEntry => !!n);
-  }, [notes, recent]);
-
-
   // A pack's front page — Budget, Habits, Nutrition — is a database page with
   // nothing above it. They were below however many notes the tree happened to
   // hold, which on a phone is a scroll past everything to reach the thing you
@@ -268,7 +254,23 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
     [notes],
   );
 
-  const collectionCount = useMemo(() => new Set(notes.map((n) => n.path.match(/^collections\/([^/]+)\//)?.[1]).filter(Boolean)).size, [notes]);
+  // One tree: folders, then the collections that live at each level (by their
+  // page's `parent:`, top level otherwise), then notes. Rows never appear.
+  // Top-level collections already listed under Databases are left out, so a
+  // database is listed once; ones nested in a notes folder stay with it.
+  const notesTree = useMemo(() => {
+    const { roots, underFolder } = buildCollectionNodes(notes);
+    const listed = new Set(dashboards.map((n) => n.path));
+    const here = roots.filter((c) => !listed.has(c.path));
+    return attachCollections(buildTree(notes, "notes/", dirs, explorerSort), here, underFolder);
+  }, [notes, dirs, explorerSort, dashboards]);
+  const templateTree = useMemo(() => buildTree(notes, "templates/", [], explorerSort), [notes, explorerSort]);
+  // Recent notes that still exist, in order — a renamed or trashed one drops out.
+  const recentNotes = useMemo(() => {
+    const byPath = new Map(notes.map((n) => [n.path, n]));
+    return recent.map((p) => byPath.get(p)).filter((n): n is NoteEntry => !!n);
+  }, [notes, recent]);
+
 
   const handleDeleteCollection = useCallback(async (name: string) => {
     if (!window.confirm(`Move the collection "${name}" to the trash? Its rows, page and row templates go in one by one and can each be restored.`)) return;
@@ -334,6 +336,12 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
   }), [treeActions]);
 
   const notesCount = useMemo(() => notes.filter((n) => n.path.startsWith("notes/")).length, [notes]);
+  // The section counts what it shows: notes plus the collections left in its tree.
+  const treeCollectionCount = useMemo(() => {
+    const walk = (nodes: TreeNode[]): number =>
+      nodes.reduce((sum, n) => sum + (n.type === "collection" ? 1 : 0) + (n.type === "file" ? 0 : walk(n.children)), 0);
+    return walk(notesTree);
+  }, [notesTree]);
 
   // ── Getting started ────────────────────────────────────────────────────
 
@@ -731,7 +739,7 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
             <Section
               {...sectionProps("notes")}
               label="Notes"
-              count={notesCount + collectionCount}
+              count={notesCount + treeCollectionCount}
               actions={[
                 { title: NEW_NOTE_HINT, icon: <PlusIcon size={13} />, run: () => onNewNote() },
                 { title: "New folder", icon: <FolderPlusIcon size={13} />, run: () => requestNewFolder("notes/") },

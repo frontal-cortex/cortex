@@ -8,6 +8,7 @@
   z-index: 50;
   display: flex;
   background: var(--bg-app);
+  --surface: var(--bg-app);
   color: var(--text-primary);
   overflow: hidden;
 }
@@ -147,11 +148,12 @@
   box-shadow: var(--shadow-sm);
 }
 .tileEmoji { font-size: 28px; line-height: 1; }
-/* Its bottom edge stays above the chip row (which starts 30px up from the
-   tile's foot), so no chip ever sits on the picture. */
+/* A corner of the pack's icon: a hint of colour, small enough that the
+   view chips, not the art, are what the tile says. Its bottom edge stays
+   well above the chip row, so no chip ever sits on the picture. */
 .tileWatermark {
-  position: absolute; right: -6px; top: -14px;
-  font-size: 84px; line-height: 1; opacity: 0.13;
+  position: absolute; right: -4px; top: -10px;
+  font-size: 56px; line-height: 1; opacity: 0.1;
   transform: rotate(-12deg); pointer-events: none;
   transition: transform var(--motion-slow) ease;
 }
@@ -159,8 +161,8 @@
 .tileChips { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 4px; max-width: 100%; }
 .tileChip {
   display: inline-flex; align-items: center; gap: 4px;
-  padding: 0 7px; border-radius: 9px; line-height: 18px;
-  font-size: var(--text-2xs); font-weight: 500; white-space: nowrap;
+  padding: 0 7px; border-radius: 10px; line-height: 20px;
+  font-size: var(--text-xs); font-weight: 500; white-space: nowrap;
   background: var(--bg-panel);
   color: var(--text-secondary);
 }
@@ -295,10 +297,11 @@
 
 .gallery { display: flex; flex-direction: column; gap: var(--space-2); outline: none; border-radius: var(--radius-lg); }
 .gallery:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
-/* The shot in a fixed 16:10 frame, filling it from its top edge (no mat,
-   no letterbox), its foot fading into the frame so a cut mid-paragraph
-   reads as "more below" rather than a crop. Enlarge shows the whole
-   capture. */
+/* The shot in a frame at most 280px tall (16:10 when the column is
+   narrower than that), filling it from its top edge (no mat, no letterbox),
+   its foot fading into the frame so a cut reads as "more below" rather than
+   a crop. It is a taste of the template, not the page: Enlarge shows the
+   whole capture. */
 .galleryLabel {
   font-size: var(--text-2xs); font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase;
   color: var(--text-tertiary);
@@ -306,6 +309,7 @@
 .galleryMain {
   position: relative;
   aspect-ratio: 16 / 10;
+  max-height: 280px;
   overflow: hidden;
   border: 1px solid var(--border); border-radius: var(--radius-lg);
   background: var(--bg-panel);

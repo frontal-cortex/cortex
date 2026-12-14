@@ -10,6 +10,14 @@
   --bg-hover:     #eef0f3;
   --bg-active:    #e3e6eb;
   --bg-panel:     #ffffff;
+  /* A card or a stat tile on the page: on white paper the page itself (its
+     border sets it apart); a dark desktop palette lifts it a step (below). */
+  --bg-raised:    var(--bg-panel);
+  /* What the nearest container paints: the page by default; the editor page,
+     a callout, a peek, a card each set it to their own background, so what
+     sits on them and must match (a table's pinned columns, a summary row, a
+     fade) paints that rather than a band of another grey. */
+  --surface:      var(--bg-panel);
 
   /* Text. Every text tone holds 4.5:1 on the page and the sidebar, tertiary
      included: it labels things (counts, paths, section heads) and has to be
@@ -167,6 +175,12 @@
   --chart-1:  #5c83b0;  --chart-2:  #c38147;  --chart-3:  #569154;  --chart-4:  #b96364;
   --chart-5:  #9370a5;  --chart-6:  #a7913d;  --chart-7:  #3c9089;  --chart-8:  #b06681;
   --chart-9:  #99785f;  --chart-10: #738294;  --chart-11: #8d9a47;  --chart-12: #7378c0;
+  /* One series alone (a count per week, a line over time) is not a category:
+     it takes the theme's own accent, softened a fifth into the page, and
+     leaves --chart-1 to the first slice of a donut beside it. Resolved on
+     <html> against each theme's accent and page (≥ 3:1 on the page in the
+     stock themes; a palette clamps its lightness, below). */
+  --chart-single: color-mix(in oklab, var(--accent) 80%, var(--bg-panel));
 
   /* Code blocks. shiki's CSS-variables theme (Shell/codeBlock.ts) colours
      tokens with these, so highlighting follows the theme without a re-render.
@@ -296,8 +310,14 @@
    keeps hover/border/secondary tints proportional in light and dark alike. */
 :root[data-palette] {
   --bg-app:     var(--palette-background);
-  --bg-sidebar: var(--palette-background);
+  /* Sidebar and canvas, board lanes and cards were one flat tone, held apart
+     only by their borders. The sidebar (and a board's lanes, which sit on
+     its tone) steps down into the page; cards and tiles step up off it by a
+     little of the foreground — less than a hovered row, so hover and the
+     selection still read above them. A light palette, below, keeps its own. */
+  --bg-sidebar: color-mix(in oklab, var(--palette-background) 86%, #000);
   --bg-panel:   var(--palette-background);
+  --bg-raised:  color-mix(in srgb, var(--palette-background) 94%, var(--palette-foreground));
   --bg-hover:   color-mix(in srgb, var(--palette-background) 90%, var(--palette-foreground));
   /* The selected row is a neutral lift of the page, not the palette's
      `selection` (a heavy brown on warm themes that every list wore); where a
@@ -338,6 +358,11 @@
      no longer one more orange thing; where the accent is the blue itself it
      is still a step apart from the buttons. */
   --link:         color-mix(in oklab, var(--palette-blue) 68%, var(--text-primary));
+  /* Where hue maths is understood, the link is the palette's blue turned
+     to a true blue and held in this lightness band (see the hue @supports
+     block): a teal-grey blue sat too close to a tinted body text. */
+  --link-l-min:   0.74;
+  --link-l-max:   0.86;
   --danger:       var(--palette-red);
   /* Half the top text tone: the red of a muted palette (Miasma's is a
      brown, Nord's a dusty rose) is too dim to read as small text alone. */
@@ -398,13 +423,17 @@
   /* The fill's chroma, where the engine can set it (see the @supports block
      below): muted palettes (Gruvbox's blue is a grey-teal) still get a fill
      that reads as its hue, and vivid ones are kept from shouting. */
-  --tag-c-min: 0.045;
+  /* A floor high enough that a muted hue (a brown) is still a tint beside a
+     vivid one (a blue), not a grey pill among coloured ones. */
+  --tag-c-min: 0.06;
   --tag-c-max: 0.08;
   /* The derived chart ramp's lightness band, and which way its lighter
      series step (up on a dark page, down on a light one). */
   --chart-l-min: 0.68;
   --chart-l-max: 0.80;
   --chart-lift:  1;
+  /* A single series' ceiling: on a pale page a lighter bar fell under 3:1. */
+  --chart-single-l-max: 0.80;
 
   /* Chart series, where the engine cannot do hue maths: the theme's own
      colours at full strength, then blends of neighbours for the rest. A
@@ -478,6 +507,9 @@
     --chart-10: oklch(from var(--palette-blue) calc(clamp(var(--chart-l-min), l, var(--chart-l-max)) + 0.04 * var(--chart-lift)) clamp(0.02, c, 0.035) calc(250 + clamp(-6, mod(h - 70, 360) - 180, 6)));
     --chart-11: oklch(from var(--palette-green) calc(clamp(var(--chart-l-min), l, var(--chart-l-max)) + 0.06 * var(--chart-lift)) clamp(0.1, c, 0.16) calc(122 + clamp(-6, mod(h + 58, 360) - 180, 6)));
     --chart-12: oklch(from var(--palette-blue) calc(clamp(var(--chart-l-min), l, var(--chart-l-max)) - 0.03 * var(--chart-lift)) clamp(0.1, c, 0.16) calc(280 + clamp(-6, mod(h - 100, 360) - 180, 6)));
+    /* The accent, softened into the page, in the ramp's lightness band:
+       ≥ 3:1 on the page whatever the accent's own lightness. */
+    --chart-single: oklch(from color-mix(in oklab, var(--accent) 80%, var(--bg-panel)) clamp(var(--chart-l-min), l, var(--chart-single-l-max)) c h);
 
     /* Pills: the same turn, a little looser (they also differ in name and
        fill), with a floor on chroma so a monochrome theme's pills are not
@@ -491,6 +523,12 @@
     --tag-hue-purple: oklch(from var(--tag-src-purple) l max(0.07, c) calc(300 + clamp(-8, mod(h - 120, 360) - 180, 8)));
     --tag-hue-pink:   oklch(from var(--tag-src-pink)   l max(0.07, c) calc(344 + clamp(-8, mod(h - 164, 360) - 180, 8)));
     --tag-hue-red:    oklch(from var(--tag-src-red)    l max(0.07, c) calc(20 + clamp(-8, mod(h + 160, 360) - 180, 8)));
+
+    /* Links: the pill's true blue at the link's lightness, with enough
+       chroma to read as a colour beside the body text (a grey-teal blue
+       did not), not so much that it shouts. ≥ 4.8:1 on every bundled
+       Omarchy theme, and plainly apart from its body text. */
+    --link: oklch(from var(--tag-hue-blue) clamp(var(--link-l-min), l, var(--link-l-max)) clamp(0.08, c, 0.12) h);
 
     /* Muted text tiers differ in colour as well as lightness: a tinted
        foreground (Gruvbox's tan) left secondary and tertiary one warm tone a
@@ -517,6 +555,9 @@
   --chart-l-min:      0.52;
   --chart-l-max:      0.64;
   --chart-lift:       -1;
+  --chart-single-l-max: 0.60;
+  --link-l-min:       0.40;
+  --link-l-max:       0.52;
   --code-background:  color-mix(in srgb, var(--palette-background) 95%, var(--palette-foreground));
   --text-secondary: color-mix(in srgb, var(--palette-foreground) 92%, var(--palette-background));
   --text-tertiary:  color-mix(in srgb, var(--palette-foreground) 84%, var(--palette-background));
@@ -524,6 +565,7 @@
   --scrim:          color-mix(in srgb, var(--palette-foreground) 22%, transparent);
   --danger-text:    color-mix(in oklab, var(--palette-red) 60%, var(--text-primary));
   --bg-sidebar:     color-mix(in srgb, var(--palette-background) 96%, var(--palette-foreground));
+  --bg-raised:      var(--bg-panel);
   --shadow-sm:      0 1px 2px rgba(0, 0, 0, 0.06), 0 1px 3px rgba(0, 0, 0, 0.05);
   --shadow-md:      0 4px 14px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.06);
   --shadow-overlay: 0 24px 64px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.08);

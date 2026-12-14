@@ -1,7 +1,8 @@
 .embed {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  background: var(--bg-panel);
+  --surface: var(--bg-panel);
+  background: var(--surface);
   padding: 0 var(--space-3) var(--space-2);
   margin: var(--space-2) 0;
   user-select: none;

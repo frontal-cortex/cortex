@@ -193,6 +193,7 @@ export function Shell({
   /** Heading to scroll to once a `[[Note#Section]]` target has opened. */
   const pendingSection = useRef<string | null>(null);
   const focusEditor = useCallback(() => { editorRef.current?.focusBody(); }, []);
+  const closeSettings = useCallback(() => { setShowSettings(false); loadSettings(); focusEditor(); }, [loadSettings, focusEditor]);
 
   // While you write, the sidebar steps aside (Settings → Appearance). The
   // pointer at the left edge, Escape, the toggle or moving on brings it back.
@@ -843,6 +844,7 @@ export function Shell({
         hasNote={!!note && !showSettings && !showMarketplace}
         onToggleComments={toggleComments}
         appPage={showSettings || showMarketplace}
+        onDone={showSettings ? closeSettings : undefined}
       />}
 
       <div className={styles.body} style={{ "--left-panel-width": `${sidebarWidth}px` } as CSSProperties}>
@@ -1069,7 +1071,7 @@ export function Shell({
           <SettingsView
             vault={vault}
             onCommit={onCommit}
-            onClose={() => { setShowSettings(false); loadSettings(); focusEditor(); }}
+            onClose={closeSettings}
             onLeaveVault={onLeaveVault}
           />
         )}

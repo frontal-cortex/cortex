@@ -73,6 +73,28 @@
 :root[data-viewport="phone"] .input { padding: var(--space-2) 0; }
 :root[data-viewport="phone"] .clear { width: 40px; height: 40px; background: none; }
 
+/* The desktop's way out: a plain × past a hairline, so it never reads as
+   the field's clear (a filled disc inside the field). */
+.close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  height: 20px;
+  padding: 0 0 0 var(--space-3);
+  border: none;
+  border-left: 1px solid var(--border);
+  background: none;
+  color: var(--text-tertiary);
+  cursor: pointer;
+}
+.close:hover { color: var(--text-primary); }
+.close:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+:root[data-viewport="phone"] .close { display: none; }
+@media (hover: none) and (pointer: coarse) {
+  .close { display: none; }
+}
+
 /* Touch has no Escape key: a labelled way out, only where it is needed. */
 .cancel {
   display: none;
@@ -90,16 +112,14 @@
   .cancel { display: inline-flex; align-items: center; }
 }
 
-/* No bottom padding: a sticky box sticks to the padding edge, so padding
-   would leave a strip of the row under the veil showing. The ::after is
-   the bottom room instead. */
+/* The ::after is the list's bottom room. */
 .list {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   padding: var(--space-2) 0 0;
-  /* A row brought into view by the keyboard clears the edge shadow. */
-  scroll-padding-bottom: 12px;
+  /* A row brought into view by the keyboard clears the edge fade. */
+  scroll-padding-bottom: 24px;
   scrollbar-width: thin;
 }
 .list::after {
@@ -107,19 +127,11 @@
   display: block;
   height: var(--space-2);
 }
-/* While rows run on below, a 10px shadow along the list's bottom edge says
-   so; the rows above it stay at full strength (a long fade made the last
-   whole command look disabled). The negative margin keeps its share of the
-   scroll height the same 8px either way, so showing it never moves the list. */
-.list[data-more]::after {
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
-  height: 10px;
-  margin-top: calc(var(--space-2) - 10px);
-  background: linear-gradient(to bottom, transparent, rgba(0, 0, 0, 0.16));
-  border-bottom: 1px solid var(--border);
-  pointer-events: none;
+/* While rows run on below, the list's last 24px fade out (a mask, so it
+   is the same on white and on dark, and no shadow band sits on the rows). */
+.list[data-more] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
 }
 
 /* A section label in a list that mixes kinds of match (titles, tags, body

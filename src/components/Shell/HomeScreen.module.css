@@ -7,6 +7,7 @@
   display: flex;
   justify-content: center;
   background: var(--bg-app);
+  --surface: var(--bg-app);
 }
 
 /* Wide enough for three action cards to carry their keys beside the hint. */
@@ -28,11 +29,15 @@
   color: var(--text-tertiary);
 }
 
+/* The greeting is a page title: the page font and weight, as every note's
+   title is, rather than a second heading voice in the UI sans. */
 .title {
   margin: 0;
+  font-family: var(--font-prose);
   font-size: var(--text-2xl);
-  font-weight: 600;
-  letter-spacing: -0.015em;
+  font-weight: 700;
+  font-variant-numeric: lining-nums;
+  letter-spacing: -0.02em;
   line-height: 1.2;
   color: var(--text-primary);
 }
@@ -192,7 +197,7 @@
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: var(--bg-panel);
+  background: var(--bg-raised, var(--bg-panel));
   color: var(--text-primary);
   text-align: left;
   cursor: pointer;

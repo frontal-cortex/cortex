@@ -5,11 +5,14 @@
 //     first round value past the data, under a caption naming the measure;
 //   - every bar carries its total on top, at most BAND_MAX wide and centred
 //     in its slot; an empty bucket is an empty slot (no stub that reads as a
-//     rendering artefact); a small count's axis runs one past its peak in
-//     whole steps (countTicks);
-//   - a date-bucketed bar chart runs on to the current period and over at
-//     least a few of them (eight weeks, six months…), its empty buckets as
-//     zero, so a sparse series reads as a stretch of time, not two blocks;
+//     rendering artefact); a small count's axis runs to its peak in whole
+//     steps (countTicks);
+//   - a date-bucketed bar chart starts at its first period with a value and
+//     runs on to the current one, over at least four of them, its empty
+//     buckets as zero, so a sparse series reads as a stretch of time, not
+//     two blocks — nor two blocks at the end of an empty plot;
+//   - one series is drawn in one theme-derived colour (--chart-single); the
+//     categorical hues are for telling several series apart;
 //   - pointing at a segment names it — the category, its amount, its share of
 //     the bar — and dims the rest; pointing at a line chart's column lists the
 //     values there;
@@ -19,7 +22,7 @@
 
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChartResult } from "../../lib/commands";
-import { allIntegers, countTicks, compactNumber, fullNumber, localDay, measureLabel, niceTicks, orderSeries, plotLayout, sortXs, timeAxis, toggleSelection, xLabel } from "../../lib/chartMath";
+import { allIntegers, barAxis, countTicks, compactNumber, fullNumber, localDay, measureLabel, niceTicks, orderSeries, plotLayout, sortXs, toggleSelection, xLabel } from "../../lib/chartMath";
 import { displayName } from "../../lib/displayName";
 import { EmptyState } from "./EmptyState";
 import { ChartIcon } from "./icons";
@@ -33,6 +36,9 @@ export function seriesColor(i: number): string {
   const base = PALETTE[i % PALETTE.length];
   return i < PALETTE.length ? base : `color-mix(in srgb, ${base} 62%, var(--text-primary))`;
 }
+
+/** A chart of one series: a colour derived from the theme's palette. */
+const SINGLE = "var(--chart-single, var(--chart-1))";
 
 const HEIGHT: Record<string, number> = { small: 160, medium: 260, large: 380 };
 
@@ -72,9 +78,13 @@ export function XYChart({ chart, measure, colorFor }: {
     () => (multi ? orderSeries(chart.series) : [{ name: chart.yLabel || "value", points: chart.points }]),
     [chart, multi],
   );
-  // One series is the first chart hue, not the accent: the accent marks what
-  // can be pressed, and bars in it read as one family with the buttons.
-  const colorOf = useMemo(() => new Map(all.map((s, i) => [s.name, (multi && colorFor?.(s.name)) || seriesColor(i)])), [all, multi, colorFor]);
+  // One series is the theme's series colour, not a categorical hue (which
+  // would claim a category's colour from a donut beside it) nor the accent
+  // (which marks what can be pressed).
+  const colorOf = useMemo(
+    () => new Map(all.map((s, i) => [s.name, multi ? colorFor?.(s.name) || seriesColor(i) : SINGLE])),
+    [all, multi, colorFor],
+  );
   const shown = selected.length ? all.filter((s) => selected.includes(s.name)) : all;
 
   const isBar = chart.chartType === "bar";
@@ -82,11 +92,12 @@ export function XYChart({ chart, measure, colorFor }: {
   const stacked = multi && chart.stack && (isBar || isArea);
   // Bars along time keep their empty buckets as empty slots; a line would
   // read a missing week as a zero, so it joins the points it has.
+  const byX = useMemo(() => new Map(all.map((s) => [s.name, new Map(s.points.map((p) => [p.x, p.y]))])), [all]);
   const xs = useMemo(() => {
     const sorted = sortXs(all.flatMap((s) => s.points.map((p) => p.x)));
-    return isBar ? timeAxis(sorted, localDay()) : sorted;
-  }, [all, isBar]);
-  const byX = useMemo(() => new Map(all.map((s) => [s.name, new Map(s.points.map((p) => [p.x, p.y]))])), [all]);
+    const hasValue = (x: string) => all.some((s) => (byX.get(s.name)?.get(x) ?? 0) !== 0);
+    return isBar ? barAxis(sorted, hasValue, localDay()) : sorted;
+  }, [all, byX, isBar]);
   const val = (name: string, x: string) => byX.get(name)?.get(x) ?? 0;
   const base = (si: number, x: string) => (stacked ? shown.slice(0, si).reduce((t, s) => t + Math.max(0, val(s.name, x)), 0) : 0);
   const top = (si: number, x: string) => base(si, x) + val(shown[si].name, x);
@@ -104,7 +115,7 @@ export function XYChart({ chart, measure, colorFor }: {
   const span = peaks.length ? peaks : [0];
   // A count of things has a whole-number axis: never 0 · 0.3 · 0.5 tasks.
   const whole = allIntegers(all.flatMap((s) => s.points.map((p) => p.y)));
-  // …and a small count runs one step past its peak (countTicks).
+  // …and a small count tops out at its peak (countTicks).
   const peak = Math.max(...span);
   const ticks = whole && baseline === "zero" ? countTicks(Math.min(...span), peak) : niceTicks(Math.min(...span), peak, 4, baseline, whole);
   const lo = ticks[0], hi = ticks[ticks.length - 1];

@@ -13,6 +13,11 @@ import { TrackerIcon } from "./icons";
 import { Modal, ModalHeader, ModalFooter, Kbd } from "./Modal";
 import styles from "./LogTodayModal.module.css";
 
+/** "Mon 14 Dec". */
+function todayLabel(): string {
+  return new Date().toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+}
+
 export function LogTodayModal({ onClose, onChanged }: { onClose: () => void; onChanged?: () => void }) {
   const [trackers, setTrackers] = useState<TrackerRef[] | null>(null);
   // Rows per tracker, as each reports them: the next one's keys start after.
@@ -42,7 +47,8 @@ export function LogTodayModal({ onClose, onChanged }: { onClose: () => void; onC
 
   return (
     <Modal label="Log today" onClose={onClose} layer={90} className={styles.panel}>
-      <ModalHeader icon={<TrackerIcon size={15} />} title="Today" onClose={onClose} />
+      {/* Named for the command that opens it; the day it logs beside the ×. */}
+      <ModalHeader icon={<TrackerIcon size={15} />} title="Log today" meta={todayLabel()} onClose={onClose} />
       <div className={styles.body}>
         {trackers === null ? (
           <div className={styles.stub}>Loading…</div>

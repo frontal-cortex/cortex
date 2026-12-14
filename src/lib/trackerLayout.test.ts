@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { dayGridLayout, yearLayout, weekLevel, nameWidth, majorDay, heatLevel, dayLevel, monthColumns, yearFirstWeek, YEAR_MIN_WEEKS, visibleDays, markFill, HEAT_MIN } from "./trackerLayout.ts";
+import { dayGridLayout, yearLayout, nameWidth, majorDay, heatLevel, dayLevel, monthColumns, visibleDays, markFill, HEAT_MIN, HEAT_MAX } from "./trackerLayout.ts";
 
 test("a dashboard column month scrolls under a whole name rather than shrinking its days", () => {
   const l = dayGridLayout(500, 31, { month: true, touch: false, nameChars: 11 });
@@ -99,22 +99,19 @@ test("a name column asks for its longest title, within bounds", () => {
   assert.equal(nameWidth(200), 220);
 });
 
-test("a year fills a page with square weeks, and scrolls on a phone", () => {
+test("a year spans the page with square weeks, and scrolls on a phone", () => {
   const wide = yearLayout(1070, 53, 11);
   assert.equal(wide.scroll, false);
-  assert.ok(wide.nameW + 53 * wide.cell + 52 * wide.gap <= 1070);
-  assert.ok(wide.cell >= 12);
+  assert.ok(wide.cell >= 14 && wide.cell <= HEAT_MAX);
+  // The weeks end on the right edge: the name column takes the odd pixels.
+  assert.equal(wide.nameW + 53 * wide.cell + 52 * wide.gap, 1070);
+  // Very wide: the cells stop at their ceiling, the name at its own.
+  const huge = yearLayout(3000, 53, 11);
+  assert.equal(huge.cell, HEAT_MAX);
+  assert.ok(huge.nameW <= 220);
   const phone = yearLayout(350, 53, 11);
   assert.equal(phone.scroll, true);
   assert.equal(phone.cell, HEAT_MIN);
-});
-
-test("a habit's week in the year strip", () => {
-  assert.equal(weekLevel(["future", "future"], 7), "future");
-  assert.equal(weekLevel(["off", "off", "future"], 7), "off");
-  assert.equal(weekLevel(["missed", "missed", "off"], 7), 0);
-  assert.equal(weekLevel(["done", "missed", "missed", "missed", "missed", "missed", "missed"], 7), 1);
-  assert.equal(weekLevel(["done", "done", "off"], 2), 4);
 });
 
 test("a year day that asked for nothing is not scheduled, not missed", () => {
@@ -151,19 +148,6 @@ test("a span opening mid-month names that month over its first column when there
   assert.deepEqual(monthColumns(from(2026, 8, 7, 63)).slice(0, 2), [{ col: 0, month: 8 }, { col: 3, month: 9 }]);
   // Monday 22 Dec 2025: January is named in the second week, no room for December.
   assert.deepEqual(monthColumns(from(2025, 11, 22, 21))[0], { col: 1, month: 0 });
-});
-
-test("a young tracker's year opens at its first log, never under three months", () => {
-  const year = (firstLog: number) => Array.from({ length: 52 * 7 }, (_, i) => (firstLog >= 0 && i >= firstLog ? 1 : 0));
-  // Six weeks of logs: the last three months.
-  assert.equal(yearFirstWeek(year(46 * 7)), 52 - YEAR_MIN_WEEKS);
-  // Logs since week 20: from week 20.
-  assert.equal(yearFirstWeek(year(20 * 7 + 3)), 20);
-  // A full year, and nothing at all: every week.
-  assert.equal(yearFirstWeek(year(0)), 0);
-  assert.equal(yearFirstWeek(year(-1)), 0);
-  // A range shorter than three months is shown whole.
-  assert.equal(yearFirstWeek(Array.from({ length: 70 }, (_, i) => (i > 50 ? 1 : 0))), 0);
 });
 
 test("a scrolled month knows which days are in view", () => {

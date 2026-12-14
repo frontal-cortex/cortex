@@ -35,10 +35,6 @@ views:
   columns: [title, category, frequency, target, start, archived]
 ---
 
-::: columns 1 2
-
-## Quick add
-
 ```cortex-button
 label: Log today
 action: add-row
@@ -46,18 +42,6 @@ collection: habit-log
 values: {date: "{{today}}"}
 open: true
 ```
-
-```cortex-button
-label: New habit
-action: add-row
-collection: habits
-values: {frequency: daily, start: "{{today}}"}
-open: true
-```
-
-:::
-
-## This month
 
 ```cortex-view
 source: collections/habit-log
@@ -67,8 +51,6 @@ stats:
   - {label: Habits, source: collections/habits, agg: count, filter: "archived != true"}
   - {label: Logged this week, source: collections/habit-log, agg: count, filter: "date >= @monday"}
 ```
-
-::: end
 
 ```cortex-views
 collection: habits

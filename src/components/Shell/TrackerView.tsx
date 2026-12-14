@@ -8,7 +8,7 @@
 // tick). A missing day is a day with nothing done, so today always exists.
 //
 // Four ranges: Today (a checklist), Week (habits × Mon–Sun), Month (habits ×
-// days), Year (a heatmap of day scores plus a per-habit year strip). The grid
+// days), Year (a heatmap of day scores, then one per habit). The grid
 // is a roving keyboard surface: j/k or arrows move between habits, h/l between
 // days, Space or Enter toggles, t jumps to today, [ and ] step the range,
 // 1–9 tick the n-th habit today.
@@ -18,7 +18,7 @@ import { useElementWidth } from "./useElementWidth";
 import { useViewport } from "../../hooks/useViewport";
 import { Dropdown } from "./Dropdown";
 import { openRow } from "../../lib/rows";
-import { dayGridLayout, yearLayout, yearFirstWeek, weekLevel, majorDay, dayLevel, monthColumns, visibleDays, markFill, STREAK_W, WEEK_W } from "../../lib/trackerLayout";
+import { dayGridLayout, yearLayout, majorDay, dayLevel, monthColumns, visibleDays, markFill, STREAK_W, WEEK_W } from "../../lib/trackerLayout";
 import { commands, TrackerResult, TrackerItem, TrackerCell } from "../../lib/commands";
 import { specFromView, viewFromSpec } from "../../lib/database";
 import { ChevronLeftIcon, ChevronRightIcon, CheckIcon, TrackerIcon } from "./icons";
@@ -591,14 +591,13 @@ function ordinal(n: number): string {
 
 /** A one-line key to the marks, for the looks the grid is showing. Done is
  *  the grid's own tick on a neutral square: each habit fills it in its own
- *  colour, which the row says, not the key. */
+ *  colour, which the row says, not the key. Upcoming boxes and the dash of
+ *  a day with nothing asked say what they are (their hover says it too). */
 const KEY: { cells: TrackerCell[]; cls: string; label: string }[] = [
   { cells: ["done"], cls: "mark_done", label: "Done" },
   { cells: ["pending"], cls: "mark_pending", label: "Today" },
   { cells: ["missed"], cls: "mark_missed", label: "Missed" },
   { cells: ["free"], cls: "mark_free", label: "Any day" },
-  { cells: ["future"], cls: "mark_future", label: "Upcoming" },
-  { cells: ["off"], cls: "mark_off", label: "Not scheduled" },
 ];
 function MarkKey({ cells, dots, children }: {
   cells: Set<TrackerCell>;
@@ -627,26 +626,23 @@ function MarkKey({ cells, dots, children }: {
   );
 }
 
-// ── Year: a heatmap of day scores, then a strip per habit ────────────────────
+// ── Year: a heatmap of day scores, then one per habit ────────────────────────
+
+/** A habit's day in its year heatmap: done in the habit's colour, asked and
+ *  not done an empty slot, nothing asked a plain cell, ahead an open box. */
+const HABIT_HEAT: Record<TrackerCell, string> = {
+  done: "heatDone", missed: "heat0", pending: "heat0", free: "heat0", off: "heatOff", future: "heatFuture",
+};
 
 /** Columns are weeks (Mon–Sun), rows weekdays — the range starts on a Monday.
- *  One pinned column on the left carries the heatmap's title and weekday
- *  margin, then each habit's name, so every habit's strip lines up under the
- *  same weeks as the heatmap above it (lib/trackerLayout.ts yearLayout).
- *  A young tracker opens on the weeks since its first log (three months at
- *  least) rather than a year of empty squares; the whole year is a click. */
-function YearView({ r: whole, title, focus, onOpen, onLogToday }: {
+ *  Every block is a day per square: first every habit at once (the day's
+ *  share done), then each habit in its own colour, all under the same weeks.
+ *  One pinned column on the left carries each block's name and the weekday
+ *  margin (lib/trackerLayout.ts yearLayout sizes the cells to the width). */
+function YearView({ r, title, focus, onOpen, onLogToday }: {
   r: TrackerResult; title: string; focus: { row: number; col: number } | null;
   onOpen: (id: string) => void; onLogToday: () => void;
 }) {
-  const [full, setFull] = useState(false);
-  const firstWeek = useMemo(() => yearFirstWeek(whole.days.map((d) => d.done)), [whole.days]);
-  const from = full ? 0 : firstWeek * 7;
-  const r = useMemo(() => from === 0 ? whole : {
-    ...whole,
-    days: whole.days.slice(from),
-    items: whole.items.map((it) => ({ ...it, cells: it.cells.slice(from) })),
-  }, [whole, from]);
   const weeks = Math.ceil(r.days.length / 7);
   const [wrapRef, width, wrapEl] = useElementWidth<HTMLDivElement>();
   const nameChars = Math.max(title.length, ...r.items.map((it) => it.title.length));
@@ -663,15 +659,24 @@ function YearView({ r: whole, title, focus, onOpen, onLogToday }: {
     "--name-w": `${Y.nameW}px`, "--cell": `${Y.cell}px`, "--heat-gap": `${Y.gap}px`,
     "--weeks": weeks,
   } as React.CSSProperties;
-  // A month is named over the week its 1st falls in, where it begins.
-  const monthLabels = monthColumns(r.days.map((d) => d.date));
+  // A month is named over the week its 1st falls in, where it begins — but
+  // not in the last column or two, where its name would run off the edge.
+  const monthLabels = monthColumns(r.days.map((d) => d.date)).filter((m) => (weeks - m.col) * (Y.cell + Y.gap) >= 28);
   const past = r.days.filter((d) => d.date <= r.today);
   const done = past.reduce((n, d) => n + d.done, 0);
   const expected = past.reduce((n, d) => n + d.expected, 0);
   // Nothing logged yet: one line above the grid says so and offers the way
-  // in, the heatmap steps back, and the habits' strips (as empty as it is)
+  // in, the heatmap steps back, and the habits' blocks (as empty as it is)
   // wait until there is something to break down.
   const empty = done === 0;
+  const place = (i: number) => ({ gridColumn: Math.floor(i / 7) + 1, gridRow: (i % 7) + 1 });
+  const today = (i: number) => (r.days[i].date === r.today ? styles.heatToday : "");
+  // Weekday names on alternate rows, as a calendar's margin.
+  const weekdays = (
+    <span className={styles.heatDays} aria-hidden>
+      {DOW.map((d, i) => <span key={d}>{i % 2 === 0 && i < 6 ? d : ""}</span>)}
+    </span>
+  );
   return (
     <div className={`${styles.year} ${empty ? styles.yearDim : ""}`} style={vars}>
       {empty && (
@@ -680,7 +685,7 @@ function YearView({ r: whole, title, focus, onOpen, onLogToday }: {
             <span className={styles.yearEmptyTitle}>Nothing logged yet</span>
             <span>Each day you tick fills a square here.</span>
           </span>
-          <button type="button" className="btn btn-tonal" onClick={onLogToday}>Log today</button>
+          <button type="button" className="btn btn-secondary" onClick={onLogToday}>Log today</button>
         </div>
       )}
       <div className={styles.yearFrame}>
@@ -698,10 +703,7 @@ function YearView({ r: whole, title, focus, onOpen, onLogToday }: {
                 {title}
                 {!empty && expected > 0 && <span className={styles.yearMeta}>{Math.round((100 * done) / expected)}% done</span>}
               </span>
-              {/* Weekday names on alternate rows, as a calendar's margin. */}
-              <span className={styles.heatDays} aria-hidden>
-                {DOW.map((d, i) => <span key={d}>{i % 2 === 0 && i < 6 ? d : ""}</span>)}
-              </span>
+              {weekdays}
             </div>
             <div className={styles.heat}>
               {r.days.map((d, i) => {
@@ -710,8 +712,8 @@ function YearView({ r: whole, title, focus, onOpen, onLogToday }: {
                 return (
                   <span
                     key={d.date}
-                    className={`${styles.heatCell} ${look} ${d.date === r.today ? styles.heatToday : ""}`}
-                    style={{ gridColumn: Math.floor(i / 7) + 1, gridRow: (i % 7) + 1 }}
+                    className={`${styles.heatCell} ${look} ${today(i)}`}
+                    style={place(i)}
                     title={typeof lv === "number" ? `${d.date}: ${d.done} of ${d.expected}${d.perfect ? " — perfect" : ""}` : lv === "off" ? `${d.date} · not scheduled` : d.date}
                   />
                 );
@@ -720,25 +722,25 @@ function YearView({ r: whole, title, focus, onOpen, onLogToday }: {
           </div>
           {!empty && <ul className={styles.yearList}>
             {r.items.map((it, row) => {
-              const levels = Array.from({ length: weeks }, (_, w) => weekLevel(it.cells.slice(w * 7, w * 7 + 7), it.target));
               const rate = it.rangeExpected > 0 && it.rangeDone > 0 ? `${Math.round((100 * it.rangeDone) / it.rangeExpected)}%` : null;
               const streak = it.currentStreak > 0 ? `${it.currentStreak}-${it.streakUnit === "weeks" ? "week" : "day"} streak` : it.longestStreak > 0 ? `best ${it.longestStreak}` : null;
               return (
                 <li key={it.id} className={`${styles.yearLine} ${styles.yearRow} ${focus?.row === row ? styles.rowFocus : ""}`} style={itemColor(it)}>
-                  <span className={styles.yearSide}>
-                    <span className={styles.itemName}>
-                      {it.icon && <span className={styles.itemIcon}>{it.icon}</span>}
-                      <button className={`${styles.titleLink} ${styles.itemTitle}`} onClick={() => onOpen(it.id)} title={`Open ${it.title}`}>{it.title}</button>
+                  <span className={`${styles.yearSide} ${styles.heatSide}`}>
+                    <span className={styles.yearName}>
+                      <span className={styles.itemName}>
+                        {it.icon && <span className={styles.itemIcon}>{it.icon}</span>}
+                        <button className={`${styles.titleLink} ${styles.itemTitle}`} onClick={() => onOpen(it.id)} title={`Open ${it.title}`}>{it.title}</button>
+                      </span>
+                      <span className={styles.yearMeta}>{rate ?? "Not logged yet"}</span>
+                      {rate && streak && <span className={`${styles.yearMeta} ${it.currentStreak > 0 ? styles.yearStreak : ""}`}>{streak}</span>}
                     </span>
-                    <span className={styles.yearMeta}>
-                      {rate ?? "Not logged yet"}
-                      {rate && streak && <> · <span className={it.currentStreak > 0 ? styles.yearStreak : undefined}>{streak}</span></>}
-                    </span>
+                    {weekdays}
                   </span>
-                  {/* The same cells as the heatmap, a week each. */}
-                  <span className={styles.strip}>
-                    {levels.map((lv, w) => (
-                      <span key={w} className={`${styles.heatCell} ${lv === "future" ? styles.heatFuture : lv === "off" ? styles.heatOff : styles[`strip${lv}`]}`} title={`Week of ${r.days[w * 7]?.date}${lv === "off" ? " · not scheduled" : ""}`} />
+                  <span className={styles.heat}>
+                    {it.cells.map((cell, i) => (
+                      <span key={i} className={`${styles.heatCell} ${styles[HABIT_HEAT[cell]]} ${today(i)}`} style={place(i)}
+                        title={`${it.title} · ${r.days[i].date}${CELL_NOTE[cell]}`} />
                     ))}
                   </span>
                 </li>
@@ -748,17 +750,10 @@ function YearView({ r: whole, title, focus, onOpen, onLogToday }: {
         </div>
       </div>
       </div>
-      {/* What a square is (a day above, a week in a habit's row) and what
-          its shade says, from nothing done to everything asked. */}
+      {/* What a square is and what its shade says, flush under the weeks'
+          right edge: from nothing done to every habit due that day. */}
       <div className={styles.yearFoot}>
-        <span className={styles.yearCaption}>
-          {!empty && <span>Habit rows: a square per week</span>}
-          {firstWeek > 0 && (
-            <button type="button" className={styles.spanBtn} onClick={() => setFull((f) => !f)}>
-              {full ? "Show from the first log" : "Show the whole year"}
-            </button>
-          )}
-        </span>
+        <span className={styles.yearCaption}>Each square is a day</span>
         <span className={styles.markKey} aria-hidden>
           <span className={styles.keyItem}>
             0%
@@ -766,8 +761,6 @@ function YearView({ r: whole, title, focus, onOpen, onLogToday }: {
             100% done
           </span>
           <span className={styles.keyItem}><span className={`${styles.legendCell} ${styles.heat0} ${styles.legendToday}`} />Today</span>
-          <span className={styles.keyItem}><span className={`${styles.legendCell} ${styles.heatFuture}`} />Upcoming</span>
-          <span className={styles.keyItem}><span className={`${styles.legendCell} ${styles.heatOff}`} />Not scheduled</span>
         </span>
       </div>
     </div>

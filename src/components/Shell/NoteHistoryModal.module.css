@@ -8,7 +8,7 @@
 }
 
 .rail {
-  width: 280px;
+  width: 232px;
   flex-shrink: 0;
   border-right: 1px solid var(--border);
   overflow-y: auto;
@@ -28,7 +28,7 @@
   cursor: pointer;
 }
 .versionRow:hover { background: var(--bg-hover); }
-.versionRowActive { background: var(--bg-active); }
+.versionRowActive { background: var(--bg-hover); box-shadow: inset 2px 0 0 var(--accent); }
 
 .versionMsg {
   font-size: var(--text-sm);
@@ -111,7 +111,7 @@
   color: color-mix(in srgb, var(--danger) 70%, var(--text-primary));
 }
 
-.context { color: var(--text-body); }
+.context { color: var(--text-secondary); }
 .meta { color: var(--text-tertiary); }
 
 .muted,

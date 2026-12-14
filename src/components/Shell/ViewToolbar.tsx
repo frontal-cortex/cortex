@@ -59,9 +59,13 @@ interface Props {
    *  column): Filter, one "View options" and the search as an icon, as a
    *  phone has them. By default, on a phone. */
   compact?: boolean;
+  /** Set (a table's "3 hidden" was pressed): open the properties list, then
+   *  say so through `onColumnsShown`. */
+  showColumns?: boolean;
+  onColumnsShown?: () => void;
 }
 
-export function ViewToolbar({ spec, fields, visibleColumns, isBoard, isTable, onSpecChange, search, onSearchChange, searchRef, compact: compactProp }: Props) {
+export function ViewToolbar({ spec, fields, visibleColumns, isBoard, isTable, onSpecChange, search, onSearchChange, searchRef, compact: compactProp, showColumns, onColumnsShown }: Props) {
   const [s, setS] = useState<StructuredSpec | null>(null);
   // The source's property types: a date filter offers "This month", a select its options.
   const { props } = useSourceFields(s?.source);
@@ -106,6 +110,14 @@ export function ViewToolbar({ spec, fields, visibleColumns, isBoard, isTable, on
     setSearchOpen(true);
     requestAnimationFrame(() => searchRef?.current?.focus());
   };
+
+  // A table's "N hidden" asks for the properties list: the one in the strip,
+  // or the View options sheet that holds it in a narrow view.
+  useEffect(() => {
+    if (!showColumns || !s) return;
+    (compact ? optionsPop : colsPop).setOpen(true);
+    onColumnsShown?.();
+  }, [showColumns, s, compact]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!s) return null;
 

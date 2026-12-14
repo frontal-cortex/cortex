@@ -112,3 +112,8 @@
   min-height: var(--tap-target);
   margin: 0 var(--space-1);
 }
+/* Touch has no arrow keys, so no row is "selected": the first result drew
+   as chosen before anything was touched. A press shows under the finger. */
+:root[data-viewport="phone"] .active { background: none; box-shadow: none; }
+:root[data-viewport="phone"] .active :is(.icon, .detail, .meta) { color: var(--text-tertiary); }
+:root[data-viewport="phone"] .row:active { background: var(--bg-hover); }

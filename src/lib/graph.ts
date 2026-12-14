@@ -442,14 +442,17 @@ export interface LabelCandidate {
   landmark?: boolean;
 }
 
-/** The most nodes a landmark's plate may sit over: beyond that it would
+/** The most nodes a landmark's name may sit over: beyond that it would
  *  hide the cluster it names, so it waits for a zoom. */
-const LANDMARK_COVERS = 3;
+const LANDMARK_COVERS = 2;
 
 /** Where a label hangs off its node. Below first (the reading position),
- *  then above, then to either side. */
-export type LabelSide = "below" | "above" | "right" | "left";
-const SIDES: LabelSide[] = ["below", "above", "right", "left"];
+ *  then above, then to either side, then off the four corners — every
+ *  side is tried before a name is dropped or allowed over a node. */
+export type LabelSide = "below" | "above" | "right" | "left" | "belowRight" | "belowLeft" | "aboveRight" | "aboveLeft";
+const SIDES: LabelSide[] = ["below", "above", "right", "left", "belowRight", "belowLeft", "aboveRight", "aboveLeft"];
+/** How far round the circle a corner label starts (cos 45°). */
+const CORNER = Math.SQRT1_2;
 
 /** Screen metrics of a label: an average glyph advance and a line height,
  *  for the 12px UI face. Estimated, not measured — close enough to keep
@@ -465,12 +468,32 @@ export function labelOrigin(
   side: LabelSide, x: number, y: number, r: number, w: number, h: number, gap: number,
   plate: { x: number; y: number } = { x: 0, y: 0 },
 ): { x: number; y: number } {
+  const c = r * CORNER;
   switch (side) {
+    case "belowRight": return { x: x + c + plate.x, y: y + c + gap + plate.y };
+    case "belowLeft": return { x: x - c - plate.x - w, y: y + c + gap + plate.y };
+    case "aboveRight": return { x: x + c + plate.x, y: y - c - gap - plate.y - h };
+    case "aboveLeft": return { x: x - c - plate.x - w, y: y - c - gap - plate.y - h };
     case "above": return { x: x - w / 2, y: y - r - gap - plate.y - h };
     case "right": return { x: x + r + gap + plate.x, y: y - h / 2 };
     case "left": return { x: x - r - gap - plate.x - w, y: y - h / 2 };
     default: return { x: x - w / 2, y: y + r + gap + plate.y };
   }
+}
+
+/**
+ * An edge drawn between two circles' rims rather than their centres, so a
+ * line never runs under a disc, its ring or the open note's halo. Circles
+ * that touch or overlap get a zero-length edge at the midpoint.
+ */
+export function edgeEnds(
+  sx: number, sy: number, sr: number, tx: number, ty: number, tr: number,
+): { x1: number; y1: number; x2: number; y2: number } {
+  const dx = tx - sx, dy = ty - sy;
+  const d = Math.hypot(dx, dy);
+  if (d <= sr + tr) { const mx = (sx + tx) / 2, my = (sy + ty) / 2; return { x1: mx, y1: my, x2: mx, y2: my }; }
+  const ux = dx / d, uy = dy / d;
+  return { x1: sx + ux * sr, y1: sy + uy * sr, x2: tx - ux * tr, y2: ty - uy * tr };
 }
 
 /** Which labels to draw, and on which side of their node: greedily, forced

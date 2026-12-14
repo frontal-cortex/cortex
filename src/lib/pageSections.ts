@@ -17,8 +17,6 @@ export interface PageBlock {
 export interface AboutSection {
   /** The block it follows: the views, or the last data block after them. */
   afterId: string;
-  /** The block that stays in sight while the section is folded. */
-  leadId: string;
   /** Every block in the section, nested ones included. */
   ids: string[];
 }
@@ -46,8 +44,7 @@ const DATA_BLOCKS = new Set(["collectionViews", "cortexView", "columnList", "col
  *  `collectionViews` block naming this collection, or none — the bound one)
  *  and after any dashboard blocks that follow them, so a dashboard laid out
  *  under the views stays in sight. Null when nothing but blank lines is
- *  left. The lead is the first block of text in it, a heading only when
- *  there is nothing else: folded, the section's label already heads it. */
+ *  left. */
 export function aboutSection(blocks: PageBlock[], collection: string): AboutSection | null {
   const views = blocks.findIndex((b) => {
     if (b.type !== "collectionViews") return false;
@@ -58,19 +55,17 @@ export function aboutSection(blocks: PageBlock[], collection: string): AboutSect
   let at = views;
   for (let i = views + 1; i < blocks.length; i++) if (DATA_BLOCKS.has(blocks[i].type)) at = i;
   const after = blocks.slice(at + 1);
-  const filled = after.filter(hasContent);
-  if (!filled.length) return null;
-  const lead = filled.find((b) => b.type !== "heading") ?? filled[0];
+  if (!after.some(hasContent)) return null;
   const ids: string[] = [];
   const walk = (bs: PageBlock[]) => { for (const b of bs) { ids.push(b.id); walk(b.children ?? []); } };
   walk(after);
-  return { afterId: blocks[at].id, leadId: lead.id, ids };
+  return { afterId: blocks[at].id, ids };
 }
 
 /** Same section, same blocks: no new layout pass for a keystroke inside it. */
 export function sameSection(a: AboutSection | null, b: AboutSection | null): boolean {
   if (!a || !b) return a === b;
-  return a.afterId === b.afterId && a.leadId === b.leadId && a.ids.join() === b.ids.join();
+  return a.afterId === b.afterId && a.ids.join() === b.ids.join();
 }
 
 /** A note with nothing written in it yet (blank lines only). */

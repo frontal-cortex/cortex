@@ -3,6 +3,7 @@
 // button + styled popover that matches the rest of the UI.
 
 import { useState, useRef, useEffect, ReactNode } from "react";
+import { ChevronDownIcon } from "./icons";
 import styles from "./Dropdown.module.css";
 
 export interface DropdownOption {
@@ -47,12 +48,12 @@ export function Dropdown({ value, options, onChange, placeholder, fullWidth, cla
 
   return (
     <div className={`${styles.wrap} ${fullWidth ? styles.full : ""} ${className ?? ""}`} ref={ref}>
-      <button type="button" className={styles.button} onClick={() => setOpen((o) => !o)}>
+      <button type="button" className={styles.button} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         {selected?.icon && <span className={styles.icon}>{selected.icon}</span>}
         <span className={selected ? styles.label : styles.placeholder}>
           {selected ? selected.label : (placeholder ?? "Select…")}
         </span>
-        <span className={styles.caret}>▾</span>
+        <span className={styles.caret}><ChevronDownIcon size={14} /></span>
       </button>
       {open && (
         <div className={styles.menu}>

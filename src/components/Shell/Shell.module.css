@@ -105,6 +105,8 @@
   flex-direction: column;
   border-left: 1px solid var(--border);
   background: var(--bg-panel);
+  /* What this pane paints, for content that must match it (sticky table cells). */
+  --surface: var(--bg-panel);
   overflow: hidden;
 }
 
@@ -121,6 +123,7 @@
   flex-direction: column;
   border-left: 1px solid var(--border);
   background: var(--bg-panel);
+  --surface: var(--bg-panel);
   overflow: hidden;
   box-shadow: -12px 0 32px -24px rgba(0, 0, 0, 0.35);
 }

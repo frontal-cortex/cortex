@@ -158,6 +158,24 @@
    job too, so they are drawn nearer the size of a thumb than of a cursor. */
 :root[data-viewport="phone"] .action svg { width: 19px; height: 19px; }
 
+/* Settings' Done: only the phone bar carries it (the desktop page has its own ×). */
+.done { display: none; }
+:root[data-viewport="phone"] .done {
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 var(--space-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+:root[data-viewport="phone"] .done:hover { background: var(--bg-hover); }
+
 /* The phone's "…": the page-dependent actions, in a menu under it. */
 .more { position: relative; display: none; }
 :root[data-viewport="phone"] .more { display: block; }

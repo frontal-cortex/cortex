@@ -8,7 +8,7 @@ import { Point, clamp, distance, midpoint, pinchFactor, wheelZoomFactor } from "
 import {
   buildGraph, buildLegend, colorOf, nodeRadius, clampDepth, MIN_DEPTH, MAX_DEPTH,
   GraphNode, GraphMode, ColorBy, labelEligible, graphBounds, fitTransform, placeLabels, labelText, LABEL_PX,
-  nodeFill, legendLabel, showsIcon, ViewTransform, LabelSide, labelOrigin, landmarks, LOCAL_MAX_RADIUS,
+  nodeFill, legendLabel, showsIcon, ViewTransform, LabelSide, labelOrigin, landmarks, LOCAL_MAX_RADIUS, edgeEnds,
 } from "../../lib/graph";
 import { shortcutFor } from "../../lib/keymap";
 import { CloseIcon, SearchIcon } from "./icons";
@@ -74,28 +74,43 @@ function collideRadius(n: GraphNode, roomy: boolean, maxR: number): number {
   return roomy ? Math.max(r, Math.min(130, (labelText(n.title, ROOMY_LABEL).length * LABEL_PX.char) / 2 + 6)) : r;
 }
 
-/** A node's drawn radius at this zoom: its size by links (capped at `maxR`),
- *  but never smaller on screen than MIN_NODE_PX — or, for the open note,
- *  CENTRE_MIN_PX, so it holds its own beside a big hub whatever its degree. */
-function drawnRadius(degree: number, scale: number, maxR: number, centre = false): number {
-  return Math.max(nodeRadius(degree, maxR), (centre ? CENTRE_MIN_PX : MIN_NODE_PX) / scale);
+/** A node's drawn radius at this zoom: its size by links (capped at `maxR`,
+ *  and on screen at `screenMax`), but never smaller on screen than
+ *  MIN_NODE_PX — or, for the open note, CENTRE_MIN_PX, so it holds its own
+ *  beside a big hub whatever its degree. */
+function drawnRadius(degree: number, scale: number, maxR: number, centre = false, screenMax = Infinity): number {
+  return Math.max(Math.min(nodeRadius(degree, maxR), screenMax / scale), (centre ? CENTRE_MIN_PX : MIN_NODE_PX) / scale);
 }
+/** A local graph fitted to the canvas is zoomed in: its discs are capped on
+ *  screen, so a dozen points with names don't become balloons beside them. */
+const LOCAL_SCREEN_MAX_PX = 12;
 const CENTRE_MIN_PX = 7;
 /** The open note's halo: how far it reaches past the disc, on screen. */
 const HALO_PX = 7;
 /** The largest node radius: a local graph's few nodes stay modest. */
 const DEFAULT_MAX_RADIUS = 26;
 
-/** A label's width on screen, measured in the UI face at the label's 12px
+/** Label metrics on screen: 12px names in a crowded graph; a roomy one
+ *  (a local graph, a filtered one) has space for 13px names that hold their
+ *  own beside the discs. */
+const LABEL_METRICS = {
+  dense: { font: 12, px: LABEL_PX },
+  roomy: { font: 13, px: { ...LABEL_PX, char: 6.9, height: 15 } },
+};
+const labelMetrics = (nodeCount: number) => (nodeCount <= ROOMY_GRAPH ? LABEL_METRICS.roomy : LABEL_METRICS.dense);
+/** The halo round a name, in the canvas colour: edges pass under the glyphs
+ *  without a plate hiding the small nodes around them. */
+const LABEL_HALO_PX = 3;
+
+/** A label's width on screen, measured in the UI face at the label's size
  *  and its weight (the open note's name is bold, and wider), so collision
  *  boxes fit the real glyphs (an estimate runs long on narrow names and
  *  short on wide ones). Cached: titles repeat every placement. */
-const LABEL_FONT_PX = 12;
 const widths = new Map<string, number>();
 let measureCtx: CanvasRenderingContext2D | null | undefined;
 let measureFace = "sans-serif";
-function labelWidth(text: string, bold = false): number | undefined {
-  const key = `${bold ? "b" : "r"}${text}`;
+function labelWidth(text: string, bold: boolean, fontPx: number): number | undefined {
+  const key = `${bold ? "b" : "r"}${fontPx}${text}`;
   const known = widths.get(key);
   if (known !== undefined) return known;
   if (measureCtx === undefined) {
@@ -103,7 +118,7 @@ function labelWidth(text: string, bold = false): number | undefined {
     measureFace = getComputedStyle(document.documentElement).getPropertyValue("--font-sans").trim() || "sans-serif";
   }
   if (!measureCtx) return undefined;
-  measureCtx.font = `${bold ? 600 : 500} ${LABEL_FONT_PX}px ${measureFace}`;
+  measureCtx.font = `${bold ? 600 : 500} ${fontPx}px ${measureFace}`;
   const w = measureCtx.measureText(text).width;
   widths.set(key, w);
   return w;
@@ -143,6 +158,9 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
   const maxR = localMode ? LOCAL_MAX_RADIUS : DEFAULT_MAX_RADIUS;
   const maxRRef = useRef(maxR);
   maxRRef.current = maxR;
+  const screenMax = localMode ? LOCAL_SCREEN_MAX_PX : Infinity;
+  const screenMaxRef = useRef(screenMax);
+  screenMaxRef.current = screenMax;
 
   useEffect(() => {
     commands.getLinkGraph().then(setRawLinks).catch(() => setFailed(true));
@@ -205,6 +223,12 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
    *  button says the person has chosen their own view. */
   const autoFitRef = useRef(true);
   const scopeRef = useRef<string | null>(null);
+  /** Where a node's edges stop: its disc's rim at this zoom, or past the
+   *  open note's halo. */
+  const rimRef = useRef((n: SimNode, scale: number): number => {
+    const open = n.id === centreRef.current || (!centreRef.current && n.id === focusRef.current);
+    return drawnRadius(n.degree, scale, maxRRef.current, open, screenMaxRef.current) + (open ? HALO_PX / scale : 0);
+  });
   /** Move every drawn element to where the simulation has it. */
   const paint = useCallback(() => {
     for (const n of nodesRef.current) {
@@ -212,14 +236,17 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
       nodeEls.current.get(n.id)?.setAttribute("transform", at);
       labelEls.current.get(n.id)?.setAttribute("transform", at);
     }
+    const scale = transformRef.current.scale;
+    const rim = rimRef.current;
     linksRef.current.forEach((l, i) => {
       const el = edgeEls.current[i];
       const s = l.source as SimNode, t = l.target as SimNode;
       if (!el || typeof s !== "object" || typeof t !== "object") return;
-      el.setAttribute("x1", String(s.x ?? 0));
-      el.setAttribute("y1", String(s.y ?? 0));
-      el.setAttribute("x2", String(t.x ?? 0));
-      el.setAttribute("y2", String(t.y ?? 0));
+      const e = edgeEnds(s.x ?? 0, s.y ?? 0, rim(s, scale), t.x ?? 0, t.y ?? 0, rim(t, scale));
+      el.setAttribute("x1", String(e.x1));
+      el.setAttribute("y1", String(e.y1));
+      el.setAttribute("x2", String(e.x2));
+      el.setAttribute("y2", String(e.y2));
     });
   }, []);
 
@@ -384,18 +411,20 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
     const eligible = labelEligible(nodes, scale, near);
     const hubs = landmarks(nodes);
     const max = labelMax(nodes.length);
+    const metrics = labelMetrics(nodes.length);
     setPlaced(placeLabels(nodes.map((n) => {
       const text = labelText(n.title, max);
       const open = n.id === centreRef.current || n.id === focusRef.current;
       return {
         // The open note's plate keeps clear of its halo too.
-        id: n.id, x: n.x ?? 0, y: n.y ?? 0, r: drawnRadius(n.degree, scale, maxRRef.current, open) + (open ? HALO_PX / scale : 0), text, w: labelWidth(text, open),
+        id: n.id, x: n.x ?? 0, y: n.y ?? 0, r: drawnRadius(n.degree, scale, maxRRef.current, open, screenMaxRef.current) + (open ? HALO_PX / scale : 0),
+        text, w: labelWidth(text, open, metrics.font),
         priority: (near.has(n.id) ? 1000 : 0) + n.degree - (n.distance ?? 0) * 0.5,
         named: eligible.has(n.id) || hubs.has(n.id),
         landmark: hubs.has(n.id),
         force: open,
       };
-    }), scale));
+    }), scale, metrics.px));
   }, []);
   placeRef.current = placeNow;
   const focusRef = useRef(focus);
@@ -638,12 +667,13 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
                   // A relation is drawn fainter than a link someone wrote; the
                   // open note's own edges stronger than both.
                   const onFocus = focus !== null && (s.id === focus || t.id === focus);
-                  return <line key={i} ref={(el) => { edgeEls.current[i] = el; }} x1={s.x ?? 0} y1={s.y ?? 0} x2={t.x ?? 0} y2={t.y ?? 0}
+                  const e = edgeEnds(s.x ?? 0, s.y ?? 0, rimRef.current(s, transform.scale), t.x ?? 0, t.y ?? 0, rimRef.current(t, transform.scale));
+                  return <line key={i} ref={(el) => { edgeEls.current[i] = el; }} x1={e.x1} y1={e.y1} x2={e.x2} y2={e.y2}
                     className={`${styles.edge} ${(l as SimLink & { kind?: string }).kind === "relation" ? styles.edgeRelation : ""} ${onFocus ? styles.edgeFocus : ""}`} />;
                 })}
                 {nodes.map((n) => {
                   const isCentre = n.id === centre || (!centre && n.id === focus);
-                  const r = drawnRadius(n.degree, transform.scale, maxR, isCentre);
+                  const r = drawnRadius(n.degree, transform.scale, maxR, isCentre, screenMax);
                   const color = colorBy === "none" ? "gray" : colorOf(n, colorBy, legend);
                   const dim = n.distance !== undefined && n.distance > 1 ? 1 - (n.distance - 1) * 0.2 : 1;
                   // A plain disc in its colour; an emoji only once the node is
@@ -668,29 +698,34 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
                   );
                 })}
                 {/* Names on their own layer above every node and edge, each
-                    on a plate of the canvas colour (edges pass under it, so a
-                    name is never struck through), on the side of its node
-                    it was placed. The hovered name comes last, over
-                    everything; it and the open note's plates are outlined. */}
+                    edged with a halo of the canvas colour (edges pass under
+                    it, so a name is never struck through, and no plate hides
+                    the specks around it), on the side of its node it was
+                    placed. The hovered name comes last, over everything; it
+                    and the open note's sit on an outlined plate. */}
                 <g className={styles.labels} aria-hidden>
                   {[...nodes.filter((n) => n.id !== hovered && (placed ? placed.has(n.id) : n.id === focus || n.id === centre)),
                     ...nodes.filter((n) => n.id === hovered)].map((n) => {
                     const isOpen = n.id === centre || n.id === focus;
-                    const r = drawnRadius(n.degree, transform.scale, maxR, isOpen) + (isOpen ? HALO_PX / transform.scale : 0);
+                    const r = drawnRadius(n.degree, transform.scale, maxR, isOpen, screenMax) + (isOpen ? HALO_PX / transform.scale : 0);
                     const text = labelText(n.title, labelMax(nodes.length));
                     const outlined = n.id === hovered || isOpen;
                     const side: LabelSide = (n.id !== hovered && placed?.get(n.id)) || "below";
                     const k = 1 / transform.scale;
-                    const w = labelWidth(text, isOpen) ?? text.length * LABEL_PX.char * (isOpen ? 1.06 : 1);
-                    const o = labelOrigin(side, 0, 0, r, w * k, LABEL_PX.height * k, LABEL_PX.gap * k, { x: LABEL_PX.plateX * k, y: LABEL_PX.plateY * k });
+                    const { font, px } = labelMetrics(nodes.length);
+                    const w = labelWidth(text, isOpen, font) ?? text.length * px.char * (isOpen ? 1.06 : 1);
+                    const o = labelOrigin(side, 0, 0, r, w * k, px.height * k, px.gap * k, { x: px.plateX * k, y: px.plateY * k });
                     return (
                       <g key={n.id} ref={(el) => { labelEls.current.set(n.id, el); }} transform={`translate(${n.x ?? 0},${n.y ?? 0})`}
                         opacity={n.distance !== undefined && n.distance > 1 && !outlined ? 1 - (n.distance - 1) * 0.2 : 1}>
-                        <rect className={outlined ? styles.labelPlate : styles.labelPlateQuiet}
-                          x={o.x - LABEL_PX.plateX * k} y={o.y - LABEL_PX.plateY * k}
-                          width={(w + 2 * LABEL_PX.plateX) * k} height={(LABEL_PX.height + 2 * LABEL_PX.plateY) * k}
-                          rx={4 * k} strokeWidth={k} />
-                        <text x={o.x + (w * k) / 2} y={o.y + (LABEL_PX.height - 2.5) * k} textAnchor="middle" fontSize={LABEL_FONT_PX * k}
+                        {outlined && (
+                          <rect className={styles.labelPlate}
+                            x={o.x - px.plateX * k} y={o.y - px.plateY * k}
+                            width={(w + 2 * px.plateX) * k} height={(px.height + 2 * px.plateY) * k}
+                            rx={4 * k} strokeWidth={k} />
+                        )}
+                        <text x={o.x + (w * k) / 2} y={o.y + (px.height - (px.height - font) / 2 - 1.5) * k} textAnchor="middle" fontSize={font * k}
+                          strokeWidth={outlined ? 0 : LABEL_HALO_PX * k}
                           className={`${styles.nodeLabel} ${isOpen ? styles.nodeLabelOpen : ""} ${outlined ? styles.nodeLabelPlated : ""}`}>
                           {text}
                         </text>

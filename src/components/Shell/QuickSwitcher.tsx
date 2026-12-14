@@ -419,7 +419,7 @@ export function QuickSwitcher({
     : "Jump to note… (type > for commands)";
   const activeAction = isActionMode === "actions" ? actionResults[clamped] : undefined;
 
-  // Whether rows run on below the list's edge: then a veil fades the last
+  // Whether rows run on below the list's edge: then the list's edge fades the last
   // one out instead of the description band slicing it. Re-measured as the
   // rows change and as the band under the list grows or shrinks.
   const [moreBelow, setMoreBelow] = useState(false);
@@ -467,6 +467,9 @@ export function QuickSwitcher({
               title="Clear" aria-label="Clear the search"><CloseIcon size={13} /></button>
           )}
         </div>
+        {/* Leaving is its own button, apart from the field's clear: on a
+            desktop a × beside the row, on touch a labelled Cancel. */}
+        <button className={styles.close} onClick={onClose} title="Close (Esc)" aria-label="Close"><CloseIcon size={15} /></button>
         <button className={styles.cancel} onClick={onClose}>Cancel</button>
       </div>
 

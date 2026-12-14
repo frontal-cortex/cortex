@@ -18,6 +18,7 @@
   max-width: 1360px;
   height: min(860px, calc(100vh - 64px));
   background: var(--bg-panel);
+  --surface: var(--bg-panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-overlay);
@@ -83,7 +84,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 28px;
+  height: var(--btn-height);
   padding: 0 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
@@ -126,10 +127,17 @@
   cursor: pointer;
 }
 
+/* Every toolbar control is one height: the segments, the filter, the button. */
+.controls :global(.seg-sm) { --seg-height: var(--btn-height); }
+
 .playBtn {
+  display: inline-flex;
+  align-items: center;
+  height: var(--btn-height);
+  box-sizing: border-box;
   font: inherit;
   font-size: var(--text-xs);
-  padding: 4px 10px;
+  padding: 0 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: none;
@@ -305,23 +313,24 @@
 
 .labels { pointer-events: none; }
 
-/* Font size is set per zoom from the view, so a name stays 12px on screen. */
+/* Font size and halo width are set per zoom from the view, so a name keeps
+   its size on screen. The halo is a stroke in the canvas colour drawn under
+   the fill: edges stop at the glyphs' edge, specks nearby stay visible. */
 .nodeLabel {
   fill: var(--text-secondary);
   font-family: var(--font-sans);
   font-weight: 500;
+  stroke: var(--bg-panel);
+  stroke-linejoin: round;
+  paint-order: stroke;
 }
 .nodeLabelOpen { fill: var(--text-primary); font-weight: 600; }
 .nodeLabelPlated { fill: var(--text-primary); }
-/* Every name sits on a plate of the canvas colour, so edges pass under it;
-   the open note's and the one under the pointer are outlined too. */
+/* The open note's name and the one under the pointer sit on an outlined
+   plate of the canvas colour. */
 .labelPlate {
   fill: var(--bg-panel);
   stroke: var(--border);
-}
-.labelPlateQuiet {
-  fill: var(--bg-panel);
-  stroke: none;
 }
 
 /* A relation edge: the same line, fainter, so what someone wrote as a link

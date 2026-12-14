@@ -1,7 +1,7 @@
 // Run with `npm run test:lib` (node's built-in runner; no bundler needed).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildGraph, buildLegend, colorOf, parseFilter, resolveLinks, nodeRadius, labelEligible, fitTransform, graphBounds, placeLabels, labelText, nodeFill, legendLabel, showsIcon, landmarks, labelOrigin } from "./graph.ts";
+import { buildGraph, buildLegend, colorOf, parseFilter, resolveLinks, nodeRadius, labelEligible, fitTransform, graphBounds, placeLabels, labelText, nodeFill, legendLabel, showsIcon, landmarks, labelOrigin, edgeEnds } from "./graph.ts";
 import type { GraphOptions } from "./graph.ts";
 import type { NoteEntry } from "./commands";
 
@@ -304,4 +304,18 @@ test("an emoji is drawn only once its node is big enough on screen", () => {
 test("labelText clips long titles", () => {
   assert.equal(labelText("Short"), "Short");
   assert.equal(labelText("A".repeat(40), 10), "AAAAAAAAA…");
+});
+
+test("an edge runs rim to rim", () => {
+  const e = edgeEnds(0, 0, 5, 100, 0, 10);
+  assert.deepEqual(e, { x1: 5, y1: 0, x2: 90, y2: 0 });
+  const touching = edgeEnds(0, 0, 10, 15, 0, 10);
+  assert.equal(touching.x1, touching.x2, "overlapping circles draw no line");
+});
+
+test("a label tries the corners before giving up", () => {
+  // Leaves straight below, above and to each side: only the corners are clear.
+  const block = [[-8, 30], [0, -30], [40, 0], [-40, 0]].map(([x, y], i) => ({ id: `b${i}`, x, y, r: 5, text: "", priority: 0, named: false }));
+  const n = { id: "n", x: 0, y: 0, r: 6, text: "Hi", w: 14, priority: 1 };
+  assert.equal(placeLabels([n, ...block], 1).get("n"), "belowRight");
 });

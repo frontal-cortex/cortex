@@ -134,21 +134,12 @@ function bodyToBlocks<E extends { tryParseMarkdownToBlocks(md: string): unknown[
 /** Folding a collection page's About section is the editor's drawing, not
  *  the document's: rules keyed to its blocks' ids, so ProseMirror's DOM is
  *  never touched. Unfolded, only the room for its label is kept. Folded, the
- *  label is the one disclosure and the lead's first line a quiet preview
- *  under it: a paragraph and a second "Show more" outweighed a short view.
- *  A lead that is not a line of text (an image, a table), and on a phone any
- *  lead at all, leaves just the label. */
+ *  label alone is the disclosure: a one-line preview under it cut the
+ *  description mid-sentence into a fragment and an ellipsis. */
 function aboutRules(a: AboutSection, folded: boolean): string {
   const outer = (id: string) => `[data-about] .bn-block-outer[data-id="${CSS.escape(id)}"]`;
-  const lead = outer(a.leadId);
   const rules = [`${outer(a.afterId)} { padding-bottom: var(--about-head); }`];
-  if (folded) rules.push(
-    `${outer(a.afterId)} ~ .bn-block-outer:not([data-id="${CSS.escape(a.leadId)}"]) { display: none; }`,
-    `${lead} > .bn-block > .bn-block-group { display: none; }`,
-    `${lead}:not(:has(> .bn-block > .bn-block-content > .bn-inline-content)) { display: none; }`,
-    `${lead} .bn-inline-content { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; color: var(--text-secondary); }`,
-    `:root[data-viewport="phone"] ${lead} { display: none; }`,
-  );
+  if (folded) rules.push(`${outer(a.afterId)} ~ .bn-block-outer { display: none; }`);
   return rules.join("\n");
 }
 

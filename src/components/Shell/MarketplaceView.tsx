@@ -421,8 +421,8 @@ function CardTile({ entry }: { entry: PackEntry }) {
 
 // ── Pack page ─────────────────────────────────────────────────────────────────
 //
-// Pictures before prose: the gallery (when the index supplies screenshots),
-// a two-sentence lead, a row of chips saying what an install gives you, the
+// A two-sentence lead, then the gallery (when the index supplies
+// screenshots, at a capped height), a row of chips saying what an install gives you, the
 // properties with their options as coloured pills, the template rendered the
 // way a note reads — and the file list, licence and source folded away at
 // the bottom, where someone who wants the exact paths still finds them.
@@ -544,9 +544,11 @@ function PackPage({ entry, onBack, onChanged }: { entry: PackEntry; onBack: () =
       {err && <div className={`${styles.callout} ${styles.calloutWarn}`}>{err}</div>}
       {report && <ReportView report={report} />}
 
-      <Gallery images={images} name={entry.name} />
-
+      {/* What it is before what it looks like: the lead right under the
+          header, so the summary is above the fold, then the preview. */}
       <Lead text={(m?.description || entry.description || entry.summary).trim()} tags={entry.tags} />
+
+      <Gallery images={images} name={entry.name} />
 
       {preview && hasPreview && <Glance preview={preview} />}
 
@@ -692,8 +694,8 @@ function Gallery({ images, name }: { images: string[]; name: string }) {
   return (
     <div className={styles.gallery} tabIndex={0} onKeyDown={onKey} role="group" aria-label={`${name} screenshots`}>
       {/* Captioned as a preview, so its buttons don't read as this page's
-          own; the shot fills a fixed 16:10 frame from its top and fades
-          out at the foot (Enlarge shows it whole). */}
+          own; the shot fills a short frame from its top and fades out at
+          the foot (Enlarge shows it whole). */}
       <span className={styles.galleryLabel}>Preview</span>
       <div className={styles.galleryMain}>
         <img

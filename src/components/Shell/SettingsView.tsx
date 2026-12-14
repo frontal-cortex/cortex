@@ -10,6 +10,7 @@ import { listen } from "../../lib/transport";
 import { commands, Settings, VaultInfo, Member, CurrentUser, AgentCli, VaultChanged } from "../../lib/commands";
 import { TAG_COLORS, swatchStyle, autoColor } from "../../lib/colors";
 import { syncTheme } from "../../lib/theme";
+import { splitHint } from "../../lib/settingsHint";
 import { PROSE_FONTS, PROSE_SLANTS, DEFAULT_PROSE_FONT, isPreset } from "../../lib/fonts";
 import { SORT_FIELDS, SortDir, SortField, parseExplorerSort, formatExplorerSort } from "../../lib/fileTree";
 import {
@@ -69,6 +70,9 @@ interface RowDef {
   wide?: boolean;
   /** A short value or a switch: stays beside its label at every width. */
   inline?: boolean;
+  /** Why the row does nothing right now (a palette file under a stock
+   *  theme), or null when it is in effect. The row dims and says so. */
+  inactive?: (ctx: Ctx) => string | null;
   /** A state read beside the label ("origin", "Not set"), not a control. */
   status?: (ctx: Ctx) => ReactNode;
   /** The control; null when the row is only its label, hint and status. */
@@ -124,6 +128,9 @@ const SECTIONS: SectionDef[] = [
       {
         key: "theme_file", label: "Palette file", keywords: "colors.toml omarchy desktop theme path",
         hint: "A colors.toml in Omarchy's shape (~ expands). Empty = use Theme.",
+        inactive: ({ settings }) => settings.theme_file
+          ? null
+          : `Not in use: Theme is ${settings.theme[0].toUpperCase()}${settings.theme.slice(1)}. A file here replaces it.`,
         render: ({ settings, update }) => (
           <PathInput
             value={settings.theme_file}
@@ -263,7 +270,7 @@ const SECTIONS: SectionDef[] = [
         render: ({ settings, update }) => {
           const sort = parseExplorerSort(settings.explorer_sort);
           return (
-            <div className={styles.stack}>
+            <div className={styles.pair}>
               <Dropdown
                 fullWidth
                 value={sort.field}
@@ -732,11 +739,9 @@ export function SettingsView({ vault, onCommit, onClose, onLeaveVault }: Props) 
       <nav className={styles.nav}>
         <div className={styles.navHead}>
           <span className={styles.navTitle}>Settings</span>
-          {/* A labelled Done on a phone, where a bare × beside the search
-              field would read as clearing it. */}
+          {/* A phone closes from the top bar's Done instead (TopBar onDone). */}
           <button className={styles.closeBtn} onClick={onClose} title="Close (Esc)">
-            <span className={styles.closeIcon}><CloseIcon size={16} /></span>
-            <span className={styles.closeDone}>Done</span>
+            <CloseIcon size={16} />
           </button>
         </div>
         <label className={styles.search}>
@@ -815,8 +820,12 @@ function Row({ row, ctx, query }: { row: RowDef; ctx: Ctx; query: string }) {
   const isFile = !!key && (key.includes("/") || key.endsWith(".md"));
   const keyHit = !!key && !!query && query.split(/\s+/).some((w) => w && key.toLowerCase().includes(w));
   const control = row.render(ctx);
+  const reason = row.inactive?.(ctx) ?? null;
+  // A search shows help whole: the words it matched may be in the fold.
+  const split = typeof row.hint === "string" && !query ? splitHint(row.hint) : null;
+  const [more, setMore] = useState(false);
   return (
-    <div className={`${styles.row} ${row.wide ? styles.rowWide : ""} ${row.inline ? styles.rowInline : ""}`}>
+    <div className={`${styles.row} ${row.wide ? styles.rowWide : ""} ${row.inline ? styles.rowInline : ""} ${reason ? styles.rowInactive : ""}`}>
       <div className={styles.labelCol}>
         <span className={styles.labelLine}>
           <span className={styles.label}>{row.label}</span>
@@ -830,7 +839,15 @@ function Row({ row, ctx, query }: { row: RowDef; ctx: Ctx; query: string }) {
             </code>
           )}
         </span>
-        {row.hint && <span className={styles.hint}>{row.hint}</span>}
+        {split?.rest ? (
+          <span className={styles.hint}>
+            {split.lead}{more && <> {split.rest}</>}{" "}
+            <button type="button" className={styles.hintMore} aria-expanded={more} onClick={() => setMore((m) => !m)}>
+              {more ? "Less" : "More"}
+            </button>
+          </span>
+        ) : row.hint && <span className={styles.hint}>{row.hint}</span>}
+        {reason && <span className={styles.inactiveNote}>{reason}</span>}
       </div>
       {control != null && <div className={styles.control}>{control}</div>}
     </div>
@@ -909,18 +926,19 @@ function ConfigFile({ path, what }: { path: string; what: string }) {
   );
 }
 
+/** A number in the same control column as every other field, its unit inside the box. */
 function NumberField({ value, unit, min, onChange }: { value: number; unit: string; min: number; onChange: (n: number) => void }) {
   return (
-    <>
+    <label className={styles.numberField}>
       <input
-        className={`${styles.input} ${styles.inputNarrow}`}
+        className={styles.numberInput}
         type="number"
         min={min}
         value={value}
         onChange={(e) => onChange(Math.max(min, Number(e.target.value) || 0))}
       />
-      <span className={styles.note}>{unit}</span>
-    </>
+      <span className={styles.numberUnit}>{unit}</span>
+    </label>
   );
 }
 

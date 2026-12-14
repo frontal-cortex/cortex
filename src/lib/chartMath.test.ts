@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { niceTicks, compactNumber, fullNumber, allIntegers, xLabel, sortXs, orderSeries, toggleSelection, plotLayout, fillTimeGaps, timeAxis, timeBucket, measureLabel, BAND_MAX, countTicks, foldSlivers } from "./chartMath.ts";
+import { niceTicks, compactNumber, fullNumber, allIntegers, xLabel, sortXs, orderSeries, toggleSelection, plotLayout, fillTimeGaps, timeAxis, timeBucket, measureLabel, BAND_MAX, countTicks, foldSlivers, barAxis } from "./chartMath.ts";
 
 test("axis ticks land on round numbers past the maximum", () => {
   assert.deepEqual(niceTicks(0, 6900), [0, 2000, 4000, 6000, 8000]);
@@ -69,8 +69,9 @@ test("a count axis steps by whole numbers", () => {
   assert.deepEqual(niceTicks(0, 7, 4, "zero", true), [0, 2, 4, 6, 8]);
   assert.deepEqual(niceTicks(0, 9, 4, "zero", true), [0, 5, 10]);
   assert.deepEqual(niceTicks(0, 38, 4, "zero", true), [0, 10, 20, 30, 40]);
-  assert.deepEqual(countTicks(0, 1), [0, 1, 2], "a count of one stands at half height");
-  assert.deepEqual(countTicks(0, 4), [0, 1, 2, 3, 4, 5]);
+  assert.deepEqual(countTicks(0, 1), [0, 1], "a count of one tops out at one");
+  assert.deepEqual(countTicks(0, 4), [0, 1, 2, 3, 4]);
+  assert.deepEqual(countTicks(0, 5), niceTicks(0, 5, 4, "zero", true));
   assert.deepEqual(countTicks(0, 0), [0, 1]);
   assert.deepEqual(countTicks(0, 7), niceTicks(0, 7, 4, "zero", true), "a larger count takes the round steps");
   assert.deepEqual(countTicks(-2, 3), niceTicks(-2, 3, 4, "zero", true));
@@ -109,13 +110,13 @@ test("the plot fills its width; bars stay marks, centred in equal slots", () => 
 });
 
 test("a sparse time series runs on to now, at least a few periods long", () => {
-  // Two weeks with tasks done, today a Monday later: eight weeks ending this one.
+  // Two weeks with tasks done, today a Monday later: four weeks ending this one.
   const weeks = timeAxis(["2026-12-07", "2026-12-14"], "2026-12-16");
-  assert.equal(weeks.length, 8);
+  assert.equal(weeks.length, 4);
   assert.equal(weeks.at(-1), "2026-12-14", "ends at the current week (its Monday)");
-  assert.equal(weeks[0], "2026-10-26");
-  assert.deepEqual(timeAxis(["2026-11", "2026-12"], "2026-12-14"), ["2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12"], "six months");
-  assert.equal(timeAxis(["2026-12-10"], "2026-12-14").length, 14, "fourteen days");
+  assert.equal(weeks[0], "2026-11-23");
+  assert.deepEqual(timeAxis(["2026-11", "2026-12"], "2026-12-14"), ["2026-09", "2026-10", "2026-11", "2026-12"], "four months");
+  assert.equal(timeAxis(["2026-12-10"], "2026-12-14").length, 7, "a week of days");
   assert.deepEqual(timeAxis(["2026-12-10"], "2026-12-14").slice(-1), ["2026-12-14"]);
   assert.deepEqual(timeAxis(["2026-Q4"], "2026-12-14"), ["2026-Q1", "2026-Q2", "2026-Q3", "2026-Q4"]);
   assert.deepEqual(timeAxis(["2026-09"], "2026-12-14").slice(-4), ["2026-09", "2026-10", "2026-11", "2026-12"], "empty months up to now");
@@ -126,6 +127,16 @@ test("a sparse time series runs on to now, at least a few periods long", () => {
   // Data years back does not stretch to today past the cap.
   assert.equal(timeAxis(["2019-01-01", "2019-01-03"], "2026-12-14").at(-1), "2019-01-03");
   assert.deepEqual(timeAxis(["Dining", "Housing"], "2026-12-14"), ["Dining", "Housing"], "categories are left alone");
+});
+
+test("a bar chart starts at its first bucket with a value", () => {
+  const months = ["2026-01", "2026-02", "2026-03", "2026-10", "2026-11", "2026-12"];
+  const live = new Set(["2026-11", "2026-12"]);
+  assert.deepEqual(barAxis(months, (x) => live.has(x), "2026-12-14"), ["2026-09", "2026-10", "2026-11", "2026-12"],
+    "empty months before the data go, down to the shortest run");
+  assert.equal(barAxis(months, () => true, "2026-12-14").length, 12, "a series with values from January keeps them");
+  assert.equal(barAxis(months, () => false, "2026-12-14")[0], "2026-01", "all empty: nothing to trim to");
+  assert.deepEqual(barAxis(["Dining", "Housing"], () => false, "2026-12-14"), ["Dining", "Housing"]);
 });
 
 test("a run of Mondays is weeks, other dates are days", () => {
