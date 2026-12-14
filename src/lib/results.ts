@@ -210,6 +210,14 @@ function stemWords(stem: string): string {
   return cased.charAt(0).toUpperCase() + cased.slice(1);
 }
 
+/** A template file's name in a list: the title of its note when the index
+ *  has one that is a name, else its file name as words — never the raw slug
+ *  (`daily-with-habits.md` → "Daily with habits"). */
+export function templateName(file: string, notes: { title: string; path: string }[]): string {
+  const note = notes.find((n) => n.path === `templates/${file}`);
+  return note ? noteName(note) : stemWords(fileStem(file));
+}
+
 /** The name a note goes by in a list. Its title, unless the title is not a
  *  name: a template's `{{title}}` placeholder, or a bare file name shouted in
  *  capitals (`AGENTS.md`, `VAULT.md` have no title, so the index falls back to
@@ -226,7 +234,7 @@ export function noteName(note: { title: string; path: string }): string {
 
 /** The command palette's sections, in the order they are listed when
  *  nothing is typed (a query ranks across them instead). */
-export const COMMAND_GROUPS = ["On this page", "Create", "Go to", "View", "This note", "Vault"] as const;
+export const COMMAND_GROUPS = ["On this page", "Create", "Templates", "Go to", "View", "This note", "Vault"] as const;
 export type CommandGroup = (typeof COMMAND_GROUPS)[number];
 
 const COMMAND_GROUP_OF: Record<string, CommandGroup> = {
@@ -240,10 +248,11 @@ const COMMAND_GROUP_OF: Record<string, CommandGroup> = {
 };
 
 /** Which section a palette command belongs to, by its id: the open page's
- *  buttons first, new-from-template with Create, anything unknown last. */
+ *  buttons first, new-from-template under its own heading after Create,
+ *  anything unknown last. */
 export function commandGroup(id: string): CommandGroup {
   if (id.startsWith("button:")) return "On this page";
-  if (id.startsWith("tpl:")) return "Create";
+  if (id.startsWith("tpl:")) return "Templates";
   return COMMAND_GROUP_OF[id] ?? "Vault";
 }
 

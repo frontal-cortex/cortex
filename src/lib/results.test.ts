@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { rankNotes, rankByLabel, matchRange, textTier, Tier, folderLabel, withoutTemplates, isTemplatePath, noteName, mergeResults, groupHeading, sharedTag, folderHints, commandGroup, byCommandGroup } from "./results.ts";
+import { rankNotes, rankByLabel, matchRange, textTier, Tier, folderLabel, withoutTemplates, isTemplatePath, noteName, mergeResults, groupHeading, sharedTag, folderHints, commandGroup, byCommandGroup, templateName } from "./results.ts";
 
 const note = (title: string, path: string, tags: string[] = []) => ({ title, path, tags });
 
@@ -121,8 +121,18 @@ test("a folder hint repeated down a whole group is dropped", () => {
 
 test("palette commands list by section, in order within each", () => {
   assert.equal(commandGroup("button:0:Log"), "On this page");
-  assert.equal(commandGroup("tpl:daily.md"), "Create");
+  assert.equal(commandGroup("tpl:daily.md"), "Templates");
   assert.equal(commandGroup("something-new"), "Vault");
   const ids = ["sync", "graph", "new-note", "toggle-sidebar", "today", "button:0:Go"].map((id) => ({ id }));
   assert.deepEqual(byCommandGroup(ids).map((c) => c.id), ["button:0:Go", "new-note", "today", "graph", "toggle-sidebar", "sync"]);
+});
+
+test("templates go by their title, never their slug", () => {
+  const notes = [
+    { title: "Meeting", path: "templates/meeting.md" },
+    { title: "{{date}}", path: "templates/daily-with-habits.md" },
+  ];
+  assert.equal(templateName("meeting.md", notes), "Meeting");
+  assert.equal(templateName("daily-with-habits.md", notes), "Daily with habits");
+  assert.equal(templateName("weekly_review.md", []), "Weekly review");
 });

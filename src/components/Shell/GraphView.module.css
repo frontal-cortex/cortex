@@ -241,8 +241,10 @@
   max-width: min(60%, 640px);
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 6px;
-  padding: 6px 8px;
+  /* Each swatch, name and count is one pair; pairs stand well apart so a
+     count never reads as the next name's. */
+  gap: 4px var(--space-4);
+  padding: 6px 10px;
   background: var(--bg-panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);

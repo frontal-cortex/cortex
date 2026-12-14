@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fitColumns, balancedColumns } from "./fitColumns.ts";
+import { fitColumns, balancedColumns, contentWidth } from "./fitColumns.ts";
 
 test("columns fit in order while there is room beside the title", () => {
   // 500 wide: the title keeps 200, 300 left for 100-wide columns.
@@ -55,4 +55,16 @@ test("stat tiles: a 255px dashboard column takes one to a row, a phone two", () 
   assert.equal(balancedColumns(255, 4, 132, 12), 1);
   assert.equal(balancedColumns(350, 6, 132, 12), 2);
   assert.equal(balancedColumns(1072, 6, 132, 12), 6);
+});
+
+test("a column is as wide as its widest value or its header, within bounds", () => {
+  const author = contentWidth([["Donella H. Meadows"], ["Susanna Clarke"]], "text", "Author");
+  assert.ok(author >= 18 * 7 + 16, `the full name fits (${author})`);
+  const prio = contentWidth([["p1"], ["p3"]], "pill", "Priority");
+  assert.ok(prio < 90, `a short pill column stays narrow (${prio})`);
+  assert.ok(prio >= 8 * 6.6 + 14 + 16, "but its header fits");
+  assert.equal(contentWidth([["x".repeat(200)]], "text", "Notes", { max: 280 }), 280);
+  assert.equal(contentWidth([], "text", "", { min: 56 }), 56);
+  const multi = contentWidth([["work", "home"]], "pill", "Area");
+  assert.ok(multi > contentWidth([["work"]], "pill", "Area"));
 });

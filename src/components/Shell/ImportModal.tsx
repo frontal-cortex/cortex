@@ -71,6 +71,9 @@ type Kind = "csv" | "markdown" | "notion";
 
 const TYPES = ["text", "number", "date", "checkbox", "select", "multi_select", "url"];
 
+/** Choosing a file is a step toward Import, not the dialog's main action:
+ *  the secondary button, with Import the one primary (disabled until then). */
+const pickClass = "btn btn-secondary";
 const baseName = (p: string) => p.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? "";
 const collectionName = (s: string) => s.toLowerCase().replace(/\.csv$/, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 
@@ -237,16 +240,16 @@ export function ImportModal({ onClose, onChanged, onOpenNote }: Props) {
       <ModalHeader icon={<ImportIcon size={15} />} title="Import" onClose={onClose} />
 
       <div className={styles.body}>
-        <div className={styles.kinds} role="tablist">
-          <button role="tab" aria-selected={kind === "csv"} className={`${styles.kind} ${kind === "csv" ? styles.kindOn : ""}`} onClick={() => switchKind("csv")}>
+        <div className={`seg ${styles.kinds}`} role="tablist" aria-label="Import from">
+          <button role="tab" aria-selected={kind === "csv"} className="seg-item" onClick={() => switchKind("csv")}>
             <FileIcon size={14} /> CSV into a collection
           </button>
           {isDesktop() && (
-            <button role="tab" aria-selected={kind === "markdown"} className={`${styles.kind} ${kind === "markdown" ? styles.kindOn : ""}`} onClick={() => switchKind("markdown")}>
+            <button role="tab" aria-selected={kind === "markdown"} className="seg-item" onClick={() => switchKind("markdown")}>
               <FolderIcon size={14} /> Folder of Markdown
             </button>
           )}
-          <button role="tab" aria-selected={kind === "notion"} className={`${styles.kind} ${kind === "notion" ? styles.kindOn : ""}`} onClick={() => switchKind("notion")}>
+          <button role="tab" aria-selected={kind === "notion"} className="seg-item" onClick={() => switchKind("notion")}>
             <DatabaseIcon size={14} /> Notion export
           </button>
         </div>
@@ -263,7 +266,7 @@ export function ImportModal({ onClose, onChanged, onOpenNote }: Props) {
               <label className={styles.field}>
                 <span className={styles.fieldLabel}>File</span>
                 <span className={styles.fieldRow}>
-                  <button className={`${styles.pick} ${csvPath ? "" : styles.pickNext}`} onClick={pickCsv}>{csvPath ? "Change…" : "Choose CSV…"}</button>
+                  <button className={pickClass} onClick={pickCsv}>{csvPath ? "Change…" : "Choose CSV…"}</button>
                   <span className={styles.path} title={csvPath}>{csvPath ? baseName(csvPath) : "No file chosen"}</span>
                 </span>
               </label>
@@ -408,7 +411,7 @@ export function ImportModal({ onClose, onChanged, onOpenNote }: Props) {
               <label className={styles.field}>
                 <span className={styles.fieldLabel}>Folder</span>
                 <span className={styles.fieldRow}>
-                  <button className={`${styles.pick} ${mdPath ? "" : styles.pickNext}`} onClick={pickFolder}>{mdPath ? "Change…" : "Choose folder…"}</button>
+                  <button className={pickClass} onClick={pickFolder}>{mdPath ? "Change…" : "Choose folder…"}</button>
                   <span className={styles.path} title={mdPath}>{mdPath || "No folder chosen"}</span>
                 </span>
               </label>
@@ -463,8 +466,8 @@ export function ImportModal({ onClose, onChanged, onOpenNote }: Props) {
               <label className={styles.field}>
                 <span className={styles.fieldLabel}>Export</span>
                 <span className={styles.fieldRow}>
-                  <button className={`${styles.pick} ${notionPath ? "" : styles.pickNext}`} onClick={() => pickNotion(false)}>{notionPath ? "Change…" : "Choose zip…"}</button>
-                  {isDesktop() && <button className={styles.pick} onClick={() => pickNotion(true)}>Folder…</button>}
+                  <button className={pickClass} onClick={() => pickNotion(false)}>{notionPath ? "Change…" : "Choose zip…"}</button>
+                  {isDesktop() && <button className={pickClass} onClick={() => pickNotion(true)}>Folder…</button>}
                   <span className={styles.path} title={notionPath}>{notionPath ? baseName(notionPath) : "No export chosen"}</span>
                 </span>
               </label>

@@ -242,9 +242,7 @@
   font-weight: 400;
 }
 
-.editBtn,
-.saveBtn,
-.cancelBtn {
+.editBtn {
   font-size: var(--text-xs);
   font-weight: 500;
   padding: 2px 9px;
@@ -255,16 +253,9 @@
   cursor: pointer;
 }
 
-.editBtn:hover,
-.cancelBtn:hover {
+.editBtn:hover {
   background: var(--bg-active);
   color: var(--text-primary);
-}
-
-.saveBtn {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--text-inverse);
 }
 
 .editor {
@@ -414,8 +405,18 @@
   left: 28px;
 }
 
-.table th:nth-child(2) {
+/* The title is the one column without a width, so a table narrower than
+   its page gives the spare room to the names, not to an empty strip after
+   the last column. It keeps at least 220px all the same: a strut, since
+   `min-width` on a cell is ignored by WebKit. */
+.table th:nth-child(2)::after {
+  content: "";
+  display: block;
   width: 220px;
+  height: 0;
+}
+.tableFitted .table th:nth-child(2)::after {
+  display: none;
 }
 
 .table td:nth-child(2),
@@ -461,6 +462,36 @@
   background: color-mix(in srgb, var(--accent) 7%, var(--bg-app));
 }
 
+/* The row open in the side peek: the active surface and an accent bar on
+   its leading edge, so it reads as the pane's source — distinct from a
+   ticked row's accent wash. */
+.table tr.rowPeeked td {
+  background: var(--bg-active);
+}
+.table tr.rowPeeked td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+/* Where the ticks hang in the page's gutter the row starts at its title,
+   and so does the mark. */
+.tableGutter .table tr.rowPeeked td.selectCol {
+  background: var(--bg-app);
+  box-shadow: none;
+}
+.tableGutter .table tr.rowPeeked td:nth-child(2) {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.listRow.rowPeeked,
+.rowCard.rowPeeked {
+  background: var(--bg-active);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.boardCard.rowPeeked,
+.galleryCard.rowPeeked {
+  background: var(--bg-active);
+  border-color: var(--border-focus);
+  box-shadow: inset 3px 0 0 var(--accent), var(--shadow-sm);
+}
+
 .bulkBar {
   display: flex;
   align-items: center;
@@ -486,34 +517,11 @@
   margin: 0;
 }
 
-.bulkBtn {
-  font-size: var(--text-xs);
-  font-weight: 500;
-  color: var(--text-secondary);
-  background: var(--bg-app);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 3px 9px;
-  cursor: pointer;
-}
 
-.bulkBtn:hover:not(:disabled) {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-.bulkBtn:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
-.bulkDanger {
-  color: var(--danger-text, var(--danger));
-}
-
-.bulkDanger:hover:not(:disabled) {
-  color: var(--danger-text, var(--danger));
-  background: color-mix(in srgb, var(--danger) 10%, transparent);
+/* Delete: the shared outline button with the danger text (and wash). */
+.bulkDanger:global(.btn) {
+  --btn-fg: var(--danger-text, var(--danger));
+  --btn-hover-bg: color-mix(in srgb, var(--danger) 10%, transparent);
 }
 
 .bulkClear {
@@ -543,7 +551,7 @@
 .colNum { width: 84px; }
 .colProgress { width: 136px; }
 .colBool { width: 56px; }
-.colSel { width: 120px; }
+.colSel { width: 96px; }
 .colRel { width: 150px; }
 .colText { width: 170px; }
 
@@ -702,9 +710,10 @@
 }
 
 /* As wide as what it holds — a row's actions, or the header's "N hidden" —
-   which a fitted table measures and budgets (DataTable's `fit`). */
+   which a fitted table measures and budgets (DataTable's `fit`). The 1px
+   is "no wider than that": left `auto`, it took the spare width itself. */
 .rowActionCol {
-  width: auto;
+  width: 1px;
   white-space: nowrap;
 }
 
@@ -723,8 +732,8 @@
 }
 
 /* A fitted table fills its column, laid out fixed from its <colgroup>: the
-   columns get exactly the widths fitColumns budgeted, and the title takes
-   what they leave (at least 40%). Content cannot widen a column, so nothing
+   columns get exactly the widths fitColumns budgeted (each its content's),
+   and the title takes what they leave. Content cannot widen a column, so nothing
    is pushed past the edge — the "N hidden" count keeps its room — and the
    title stays on one line, ending in an ellipsis. */
 .tableFitted .table {
@@ -768,6 +777,8 @@
    instead of a tick column in. Group headings stay on that line too. */
 .tableGutter > .tableWrap {
   margin-left: -28px;
+  /* Wider by the gutter, so its right edge is the toolbar's, not 28px short. */
+  max-width: none;
 }
 
 /* The rules start with the title, on the toolbar's edge, not in the gutter. */
@@ -896,7 +907,6 @@
 /* Adding inside a view is one quiet ghost button everywhere — table footer,
    board column, gallery, calendar day. The one solid "+ New" belongs to the
    view's tab bar; these only say "more of the same, here". */
-.newRowBtn,
 .boardAdd {
   font: inherit;
   font-size: var(--text-sm);
@@ -909,7 +919,6 @@
   cursor: pointer;
 }
 
-.newRowBtn:hover,
 .boardAdd:hover {
   background: var(--bg-hover);
   color: var(--text-primary);
@@ -1163,20 +1172,6 @@
   color: var(--text-tertiary);
 }
 
-/* No rows yet: the line and the way to add one, on the rows' left edge. */
-.emptyView {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  min-height: 32px;
-}
-
-.emptyText {
-  font-size: var(--text-sm);
-  color: var(--text-secondary);
-}
-
 .error {
   font-size: var(--text-sm);
   color: var(--danger-text, var(--danger));
@@ -1261,22 +1256,6 @@
 }
 
 .calNav:hover {
-  background: var(--bg-hover);
-}
-
-.calToday {
-  border: 1px solid var(--border);
-  background: var(--bg-app);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: var(--text-sm);
-  height: 28px;
-  padding: 0 10px;
-}
-
-.calToday:hover {
   background: var(--bg-hover);
 }
 
@@ -1441,16 +1420,6 @@
 
 .calAddDay {
   align-self: flex-start;
-  border: none;
-  background: transparent;
-  color: var(--text-tertiary);
-  cursor: pointer;
-  font-size: var(--text-xs);
-  padding: 2px 4px;
-}
-
-.calAddDay:hover {
-  color: var(--accent);
 }
 
 /* Calendar footer: a new row on a day you pick, for days off the visible month. */
@@ -1484,10 +1453,12 @@
   color: var(--accent);
 }
 
-/* An event bar: the row's select colour (--bar-bg / --bar-fg), else the hover
-   wash. In a week grid it sits in its lane, 1px in from the cell edges. */
-/* A title takes two lines before it is cut: "Example rough da…" says less
-   than the cell has room for. */
+/* An event bar: a tint of the row's select colour with a 3px edge in its
+   full colour (--bar-bg / --bar-fg), else the hover wash. A saturated fill
+   made every event the loudest thing on the page; the colour says which
+   kind, the title says what. In a week grid it sits in its lane, 1px in
+   from the cell edges. A title takes two lines before it is cut: "Example
+   rough da…" says less than the cell has room for. */
 .calEvent,
 .calEventOpen {
   font: inherit;
@@ -1496,8 +1467,9 @@
   line-height: 1.3;
   text-align: left;
   border: none;
-  background: var(--bar-bg, var(--bg-hover));
-  color: var(--bar-fg, var(--text-primary));
+  border-left: 3px solid var(--bar-fg, var(--border-focus));
+  background: color-mix(in srgb, var(--bar-bg, var(--bg-hover)) 55%, var(--bg-app));
+  color: var(--text-primary);
   border-radius: var(--radius-sm);
   padding: 2px 6px;
   margin: 0 3px;
@@ -1524,13 +1496,14 @@
 }
 
 .calEventOpen:hover {
-  filter: brightness(0.95);
-  color: var(--bar-fg, var(--accent));
+  background: color-mix(in srgb, var(--bar-bg, var(--bg-hover)) 85%, var(--bg-app));
 }
 
-/* A span running in from the week before or on past the weekend. */
+/* A span running in from the week before or on past the weekend: no edge
+   where it continues, so it reads as one bar across the break. */
 .calEventBefore {
   margin-left: 0;
+  border-left-color: transparent;
   border-top-left-radius: 0;
   border-bottom-left-radius: 0;
 }
@@ -1734,13 +1707,11 @@
   color: var(--text-secondary);
 }
 
+/* A field's value beside the title: plain secondary text, so it never
+   outranks the name the line is about. */
 .listChip {
   flex: 0 0 auto;
   white-space: nowrap;
-  padding: 1px 6px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-app);
 }
 
 .listNumber {
@@ -1829,21 +1800,6 @@
   justify-content: center;
 }
 
-.setupChip {
-  border: 1px solid var(--border);
-  background: var(--bg-app);
-  color: var(--text-primary);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  padding: 4px 12px;
-  cursor: pointer;
-}
-
-.setupChip:hover {
-  background: var(--accent-light);
-  border-color: var(--accent);
-  color: var(--accent);
-}
 
 /* Softer error (real failures only — config gaps now use setup states) */
 .errorSoft {
@@ -2269,7 +2225,6 @@
 .colSubInput:focus { outline: none; border-color: var(--border-focus); }
 
 /* Second line of a stub (the missing-collection notice) */
-.stubSub { font-size: var(--text-xs); margin-top: 2px; }
 
 /* A remote cover waits for a click; nothing leaves the machine on open. */
 .remoteImg {
@@ -2297,13 +2252,10 @@
 /* A card's actions are one "⋯" menu on a phone (CardActions). */
 :root[data-viewport="phone"] .cardActions { gap: 0; top: 0; right: 0; }
 :root[data-viewport="phone"] .boardCardTitleOpen { padding-right: 44px; }
-:root[data-viewport="phone"] .newRowBtn,
 :root[data-viewport="phone"] .boardAdd,
 :root[data-viewport="phone"] .boardFoldedChip,
 :root[data-viewport="phone"] .groupToggle,
-:root[data-viewport="phone"] .groupAddBtn,
-:root[data-viewport="phone"] .calToday,
-:root[data-viewport="phone"] .setupChip { min-height: var(--tap-target); }
+:root[data-viewport="phone"] .groupAddBtn { min-height: var(--tap-target); }
 :root[data-viewport="phone"] .calNav { width: var(--tap-target); height: var(--tap-target); font-size: var(--text-base); }
 :root[data-viewport="phone"] .boardCard { padding: var(--space-3) var(--space-2); }
 
@@ -2312,9 +2264,7 @@
    also always in the way unless it is big enough to be worth the room. */
 :root[data-viewport="phone"] .chromeBtn { width: 34px; height: 32px; }
 :root[data-viewport="phone"] .viewTypeBtn { padding: 7px 11px; }
-:root[data-viewport="phone"] .editBtn,
-:root[data-viewport="phone"] .saveBtn,
-:root[data-viewport="phone"] .cancelBtn { padding: 6px 11px; }
+:root[data-viewport="phone"] .editBtn { padding: 6px 11px; }
 /* A list row is a link the whole way across: give the tap somewhere to land. */
 :root[data-viewport="phone"] .listRow { min-height: var(--tap-target); }
 :root[data-viewport="phone"] .listTitle,
@@ -2365,7 +2315,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 36px;
+  min-height: var(--tap-target);
   padding: 0 12px;
   border: 1px solid var(--border);
   border-radius: 999px;
@@ -2501,13 +2451,6 @@
 .roundChart:hover .slice:not(.sliceOn),
 .roundChart:focus-within .slice:not(.sliceOn) {
   opacity: 0.75;
-}
-.sliceLabel {
-  fill: var(--bg-panel);
-  font-size: var(--text-2xs);
-  font-weight: 600;
-  font-family: var(--font-sans);
-  pointer-events: none;
 }
 .roundValue {
   fill: var(--text-primary);
@@ -2708,9 +2651,53 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The number and what it is counted in: a currency symbol before it, a
+   unit after it, both quieter than the figure and on its baseline. */
+.statFigure {
+  display: inline-flex;
+  align-items: baseline;
+  min-width: 0;
+}
+.statNum {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.statUnit {
+  flex: none;
+  margin-left: 0.2em;
+  font-size: 0.62em;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.statUnitPre {
+  margin-left: 0;
+  margin-right: 0.12em;
+}
+/* A change: ▲ or ▼ before the figure, the pair in the good or the bad
+   colour by which way is better for this tile (`delta: down` for spending). */
+.statGlyph {
+  flex: none;
+  margin-right: 0.25em;
+  font-size: 0.55em;
+}
+.statUp {
+  color: var(--success, color-mix(in oklab, var(--git-clean) 78%, var(--text-primary)));
+}
+.statDown {
+  color: var(--danger-text, var(--danger));
+}
+/* A lone tile on the last row keeps its column's width: stretched across
+   the row it read as a different kind of tile. */
+.statLone {
+  flex-grow: 0;
+}
 /* A label is one line in sentence case, as written; one too long for its
-   tile ends in an ellipsis and is whole in the tooltip. */
+   tile ends in an ellipsis and is whole in the tooltip. Pinned to the
+   tile's foot, so every label in a row sits on one line whatever the value
+   above it is (a ring, a number, a number with a unit). */
 .statLabel {
+  margin-top: auto;
   font-size: var(--text-xs);
   font-weight: 500;
   color: var(--text-secondary);
@@ -2738,6 +2725,7 @@
 .statsInline .statLabel {
   flex: 1 1 auto;
   min-width: 0;
+  margin-top: 0;
 }
 /* A phone shows the figures before what follows them: tighter tiles, a
    smaller value and ring. */
@@ -2747,7 +2735,7 @@
 }
 :root[data-viewport="phone"] .statValue {
   min-height: 36px;
-  font-size: 22px;
+  font-size: 18px;
 }
 .statError {
   border-style: dashed;

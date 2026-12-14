@@ -372,8 +372,8 @@ export function TimelineView({ table, spec, source, onStartChange }: Props) {
     );
   };
 
-  // The header names what a bar spans, as a key: a bar swatch, then the
-  // fields it runs between.
+  // The header names what a bar spans, in plain words: a swatch there read
+  // as one more colour of the key below.
   const caption = endField && endField !== startField
     ? `${displayName(startField)} → ${displayName(endField)}`
     : displayName(startField);
@@ -382,6 +382,9 @@ export function TimelineView({ table, spec, source, onStartChange }: Props) {
   const used = new Set(all.map((i) => i.status));
   const legend = colorCol?.schema?.options?.filter((o) => o.color && used.has(o.name)) ?? [];
   const todayX = todayIdx * dayPx + dayPx / 2;
+  // Today's number on an accent disc in the weeks' row, as the calendar
+  // marks it; the Monday number it would sit on steps aside.
+  const todayWeek = showToday && todayX - Math.floor(todayIdx / 7) * WEEK_PX < 40 ? Math.floor(todayIdx / 7) : -1;
 
   return (
     <div
@@ -409,7 +412,6 @@ export function TimelineView({ table, spec, source, onStartChange }: Props) {
               never across the labels. */}
           <div className={styles.header}>
             <div ref={headLabelRef} className={`${styles.label} ${styles.headerLabel}`} title={`Bars run from ${caption.replace(" → ", " to ")}`}>
-              <span className={styles.keyBar} aria-hidden />
               <span className={styles.labelText}>{caption}</span>
             </div>
             <div className={styles.axis} style={{ width }}>
@@ -426,11 +428,11 @@ export function TimelineView({ table, spec, source, onStartChange }: Props) {
               <div className={styles.weeks}>
                 {Array.from({ length: weeks }, (_, w) => (
                   <span key={w} className={styles.week} style={{ left: w * WEEK_PX, width: WEEK_PX }}>
-                    {addDays(axisStart, w * 7).getDate()}
+                    {w !== todayWeek && addDays(axisStart, w * 7).getDate()}
                   </span>
                 ))}
               </div>
-              {showToday && <span className={styles.todayDot} style={{ left: todayX }} title={`Today · ${ymd(new Date())}`} />}
+              {showToday && <span className={styles.todayBadge} style={{ left: todayX }} title={`Today · ${ymd(new Date())}`}>{new Date().getDate()}</span>}
             </div>
           </div>
           {scheduled.map((it, i) => row(it, i))}

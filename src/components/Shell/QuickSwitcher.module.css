@@ -98,7 +98,8 @@
   min-height: 0;
   overflow-y: auto;
   padding: var(--space-2) 0 0;
-  scroll-padding-bottom: 40px;
+  /* A row brought into view by the keyboard clears the edge shadow. */
+  scroll-padding-bottom: 12px;
   scrollbar-width: thin;
 }
 .list::after {
@@ -106,18 +107,18 @@
   display: block;
   height: var(--space-2);
 }
-/* While rows run on below, the last visible one fades into the panel
-   instead of being sliced by the band under the list: a row's height of
-   gradient, solid for its last 10px. The negative margin keeps its share
-   of the scroll height the same 8px either way, so showing it never moves
-   the list. */
+/* While rows run on below, a 10px shadow along the list's bottom edge says
+   so; the rows above it stay at full strength (a long fade made the last
+   whole command look disabled). The negative margin keeps its share of the
+   scroll height the same 8px either way, so showing it never moves the list. */
 .list[data-more]::after {
   position: sticky;
   bottom: 0;
   z-index: 1;
-  height: 40px;
-  margin-top: calc(var(--space-2) - 40px);
-  background: linear-gradient(to bottom, transparent, var(--bg-panel) calc(100% - 10px));
+  height: 10px;
+  margin-top: calc(var(--space-2) - 10px);
+  background: linear-gradient(to bottom, transparent, rgba(0, 0, 0, 0.16));
+  border-bottom: 1px solid var(--border);
   pointer-events: none;
 }
 
@@ -159,6 +160,15 @@
 
 .keysEnd { margin-left: auto; }
 
-/* On a phone the sheet takes the screen (to the keyboard, with dvh), so
-   results never stop mid-page over the note behind. */
-:root[data-viewport="phone"] .panel { height: calc(100dvh - var(--space-4)); max-height: calc(100dvh - var(--space-4)); }
+/* On a phone the sheet is the screen (to the keyboard, with dvh): full
+   bleed, out over the scrim's inset, with no desktop card edge, so results
+   never stop mid-page over the note behind. Doubled class: it must win over
+   Modal's own phone panel rule whatever order the sheets load in. */
+:root[data-viewport="phone"] .panel.panel {
+  width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: calc(-1 * var(--space-2));
+  border: none;
+  border-radius: 0;
+}

@@ -79,12 +79,12 @@ function rangeLabel(r: TrackerResult): string {
 }
 
 /** A running streak is news ("3-day streak", in the habit's colour); none
- *  is a quiet count — the best so far, or nought — never a bare dash. */
+ *  says so in the same words, quietly — the best so far, or "No streak" —
+ *  never a bare count that reads as a different measure. */
 function streakLabel(it: TrackerItem): string {
   const unit = it.streakUnit === "weeks" ? "week" : "day";
-  const n = it.currentStreak || it.longestStreak;
-  const units = `${n} ${unit}${n === 1 ? "" : "s"}`;
-  return it.currentStreak > 0 ? `${n}-${unit} streak` : it.longestStreak > 0 ? `best ${units}` : units;
+  if (it.currentStreak > 0) return `${it.currentStreak}-${unit} streak`;
+  return it.longestStreak > 0 ? `Best ${it.longestStreak}-${unit} streak` : "No streak";
 }
 
 /** A cell can be toggled when its day is not in the future. */
@@ -264,11 +264,12 @@ export function TrackerView({ spec, source, onRangeChange, onLogChange, onChange
             <span className={styles.navLabel}>{rangeLabel(result)}</span>
             {anchor && <button className={styles.todayBtn} onClick={goToday} title="Back to today (t)">Today</button>}
           </div>
-          <div className={styles.summary}>
+          <div className={`${styles.summary} ${range === "today" ? styles.summaryToday : ""}`}>
+            {/* Today's count is the list's headline: done of due, at a glance. */}
             {range === "today" && todayDay ? (
               todayDay.expected === 0 ? <span>Nothing due today</span>
-                : todayDay.perfect ? <span className={styles.perfect}><CheckIcon size={12} /> Perfect day</span>
-                : <span>{todayDay.done} of {todayDay.expected} today</span>
+                : todayDay.perfect ? <span className={styles.perfect}><CheckIcon size={12} /> All {todayDay.expected} done</span>
+                : <span className={styles.todayCount}>Done <strong>{todayDay.done}/{todayDay.expected}</strong></span>
             ) : (
               <span>{rangeDone} of {rangeExpected} · {pct}%</span>
             )}
@@ -310,7 +311,7 @@ export function TrackerView({ spec, source, onRangeChange, onLogChange, onChange
         >
           {range === "today" && <TodayList r={result} todayIdx={todayIdx} focus={focus} busy={busy} keyFrom={keyFrom ?? 0} onToggle={toggle} onFocus={setFocus} onOpen={openItem} />}
           {(range === "week" || range === "month") && <DayGrid r={result} range={range} focus={focus} busy={busy} onToggle={toggle} onFocus={setFocus} onOpen={openItem} />}
-          {range === "year" && <YearView r={result} title={`All ${source.replace(/^collections\//, "").replace(/[-_]/g, " ")}`} focus={focus} onOpen={openItem} />}
+          {range === "year" && <YearView r={result} title={`All ${source.replace(/^collections\//, "").replace(/[-_]/g, " ")}`} focus={focus} onOpen={openItem} onLogToday={() => pickRange("today")} />}
         </div>
       )}
     </div>
@@ -388,34 +389,37 @@ function DayGrid({ r, range, focus, busy, onToggle, onFocus, onOpen }: {
   const todayIdx = r.days.findIndex((d) => d.date === r.today);
   const todayDom = todayIdx >= 0 ? parseYmd(r.today).getDate() : -9;
   // Too narrow for every day (a month in a dashboard column, on a phone):
-  // scroll, opened on today. The edges then say there is more — a fade and
-  // the day that lies that way — and the key says which days are in view.
+  // scroll, opened on today, whole days at a time between two edge bands
+  // (lib/trackerLayout.ts). The bands fade to say there is more; the key
+  // under the grid says which days are in view and jumps to either end, so
+  // nothing is drawn over the dates.
   const [view, setView] = useState<{ first: number; last: number; atStart: boolean; atEnd: boolean } | null>(null);
   const measure = useCallback(() => {
     const el = wrapEl.current;
     if (!el || !L.scroll) { setView(null); return; }
     setView({
-      ...visibleDays(el.scrollLeft, el.clientWidth - L.nameW, L.dayW, r.days.length),
+      ...visibleDays(el.scrollLeft, L.perView * L.dayW, L.dayW, r.days.length),
       atStart: el.scrollLeft <= 1,
       atEnd: el.scrollLeft + el.clientWidth >= el.scrollWidth - 1,
     });
-  }, [wrapEl, L.scroll, L.nameW, L.dayW, r.days.length]);
+  }, [wrapEl, L.scroll, L.perView, L.dayW, r.days.length]);
   useLayoutEffect(() => {
     const el = wrapEl.current;
     if (!el || !L.scroll) return;
-    const visible = el.clientWidth - L.nameW;
-    el.scrollLeft = Math.max(0, Math.max(0, todayIdx) * L.dayW - visible / 2 + L.dayW / 2);
-  }, [L.scroll, L.dayW, L.nameW, todayIdx, r.start]);
+    const first = Math.min(r.days.length - L.perView, Math.max(0, todayIdx - Math.floor((L.perView - 1) / 2)));
+    el.scrollLeft = Math.max(0, first) * L.dayW;
+  }, [L.scroll, L.dayW, L.perView, todayIdx, r.start, r.days.length]);
   useLayoutEffect(measure, [measure, width, r.start]);
   const frame = useRef(0);
   const onScroll = () => { cancelAnimationFrame(frame.current); frame.current = requestAnimationFrame(measure); };
-  const page = (dir: 1 | -1) => {
-    const el = wrapEl.current;
-    if (el) el.scrollBy({ left: dir * Math.max(L.dayW, (el.clientWidth - L.nameW) * 0.8), behavior: "smooth" });
-  };
+  const jump = (end: boolean) => wrapEl.current?.scrollTo({ left: end ? wrapEl.current.scrollWidth : 0, behavior: "smooth" });
   const domOf = (i: number) => parseYmd(r.days[i].date).getDate();
+  // The bands at either end of a scrolled grid's days, as empty cells.
+  const band = (cls?: string) => L.scroll ? <td className={`${styles.band} ${cls ?? ""}`} aria-hidden /> : null;
   const vars = {
     "--name-w": `${L.nameW}px`,
+    "--edge": `${L.edge}px`,
+    "--edge-end": `${L.edgeEnd}px`,
     "--mark-size": `${L.markSize}px`,
     "--row-h": `${isPhone ? Math.max(44, L.markSize + 12) : month ? Math.max(26, L.markSize + 10) : Math.max(38, L.markSize + 12)}px`,
   } as React.CSSProperties;
@@ -437,13 +441,16 @@ function DayGrid({ r, range, focus, busy, onToggle, onFocus, onOpen }: {
         <table className={styles.table} style={{ width: L.scroll ? `${L.minWidth}px` : "100%" }}>
           <colgroup>
             <col style={{ width: L.nameW }} />
+            {L.scroll && <col style={{ width: L.edge }} />}
             {r.days.map((d) => <col key={d.date} />)}
+            {L.scroll && <col style={{ width: L.edgeEnd }} />}
             {L.streakCol && <col style={{ width: STREAK_W }} />}
             {L.weekCol && <col style={{ width: WEEK_W }} />}
           </colgroup>
           <thead>
             <tr>
               <th className={styles.thItem} />
+              {L.scroll && <th className={styles.band} aria-hidden />}
               {r.days.map((d, i) => {
                 const dt = parseYmd(d.date);
                 const dow = (dt.getDay() + 6) % 7;
@@ -458,6 +465,7 @@ function DayGrid({ r, range, focus, busy, onToggle, onFocus, onOpen }: {
                   </th>
                 );
               })}
+              {L.scroll && <th className={styles.band} aria-hidden />}
               {L.streakCol && <th className={styles.thStat}>Streak</th>}
               {L.weekCol && <th className={styles.thStat}>Week</th>}
             </tr>
@@ -471,6 +479,7 @@ function DayGrid({ r, range, focus, busy, onToggle, onFocus, onOpen }: {
                     <button className={`${styles.titleLink} ${styles.itemTitle}`} onClick={() => onOpen(it.id)} title={`Open ${it.title}`}>{it.title}</button>
                   </span>
                 </td>
+                {band()}
                 {it.cells.map((cell, col) => {
                   const d = r.days[col];
                   const isFocus = focus?.row === row && focus?.col === col;
@@ -489,6 +498,7 @@ function DayGrid({ r, range, focus, busy, onToggle, onFocus, onOpen }: {
                     </td>
                   );
                 })}
+                {band()}
                 {L.streakCol && (
                   <td className={styles.tdStat}>
                     {it.currentStreak > 0
@@ -508,6 +518,7 @@ function DayGrid({ r, range, focus, busy, onToggle, onFocus, onOpen }: {
             <tfoot>
               <tr>
                 <td className={styles.tdFootLabel}>Done</td>
+                {band(styles.tdFoot)}
                 {r.days.map((d) => {
                   const scored = d.date <= r.today && d.expected > 0;
                   // No weekend band down here: the bands belong to the habits' rows.
@@ -519,6 +530,7 @@ function DayGrid({ r, range, focus, busy, onToggle, onFocus, onOpen }: {
                     </td>
                   );
                 })}
+                {band(styles.tdFoot)}
                 {L.streakCol && <td className={styles.tdStat} />}
                 {L.weekCol && <td className={styles.tdStat} />}
               </tr>
@@ -526,22 +538,24 @@ function DayGrid({ r, range, focus, busy, onToggle, onFocus, onOpen }: {
           )}
         </table>
       </div>
-      {view && !view.atStart && (
-        <div className={`${styles.scrollEdge} ${styles.edgeStart}`}>
-          <button className={styles.scrollCue} onClick={() => page(-1)} title="Earlier days" aria-label={`Earlier days, from the ${domOf(0)}`}>
-            <ChevronLeftIcon size={11} />{domOf(0)}
-          </button>
-        </div>
-      )}
-      {view && !view.atEnd && (
-        <div className={`${styles.scrollEdge} ${styles.edgeEnd}`}>
-          <button className={styles.scrollCue} onClick={() => page(1)} title="Later days" aria-label={`Later days, to the ${domOf(r.days.length - 1)}`}>
-            {domOf(r.days.length - 1)}<ChevronRightIcon size={11} />
-          </button>
-        </div>
-      )}
+      {view && !view.atStart && <div className={`${styles.scrollEdge} ${styles.edgeStart}`} aria-hidden />}
+      {view && !view.atEnd && <div className={`${styles.scrollEdge} ${styles.edgeEnd}`} aria-hidden />}
       </div>
-      <MarkKey cells={shown} range={view ? dayRange(r.days[view.first].date, r.days[view.last].date) : undefined} />
+      <MarkKey cells={shown}>
+        {view && (
+          <span className={styles.keyRange}>
+            <span>Showing {dayRange(r.days[view.first].date, r.days[view.last].date)}</span>
+            <span className={styles.jumps}>
+              <button className={styles.jump} disabled={view.atStart} onClick={() => jump(false)} title={`Back to the ${ordinal(domOf(0))}`} aria-label={`Back to the ${ordinal(domOf(0))}`}>
+                <ChevronLeftIcon size={11} />{domOf(0)}
+              </button>
+              <button className={styles.jump} disabled={view.atEnd} onClick={() => jump(true)} title={`On to the ${ordinal(domOf(r.days.length - 1))}`} aria-label={`On to the ${ordinal(domOf(r.days.length - 1))}`}>
+                {domOf(r.days.length - 1)}<ChevronRightIcon size={11} />
+              </button>
+            </span>
+          </span>
+        )}
+      </MarkKey>
     </>
   );
 }
@@ -554,6 +568,12 @@ function dayRange(a: string, b: string): string {
     : `${s.getDate()} ${MON[s.getMonth()]} – ${e.getDate()} ${MON[e.getMonth()]}`;
 }
 
+/** "1st", "2nd", "23rd", "31st". */
+function ordinal(n: number): string {
+  const s = n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th";
+  return `${n}${s}`;
+}
+
 /** A one-line key to the marks, for the looks the grid is showing. */
 const KEY: { cells: TrackerCell[]; cls: string; label: string }[] = [
   { cells: ["done"], cls: "mark_done", label: "Done" },
@@ -563,12 +583,12 @@ const KEY: { cells: TrackerCell[]; cls: string; label: string }[] = [
   { cells: ["future"], cls: "mark_future", label: "Upcoming" },
   { cells: ["off"], cls: "mark_off", label: "Not scheduled" },
 ];
-function MarkKey({ cells, range }: { cells: Set<TrackerCell>; range?: string }) {
+function MarkKey({ cells, children }: { cells: Set<TrackerCell>; children?: React.ReactNode }) {
   const entries = KEY.filter((k) => k.cells.some((c) => cells.has(c)));
-  if (entries.length < 2 && !range) return null;
+  if (entries.length < 2 && !children) return null;
   return (
     <div className={styles.markKey}>
-      {range && <span className={styles.keyRange}>Showing {range}</span>}
+      {children}
       {entries.length >= 2 && entries.map((k) => (
         <span key={k.label} className={`${styles.keyItem} ${styles[k.cls]}`} aria-hidden>
           <span className={styles.markDot} />{k.label}
@@ -584,7 +604,10 @@ function MarkKey({ cells, range }: { cells: Set<TrackerCell>; range?: string }) 
  *  One pinned column on the left carries the heatmap's title and weekday
  *  margin, then each habit's name, so every habit's strip lines up under the
  *  same weeks as the heatmap above it (lib/trackerLayout.ts yearLayout). */
-function YearView({ r, title, focus, onOpen }: { r: TrackerResult; title: string; focus: { row: number; col: number } | null; onOpen: (id: string) => void }) {
+function YearView({ r, title, focus, onOpen, onLogToday }: {
+  r: TrackerResult; title: string; focus: { row: number; col: number } | null;
+  onOpen: (id: string) => void; onLogToday: () => void;
+}) {
   const weeks = Math.ceil(r.days.length / 7);
   const [wrapRef, width, wrapEl] = useElementWidth<HTMLDivElement>();
   const nameChars = Math.max(title.length, ...r.items.map((it) => it.title.length));
@@ -606,11 +629,21 @@ function YearView({ r, title, focus, onOpen }: { r: TrackerResult; title: string
   const past = r.days.filter((d) => d.date <= r.today);
   const done = past.reduce((n, d) => n + d.done, 0);
   const expected = past.reduce((n, d) => n + d.expected, 0);
-  // Nothing logged yet: the grid steps back and says so in its middle,
-  // rather than a year of identical squares with a footnote.
+  // Nothing logged yet: one line above the grid says so and offers the way
+  // in, the heatmap steps back, and the habits' strips (as empty as it is)
+  // wait until there is something to break down.
   const empty = done === 0;
   return (
     <div className={`${styles.year} ${empty ? styles.yearDim : ""}`} style={vars}>
+      {empty && (
+        <div className={styles.yearEmpty}>
+          <span className={styles.yearEmptyText}>
+            <span className={styles.yearEmptyTitle}>Nothing logged yet</span>
+            <span>Each day you tick fills a square here.</span>
+          </span>
+          <button type="button" className="btn btn-tonal" onClick={onLogToday}>Log today</button>
+        </div>
+      )}
       <div className={styles.yearFrame}>
       <div ref={wrapRef} className={`${styles.yearScroll} ${Y.scroll ? styles.yearScrolled : ""}`}>
         <div className={styles.yearBody}>
@@ -624,7 +657,7 @@ function YearView({ r, title, focus, onOpen }: { r: TrackerResult; title: string
             <div className={`${styles.yearSide} ${styles.heatSide}`}>
               <span className={styles.heatTitle}>
                 {title}
-                <span className={styles.yearMeta}>{expected > 0 && !empty ? `${Math.round((100 * done) / expected)}% done` : "Nothing yet"}</span>
+                {!empty && expected > 0 && <span className={styles.yearMeta}>{Math.round((100 * done) / expected)}% done</span>}
               </span>
               {/* Weekday names on alternate rows, as a calendar's margin. */}
               <span className={styles.heatDays} aria-hidden>
@@ -646,7 +679,7 @@ function YearView({ r, title, focus, onOpen }: { r: TrackerResult; title: string
               })}
             </div>
           </div>
-          <ul className={styles.yearList}>
+          {!empty && <ul className={styles.yearList}>
             {r.items.map((it, row) => {
               const levels = Array.from({ length: weeks }, (_, w) => weekLevel(it.cells.slice(w * 7, w * 7 + 7), it.target));
               const rate = it.rangeExpected > 0 && it.rangeDone > 0 ? `${Math.round((100 * it.rangeDone) / it.rangeExpected)}%` : null;
@@ -672,17 +705,9 @@ function YearView({ r, title, focus, onOpen }: { r: TrackerResult; title: string
                 </li>
               );
             })}
-          </ul>
+          </ul>}
         </div>
       </div>
-      {empty && (
-        <div className={styles.yearEmpty}>
-          <div className={styles.yearEmptyCard}>
-            <span className={styles.yearEmptyTitle}>Nothing logged yet</span>
-            <span>Each day you tick in Today or Week fills a square here.</span>
-          </div>
-        </div>
-      )}
       </div>
       <div className={styles.yearFoot}>
         <span className={styles.heatLegend} aria-hidden>

@@ -4,6 +4,7 @@
 
 import { displayName } from "./displayName.ts";
 import { plainNumber } from "./numberFormat.ts";
+import { formatMonth, friendlyDate, type DateOptions } from "./displayDate.ts";
 
 /** Where a chart's axis starts: at zero, or at the data. */
 export type Baseline = "zero" | "fit";
@@ -35,7 +36,11 @@ export function niceTicks(min: number, max: number, target = 4, baseline: Baseli
 }
 
 /** How wide one bar may get: past this a bar reads as a block, not a mark. */
-export const BAND_MAX = 48;
+export const BAND_MAX = 40;
+
+/** The least top a count axis has: two tasks on a 0–2 axis are two bars at
+ *  full height, which reads as "maxed out", not "a quiet start". */
+export const COUNT_AXIS_MIN = 4;
 
 export interface PlotLayout {
   /** The plot's width: all of `avail`. */
@@ -190,15 +195,13 @@ export function allIntegers(values: number[]): boolean {
   return values.every((v) => Number.isInteger(v));
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-/** An x value as a person reads it: a bucketed month `2026-07` is "Jul 2026",
- *  a quarter `2026-Q3` stays, a day `2026-07-14` is "14 Jul". */
-export function xLabel(x: string): string {
+/** An x value as a person reads it, in the reader's own date order: a
+ *  bucketed month `2026-07` is "Jul 2026", a quarter `2026-Q3` stays, a day
+ *  `2026-07-14` is "14 Jul" (or "Jul 14"). */
+export function xLabel(x: string, opts: DateOptions = {}): string {
   const month = x.match(/^(\d{4})-(\d{2})$/);
-  if (month) return `${MONTHS[Number(month[2]) - 1] ?? month[2]} ${month[1]}`;
-  const day = x.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (day) return `${Number(day[3])} ${MONTHS[Number(day[2]) - 1] ?? day[2]}`;
+  if (month && Number(month[2]) >= 1 && Number(month[2]) <= 12) return formatMonth(new Date(Number(month[1]), Number(month[2]) - 1, 1), "short", opts);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(x)) return friendlyDate(x, opts);
   return x;
 }
 
@@ -225,4 +228,20 @@ export function orderSeries<S extends Series>(series: S[]): S[] {
 export function toggleSelection(selected: string[], name: string, add: boolean): string[] {
   if (add) return selected.includes(name) ? selected.filter((n) => n !== name) : [...selected, name];
   return selected.length === 1 && selected[0] === name ? [] : [name];
+}
+
+/** Slices under this share of the whole are slivers: too thin to point at
+ *  or tell apart, so two or more of them become one "Other". */
+export const SLIVER = 0.03;
+
+/** A round chart's slices with its slivers folded into "Other" (joining an
+ *  "Other" the engine already made under `limit:`), kept last. One sliver
+ *  alone keeps its name: "Other" would say less than it does. */
+export function foldSlivers(points: { x: string; y: number }[]): { x: string; y: number }[] {
+  const total = points.reduce((t, p) => t + p.y, 0);
+  const thin = points.filter((p) => p.x !== "Other" && p.y / total < SLIVER);
+  if (thin.length < 2) return points;
+  const kept = points.filter((p) => p.x !== "Other" && !thin.includes(p));
+  const other = points.filter((p) => p.x === "Other" || thin.includes(p)).reduce((t, p) => t + p.y, 0);
+  return [...kept, { x: "Other", y: other }];
 }

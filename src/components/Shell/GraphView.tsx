@@ -83,22 +83,25 @@ function drawnRadius(degree: number, scale: number, maxR: number): number {
 const DEFAULT_MAX_RADIUS = 26;
 
 /** A label's width on screen, measured in the UI face at the label's 12px
- *  so collision boxes fit the real glyphs (an estimate runs long on narrow
- *  names and short on wide ones). Cached: titles repeat every placement. */
+ *  and its weight (the open note's name is bold, and wider), so collision
+ *  boxes fit the real glyphs (an estimate runs long on narrow names and
+ *  short on wide ones). Cached: titles repeat every placement. */
 const LABEL_FONT_PX = 12;
 const widths = new Map<string, number>();
 let measureCtx: CanvasRenderingContext2D | null | undefined;
-function labelWidth(text: string): number | undefined {
-  const known = widths.get(text);
+let measureFace = "sans-serif";
+function labelWidth(text: string, bold = false): number | undefined {
+  const key = `${bold ? "b" : "r"}${text}`;
+  const known = widths.get(key);
   if (known !== undefined) return known;
   if (measureCtx === undefined) {
     measureCtx = document.createElement("canvas").getContext("2d");
-    const face = getComputedStyle(document.documentElement).getPropertyValue("--font-sans").trim() || "sans-serif";
-    if (measureCtx) measureCtx.font = `500 ${LABEL_FONT_PX}px ${face}`;
+    measureFace = getComputedStyle(document.documentElement).getPropertyValue("--font-sans").trim() || "sans-serif";
   }
   if (!measureCtx) return undefined;
+  measureCtx.font = `${bold ? 600 : 500} ${LABEL_FONT_PX}px ${measureFace}`;
   const w = measureCtx.measureText(text).width;
-  widths.set(text, w);
+  widths.set(key, w);
   return w;
 }
 
@@ -381,7 +384,7 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
       const text = labelText(n.title, max);
       const open = n.id === centreRef.current || n.id === focusRef.current;
       return {
-        id: n.id, x: n.x ?? 0, y: n.y ?? 0, r: drawnRadius(n.degree, scale, maxRRef.current), text, w: labelWidth(text),
+        id: n.id, x: n.x ?? 0, y: n.y ?? 0, r: drawnRadius(n.degree, scale, maxRRef.current), text, w: labelWidth(text, open),
         priority: (near.has(n.id) ? 1000 : 0) + n.degree - (n.distance ?? 0) * 0.5,
         named: eligible.has(n.id) || hubs.has(n.id),
         landmark: hubs.has(n.id),
@@ -672,13 +675,14 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
                     const outlined = n.id === hovered || isOpen;
                     const side: LabelSide = (n.id !== hovered && placed?.get(n.id)) || "below";
                     const k = 1 / transform.scale;
-                    const w = (labelWidth(text) ?? text.length * LABEL_PX.char) * (isOpen ? 1.06 : 1);
-                    const o = labelOrigin(side, 0, 0, r, w * k, LABEL_PX.height * k, LABEL_PX.gap * k);
+                    const w = labelWidth(text, isOpen) ?? text.length * LABEL_PX.char * (isOpen ? 1.06 : 1);
+                    const o = labelOrigin(side, 0, 0, r, w * k, LABEL_PX.height * k, LABEL_PX.gap * k, { x: LABEL_PX.plateX * k, y: LABEL_PX.plateY * k });
                     return (
                       <g key={n.id} ref={(el) => { labelEls.current.set(n.id, el); }} transform={`translate(${n.x ?? 0},${n.y ?? 0})`}
                         opacity={n.distance !== undefined && n.distance > 1 && !outlined ? 1 - (n.distance - 1) * 0.2 : 1}>
                         <rect className={outlined ? styles.labelPlate : styles.labelPlateQuiet}
-                          x={o.x - 5 * k} y={o.y - 1.5 * k} width={(w + 10) * k} height={(LABEL_PX.height + 3) * k}
+                          x={o.x - LABEL_PX.plateX * k} y={o.y - LABEL_PX.plateY * k}
+                          width={(w + 2 * LABEL_PX.plateX) * k} height={(LABEL_PX.height + 2 * LABEL_PX.plateY) * k}
                           rx={4 * k} strokeWidth={k} />
                         <text x={o.x + (w * k) / 2} y={o.y + (LABEL_PX.height - 2.5) * k} textAnchor="middle" fontSize={LABEL_FONT_PX * k}
                           className={`${styles.nodeLabel} ${isOpen ? styles.nodeLabelOpen : ""} ${outlined ? styles.nodeLabelPlated : ""}`}>

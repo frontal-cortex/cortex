@@ -34,3 +34,29 @@ export function balancedColumns(width: number, count: number, min: number, gap =
   const rows = Math.ceil(count / fit);
   return Math.ceil(count / rows);
 }
+
+/** How a column's values are drawn, for contentWidth: plain text (13px), a
+ *  coloured pill (12px, padded), or a link (13px text after a link mark). */
+export type CellKind = "text" | "pill" | "link";
+
+/** About how wide a column needs to be to show its header and its values
+ *  whole, from the text alone — so a fitted table sizes "Donella H. Meadows"
+ *  by its name rather than a flat guess that cut it to "Donella H. Mead…",
+ *  and a column of "p1" pills does not hold the room of a sentence. Each
+ *  cell is its values (a multi-select's pills sit side by side); `pad` is
+ *  the cell's side padding, counted twice; the result is kept in
+ *  `[min, max]`. Character widths are averages of the UI face at its sizes. */
+export function contentWidth(cells: string[][], kind: CellKind, header: string, opts: { pad?: number; min?: number; max?: number } = {}): number {
+  const { pad = 8, min = 56, max = 280 } = opts;
+  const charW = kind === "pill" ? 6.6 : 7;
+  const per = kind === "pill" ? 16 : kind === "link" ? 15 : 0;
+  const gap = kind === "pill" ? 4 : 10;
+  let widest = 0;
+  for (const parts of cells) {
+    const w = parts.reduce((t, p, i) => t + p.length * charW + per + (i ? gap : 0), 0);
+    if (w > widest) widest = w;
+  }
+  // The header is 12px, with room for its sort or menu mark.
+  const head = header.length * 6.6 + 14;
+  return Math.round(Math.min(max, Math.max(min, widest + 2 * pad, head + 2 * pad)));
+}

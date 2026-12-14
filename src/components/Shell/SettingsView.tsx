@@ -69,6 +69,9 @@ interface RowDef {
   wide?: boolean;
   /** A short value or a switch: stays beside its label at every width. */
   inline?: boolean;
+  /** A state read beside the label ("origin", "Not set"), not a control. */
+  status?: (ctx: Ctx) => ReactNode;
+  /** The control; null when the row is only its label, hint and status. */
   render: (ctx: Ctx) => ReactNode;
 }
 
@@ -83,82 +86,12 @@ interface SectionDef {
 }
 
 const SETTINGS_FILE = ".cortex/settings.yaml";
+/** The section Settings last showed, so it reopens there. */
+const SECTION_KEY = "cortex.settingsSection";
 
+// Appearance first: it is what most people open Settings for. Vault — the
+// folder, its remote and its config files — is reference, so it comes last.
 const SECTIONS: SectionDef[] = [
-  {
-    id: "vault",
-    title: "Vault",
-    blurb: "This vault, and the files its configuration lives in.",
-    icon: <FolderIcon size={14} />,
-    rows: [
-      {
-        // Name and place in one row: the name is the folder's, so it is read
-        // here beside the path rather than shown as a value that looks
-        // editable and is not.
-        label: "Folder", keywords: "vault title name folder directory path reveal open finder location copy", wide: true,
-        hint: "The vault is this folder; its name is the vault's name.",
-        render: ({ vault }) => (
-          <div className={styles.stack}>
-            <span className={styles.vaultName}><FolderIcon size={13} /> {vault.name}</span>
-            <div className={styles.pathRow}>
-              <PathValue path={vault.path} />
-              <div className={styles.pathActions}>
-                <CopyButton text={vault.path} title="Copy the path" />
-                {capabilities().reveal && (<button className={styles.btn} onClick={() => commands.revealPath(".").catch(() => {})} title="Show in the file manager">
-                  <OpenIcon size={12} /> Reveal
-                </button>)}
-              </div>
-            </div>
-          </div>
-        ),
-      },
-      {
-        label: "Git remote", keywords: "origin push pull sync remote git remote add origin url", inline: true,
-        hint: <>Sync pushes to and pulls from origin. To add one, run <code>git remote add origin &lt;url&gt;</code> in the vault.</>,
-        // Read-only here: the action is the command that changes it.
-        render: ({ vault }) => vault.has_remote
-          ? <span className={styles.value}>origin</span>
-          : (
-            <>
-              <span className={styles.valueNone}>None</span>
-              <CopyButton text="git remote add origin <url>" label="Copy command" title="Copy git remote add origin <url>" />
-            </>
-          ),
-      },
-      {
-        label: "Configuration files", wide: true,
-        keywords: ".cortex/ yaml config settings members favorites schemas file edit terminal cli",
-        hint: (
-          <>
-            Committed with the vault, so config travels with it. Every setting on this page is a key in{" "}
-            <code>{SETTINGS_FILE}</code>; the app reloads the file whenever it changes.
-          </>
-        ),
-        render: () => (
-          <div className={styles.stack}>
-            <ConfigFile path={SETTINGS_FILE} what="every app setting" />
-            <ConfigFile path=".cortex/members.yaml" what="the team roster" />
-            <ConfigFile path=".cortex/favorites.yaml" what="favourited notes" />
-            <ConfigFile path=".cortex/schemas/" what="typed properties per note type" />
-            <details className={styles.more}>
-              <summary><span className={styles.moreChevron}><ChevronRightIcon size={12} /></span>From a terminal</summary>
-              <span className={styles.note}>
-                <code>cortex settings</code> prints the file, <code>cortex settings describe</code> explains
-                every key, <code>cortex settings set key=value</code> edits it.
-              </span>
-            </details>
-          </div>
-        ),
-      },
-      {
-        label: "Leave vault", keywords: "close switch another sign out leave", desktopOnly: true, inline: true,
-        hint: "Back to the vault picker. Nothing is deleted.",
-        render: ({ onClose, onLeaveVault }) => (
-          <button className={`${styles.btn} ${styles.btnDanger}`} onClick={() => { onClose(); onLeaveVault(); }}>Leave vault</button>
-        ),
-      },
-    ],
-  },
   {
     id: "appearance",
     title: "Appearance",
@@ -613,6 +546,87 @@ const SECTIONS: SectionDef[] = [
       },
     ],
   },
+  {
+    id: "vault",
+    title: "Vault",
+    blurb: "This vault, and the files its configuration lives in.",
+    icon: <FolderIcon size={14} />,
+    rows: [
+      {
+        // Name and place in one row: the name is the folder's, so it is read
+        // here beside the path rather than shown as a value that looks
+        // editable and is not.
+        label: "Folder", keywords: "vault title name folder directory path reveal open finder location copy", wide: true,
+        hint: "The vault is this folder; its name is the vault's name.",
+        render: ({ vault }) => (
+          <div className={styles.stack}>
+            <span className={styles.vaultName}><FolderIcon size={13} /> {vault.name}</span>
+            <div className={styles.pathRow}>
+              <PathValue path={vault.path} />
+              <div className={styles.pathActions}>
+                <CopyButton text={vault.path} title="Copy the path" />
+                {capabilities().reveal && (<button className={styles.btn} onClick={() => commands.revealPath(".").catch(() => {})} title="Show in the file manager">
+                  <OpenIcon size={12} /> Reveal
+                </button>)}
+              </div>
+            </div>
+          </div>
+        ),
+      },
+      {
+        // The state beside the label; the way to change it, a command, under
+        // the help with its Copy button beside it.
+        label: "Git remote", keywords: "origin push pull sync remote git remote add origin url", wide: true,
+        hint: "Sync pushes to and pulls from origin.",
+        status: ({ vault }) => vault.has_remote
+          ? <span className={styles.status}><span className={styles.statusDot} />origin</span>
+          : <span className={`${styles.status} ${styles.statusNone}`}>Not set</span>,
+        render: ({ vault }) => vault.has_remote ? null : (
+          <div className={styles.stack}>
+            <span className={styles.note}>To add one, run this in the vault folder:</span>
+            <div className={styles.commandRow}>
+              <code className={styles.command}>git remote add origin &lt;url&gt;</code>
+              <CopyButton text="git remote add origin <url>" title="Copy git remote add origin <url>" />
+            </div>
+          </div>
+        ),
+      },
+      {
+        label: "Configuration files", wide: true,
+        keywords: ".cortex/ yaml config settings members favorites schemas file edit terminal cli",
+        hint: (
+          <>
+            Committed with the vault, so config travels with it. Every setting on this page is a key in{" "}
+            <code>{SETTINGS_FILE}</code>; the app reloads the file whenever it changes.
+          </>
+        ),
+        render: () => (
+          <div className={styles.stack}>
+            <div className={styles.fileList}>
+              <ConfigFile path={SETTINGS_FILE} what="every app setting" />
+              <ConfigFile path=".cortex/members.yaml" what="the team roster" />
+              <ConfigFile path=".cortex/favorites.yaml" what="favourited notes" />
+              <ConfigFile path=".cortex/schemas/" what="typed properties per note type" />
+            </div>
+            <details className={styles.more}>
+              <summary><span className={styles.moreChevron}><ChevronRightIcon size={12} /></span>From a terminal</summary>
+              <span className={styles.note}>
+                <code>cortex settings</code> prints the file, <code>cortex settings describe</code> explains
+                every key, <code>cortex settings set key=value</code> edits it.
+              </span>
+            </details>
+          </div>
+        ),
+      },
+      {
+        label: "Leave vault", keywords: "close switch another sign out leave", desktopOnly: true, inline: true,
+        hint: "Back to the vault picker. Nothing is deleted.",
+        render: ({ onClose, onLeaveVault }) => (
+          <button className={`${styles.btn} ${styles.btnDanger}`} onClick={() => { onClose(); onLeaveVault(); }}>Leave vault</button>
+        ),
+      },
+    ],
+  },
 ];
 
 function rowMatches(section: SectionDef, row: RowDef, q: string): boolean {
@@ -627,7 +641,14 @@ export function SettingsView({ vault, onCommit, onClose, onLeaveVault }: Props) 
   const [desktopTheme, setDesktopTheme] = useState<string | null>(null);
   const [agents, setAgents] = useState<AgentCli[]>([]);
   const [customCommand, setCustomCommand] = useState(false);
-  const [active, setActive] = useState(SECTIONS[0].id);
+  // Reopens where you left it; Appearance the first time.
+  const [active, setActive] = useState(() => {
+    try {
+      const last = localStorage.getItem(SECTION_KEY);
+      if (last && SECTIONS.some((s) => s.id === last)) return last;
+    } catch { /* fine */ }
+    return "appearance";
+  });
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -687,6 +708,7 @@ export function SettingsView({ vault, onCommit, onClose, onLeaveVault }: Props) 
 
   const selectSection = (id: string) => {
     setActive(id);
+    try { localStorage.setItem(SECTION_KEY, id); } catch { /* fine */ }
     setQuery("");
     contentRef.current?.scrollTo({ top: 0 });
   };
@@ -787,10 +809,14 @@ function Row({ row, ctx }: { row: RowDef; ctx: Ctx }) {
   const key = row.key;
   const overridden = !!key && key.startsWith("keybindings.") && isOverridden(key.slice("keybindings.".length) as ShortcutId);
   const isFile = !!key && (key.includes("/") || key.endsWith(".md"));
+  const control = row.render(ctx);
   return (
     <div className={`${styles.row} ${row.wide ? styles.rowWide : ""} ${row.inline ? styles.rowInline : ""}`}>
       <div className={styles.labelCol}>
-        <span className={styles.label}>{row.label}</span>
+        <span className={styles.labelLine}>
+          <span className={styles.label}>{row.label}</span>
+          {row.status?.(ctx)}
+        </span>
         {row.hint && <span className={styles.hint}>{row.hint}</span>}
         {key && (
           <code
@@ -801,7 +827,7 @@ function Row({ row, ctx }: { row: RowDef; ctx: Ctx }) {
           </code>
         )}
       </div>
-      <div className={styles.control}>{row.render(ctx)}</div>
+      {control != null && <div className={styles.control}>{control}</div>}
     </div>
   );
 }
@@ -812,8 +838,10 @@ function Row({ row, ctx }: { row: RowDef; ctx: Ctx }) {
 function PathValue({ path }: { path: string }) {
   const parts = (path.match(/[^/\\]*[/\\]?/g) ?? [path]).filter(Boolean);
   const head = parts.slice(0, -1);
+  // A tap shows the elided middle (and another folds it again).
+  const [whole, setWhole] = useState(false);
   return (
-    <code className={styles.path} title={path}>
+    <code className={`${styles.path} ${whole ? styles.pathWhole : ""}`} title={path} onClick={() => setWhole((w) => !w)}>
       <span className={styles.pathHead}>{head.map((p, i) => <span key={i}>{p}<wbr /></span>)}</span>
       <span className={styles.pathTail}>{parts[parts.length - 1]}</span>
     </code>

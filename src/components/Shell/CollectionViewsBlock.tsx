@@ -17,7 +17,7 @@ import { parseViews, defaultViews, viewToFrontmatter, viewSource } from "../../l
 import { exportToFile } from "../../lib/export";
 import { DataViews } from "./DataViews";
 import { Deferred } from "./Deferred";
-import { DatabaseIcon } from "./icons";
+import { DatabaseIcon, MoreIcon } from "./icons";
 import styles from "./CollectionViewsBlock.module.css";
 import { BLOCK_CHROME } from "../../lib/editorFocus";
 
@@ -84,7 +84,6 @@ function CollectionViewsBlock({ block, editor }: { block: any; editor: any }) {
           <span className={styles.name} title={`The views of collections/${collection}, as on its own page`}>
             <DatabaseIcon size={13} /> {collection}
           </span>
-          {menu}
         </div>
       )}
       {!bound && remote === undefined ? (
@@ -97,7 +96,7 @@ function CollectionViewsBlock({ block, editor }: { block: any; editor: any }) {
             views={views.length ? views : defaultViews()}
             onViewsChange={setViews}
             hotkeys={bound}
-            trailing={bound ? menu : undefined}
+            trailing={menu}
           />
         </Deferred>
       )}
@@ -116,7 +115,10 @@ function Menu({ items }: { items: { label: string; run: () => void }[] }) {
   }, [open]);
   return (
     <div className={styles.menuWrap} ref={ref}>
-      <button className={styles.menuBtn} title="Collection options" onClick={() => setOpen((o) => !o)}>⋯</button>
+      {/* Always there, at the end of the tab row, whatever view is on show. */}
+      <button className="btn btn-ghost btn-icon" title="Collection options" aria-label="Collection options" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <MoreIcon size={15} />
+      </button>
       {open && (
         <div className={styles.menu}>
           {items.map((it) => (

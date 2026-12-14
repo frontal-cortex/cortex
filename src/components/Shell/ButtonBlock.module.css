@@ -1,11 +1,11 @@
 /* A button block: a tonal button from the shared system (styles/buttons.css
-   `btn btn-tonal` — the accent as a wash, accent text, no border). Of the
+   `btn btn-tonal` — the accent as a wash, accent text, an accent hairline). Of the
    four variants it is the tool beside the data; the one solid accent on a
    page stays with that page's own main action. This module only lays it
    out. Its edit affordance is a small badge on its corner, out of the flow.
 
    Consecutive button blocks pack into one row (the `.bn-block-outer:has(…
-   cortexButton)` rule in index.css). */
+   cortexButton)` rule in index.css; on a phone, the equal-width row below). */
 
 .wrap {
   position: relative;
@@ -52,16 +52,37 @@
   margin-right: 0;
 }
 
-/* A phone: one button per line at the full width, as tall as a fingertip —
-   in a column too, where natural widths would pair two and strand a third. */
-:root[data-viewport="phone"] :global(.bn-block-outer:has(> .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="cortexButton"])),
+/* ── A phone ─────────────────────────────────────────────────────────────────
+   A run of consecutive buttons is one wrapping row of equal-width buttons at
+   the tap height: on a 390px phone two share a line, a lone last one spans
+   it, and none is a full-width slab of its own. The group holding the
+   run becomes a wrapping flex row in which every other block takes a whole
+   line (BlockNote spaces blocks with padding, not margins, so nothing that
+   used to collapse is doubled). */
+:root[data-viewport="phone"] :global(.bn-block-group:has(> .bn-block-outer > .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="cortexButton"])) {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-2);
+}
+:root[data-viewport="phone"] :global(.bn-block-group:has(> .bn-block-outer > .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="cortexButton"]) > .bn-block-outer:not(:has(> .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="cortexButton"]))) {
+  flex: 0 0 100%;
+  min-width: 0;
+}
+/* Equal shares of the line, never under 120px. The column chain outranks
+   the desktop column rule above. */
+:root[data-viewport="phone"] :global(.bn-block-group > .bn-block-outer:has(> .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="cortexButton"])),
 :root[data-viewport="phone"] :global(.bn-block-outer:has(> .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="column"]) > .bn-block > .bn-block-group > .bn-block-outer:has(> .bn-block > .bn-react-node-view-renderer > .bn-block-content[data-content-type="cortexButton"])) {
   display: block;
-  flex: 0 0 100%;
+  flex: 1 1 0;
+  min-width: 120px;
   margin-right: 0;
 }
+/* The block content is a flex row (BlockNote's), so the button's frame has
+   to grow into it as well, or it hugs its label. */
 :root[data-viewport="phone"] .wrap {
   display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 :root[data-viewport="phone"] .pill {
   flex: 1;

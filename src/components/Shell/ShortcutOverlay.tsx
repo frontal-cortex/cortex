@@ -86,10 +86,11 @@ export function ShortcutOverlay({ onClose, onOpenSettings }: Props) {
               <div key={r.label} className={styles.row}>
                 <span className={styles.label}>{r.label}</span>
                 {r.rebound && <span className={styles.overridden} title={r.rebound} aria-label="rebound">•</span>}
-                {/* A long run of alternatives ("↑ ↓ ← → / j k h l") stacks
-                    rather than wrapping after a stranded slash. */}
-                <Keys hint={false} combo={r.keys} title={r.rebound} className={styles.keys}
-                  stack={keyCaps(r.keys).length > 1 && keyCaps(r.keys).flat().length >= 4} />
+                {/* Alternatives read "↑ ↓ or j k" on the row's one line; a
+                    run too long for it ("↑ ↓ ← → or j k h l") stacks, the
+                    second line led by its "or". */}
+                <Keys hint={false} combo={r.keys} title={r.rebound} className={styles.keys} or
+                  stack={keyCaps(r.keys).length > 1 && keyCaps(r.keys).flat().length > 5} />
               </div>
             ))}
           </section>

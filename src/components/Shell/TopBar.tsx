@@ -99,8 +99,9 @@ export function TopBar({
         </button>
         {/* Actions that cannot act here are not shown greyed out: sync waits
             for a remote (Settings → Git & sync), comments for an open note.
-            Over a note, though, Settings and Templates keep the note's set
-            in place (disabled), so opening them never shifts the icons. */}
+            Over a note, though, Settings and Templates hold the note's set's
+            places (empty, not greyed: a dimmed icon reads as broken), so
+            opening them never shifts the icons. */}
         {hasRemote && <button
           className={`${styles.action} ${unsynced ? styles.actionUnsynced : ""}`}
           onClick={onSync}
@@ -116,9 +117,10 @@ export function TopBar({
           )}
         </button>}
         {(hasNote || (appPage && noteBehind)) && <button
-          className={`${styles.action} ${commentsOpen && hasNote ? styles.actionOn : ""}`}
+          className={`${styles.action} ${commentsOpen && hasNote ? styles.actionOn : ""} ${hasNote ? "" : styles.actionHeld}`}
           onClick={onToggleComments}
           disabled={!hasNote}
+          aria-hidden={!hasNote || undefined}
           title={`Toggle comments (${shortcutFor("toggle-comments")})${unresolvedComments ? ` — ${unresolvedComments} open` : ""}`}
         >
           <CommentIcon size={15} />
@@ -129,7 +131,7 @@ export function TopBar({
             <TerminalIcon size={15} />
           </button>
         )}
-        {(!appPage || noteBehind) && <button className={`${styles.action} ${styles.phoneHidden}`} onClick={onToggleMonk} disabled={appPage} title={`Monk mode — just the page (${shortcutFor("monk-mode")})`}>
+        {(!appPage || noteBehind) && <button className={`${styles.action} ${styles.phoneHidden} ${appPage ? styles.actionHeld : ""}`} onClick={onToggleMonk} disabled={appPage} aria-hidden={appPage || undefined} title={`Monk mode — just the page (${shortcutFor("monk-mode")})`}>
           <MonkIcon size={15} />
         </button>}
       </div>

@@ -119,27 +119,37 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* A file you can open, as a link row: the path in the link colour with its
-   open glyph after it (it is the thing you click, and in mono because it
-   is a path), what it holds in a second aligned track of quiet sans, and
-   the whole row the target. The hover fill stays inside the column; the
-   text is inset from it. */
-.fileLink {
+/* The config files as a ruled two-column list: path (the part you click,
+   in the link colour and mono because it is a path, its open glyph after
+   it) and what it holds, in columns sized to the longest path rather than a
+   fixed track that left a gap between them. A hairline between rows, the
+   whole row the target. */
+.fileList {
   display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
+  grid-template-columns: max-content minmax(0, 1fr);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.fileLink {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
   align-items: baseline;
-  column-gap: var(--space-4);
+  column-gap: var(--space-6);
   width: 100%;
-  min-height: 30px;
-  padding: 5px var(--space-2);
+  min-height: 34px;
+  padding: 8px var(--space-3);
   border: none;
-  border-radius: var(--radius-sm);
+  border-bottom: 1px solid var(--border);
   background: none;
   font: inherit;
   cursor: pointer;
   text-align: left;
 }
+.fileLink:last-child { border-bottom: none; }
 .fileLink:hover { background: var(--bg-hover); }
+.fileLink:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
 .filePath {
   display: inline-flex;
   align-items: center;
@@ -149,15 +159,62 @@
   font-size: var(--text-xs);
   color: var(--accent);
   white-space: nowrap;
+  text-decoration: underline;
+  text-decoration-color: transparent;
   text-underline-offset: 2px;
+  transition: text-decoration-color var(--motion-fast);
 }
 .filePath svg { flex-shrink: 0; opacity: 0.7; }
-.fileLink:hover .filePath { text-decoration: underline; }
+.fileLink:hover .filePath { text-decoration-color: currentColor; }
 .fileWhat {
   min-width: 0;
   font-size: var(--text-xs);
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
 }
+
+/* A row's state beside its label: a quiet word, with a dot when it is set. */
+.labelLine {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+.statusDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--git-clean);
+}
+.statusNone { color: var(--text-tertiary); }
+
+/* A command to run, with its Copy button beside it at the same height. */
+.commandRow {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-2);
+  max-width: 100%;
+}
+.command {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 0 8px;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-primary);
+  background: var(--bg-hover);
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.commandRow > .btn { flex-shrink: 0; }
 
 /* ── Content ─────────────────────────────────────────────────────────────── */
 
@@ -553,6 +610,10 @@
 /* A short value or a switch still sits beside its label when narrow. */
 :root:not([data-viewport="wide"]) .rowInline { grid-template-columns: minmax(0, 1fr) auto; }
 :root:not([data-viewport="wide"]) .row:not(.rowInline) .control { justify-content: flex-start; }
+/* On a phone, an inline row whose control is a button (Leave vault) puts it
+   under the help, so the help keeps the full width instead of a sliver. */
+:root[data-viewport="phone"] .rowInline:has(.control .btn) { grid-template-columns: minmax(0, 1fr); }
+:root[data-viewport="phone"] .rowInline:has(.control .btn) .control { justify-content: flex-start; }
 
 /* The section picker is the phone's nav (see below). */
 .sectionPicker { display: none; }
@@ -615,11 +676,18 @@
 .closeDone { display: none; }
 :root[data-viewport="phone"] .closeIcon { display: none; }
 :root[data-viewport="phone"] .closeDone { display: inline; }
-:root[data-viewport="phone"] .path { display: flex; overflow: hidden; white-space: nowrap; }
+/* One line with its middle elided, the same height as Copy beside it; a
+   tap (PathValue) shows it whole. */
+:root[data-viewport="phone"] .pathRow { align-items: stretch; }
+:root[data-viewport="phone"] .path { display: flex; align-items: center; overflow: hidden; white-space: nowrap; cursor: pointer; }
+:root[data-viewport="phone"] .pathWhole { display: block; white-space: normal; }
+:root[data-viewport="phone"] .pathWhole .pathHead { overflow: visible; }
+:root[data-viewport="phone"] .pathWhole .pathHead wbr { display: inline; }
 :root[data-viewport="phone"] .pathHead { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 :root[data-viewport="phone"] .pathHead wbr { display: none; }
-:root[data-viewport="phone"] .fileLink { grid-template-columns: minmax(0, 1fr); }
+:root[data-viewport="phone"] .fileList { grid-template-columns: minmax(0, 1fr); }
 :root[data-viewport="phone"] .fileLink,
 :root[data-viewport="phone"] .more > summary { min-height: var(--tap-target); }
 :root[data-viewport="phone"] .fileLink { align-content: center; row-gap: 2px; }
-:root[data-viewport="phone"] .content { padding: var(--space-4) var(--space-3) var(--space-6); }
+/* The phone's page inset, as on every other screen. */
+:root[data-viewport="phone"] .content { padding: var(--space-4) var(--page-inset) var(--space-6); }

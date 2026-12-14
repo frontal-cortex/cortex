@@ -2,24 +2,28 @@
    item's category colour (the chart series of that hue, lib/trackerLayout.ts)
    and otherwise falls back to the accent, so every palette carries through.
 
-   Every day is the same square, in every range (week, month, year, the
-   year's habit strips); only its fill and edge say what it is:
+   Every day is the same square in a week or month; its shape first, then
+   its fill and edge, say what it is:
      done          a solid square in --mark
      today         an accent ring (and today's number on an accent disc above it)
      missed        a faint filled square — a slot that stayed empty
-     upcoming      a firm grey outline — nothing to say yet
-     not scheduled a hairline outline, barely there — nothing was asked
+     upcoming      an open box in the control line — nothing to say yet
+     not scheduled a short dash, no box at all — nothing was asked
    A flexible habit's open day is a ring in the habit's colour. A key under
-   the grid names the looks it shows. */
+   the grid names the looks it shows. The year's small cells use fills
+   (GitHub's way), with upcoming days as open boxes. */
 
 .root {
   --mark: var(--accent);
-  /* The empty looks, told apart by fill and edge. The upcoming outline is
-     drawn from the tertiary ink, so it holds about 3:1 on the page in every
-     theme and never reads as a grid line; the other two are faint on purpose. */
+  /* The control line: the edge of anything you can tick that is still open
+     (a Today checkbox, an upcoming day). The tertiary ink holds 3:1 on the
+     page, a hovered or selected row and a weekend band in every theme, so an
+     open box never fades into the surface it sits on. */
+  --control-line: var(--text-tertiary);
   --slot: color-mix(in srgb, var(--mark-faint) 55%, transparent);
-  --slot-line: color-mix(in srgb, var(--text-tertiary) 75%, var(--bg-panel));
-  --slot-off: color-mix(in srgb, var(--mark-faint) 60%, transparent);
+  --slot-dash: var(--mark-faint);
+  /* A year day that asked for nothing: the faintest fill. */
+  --slot-quiet: color-mix(in srgb, var(--text-primary) 5%, transparent);
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -70,6 +74,11 @@
   white-space: nowrap;
 }
 .perfect { display: inline-flex; align-items: center; gap: 4px; color: var(--git-clean); font-weight: 600; }
+/* Today's "Done 1/3" is the list's headline, a size up from the other
+   ranges' running score, beside a longer meter. */
+.summaryToday { font-size: var(--text-sm); }
+.summaryToday .meter { width: 96px; height: 6px; border-radius: 3px; }
+.todayCount strong { font-weight: 600; color: var(--text-primary); }
 .meter {
   display: inline-block; width: 72px; height: 4px; border-radius: 2px;
   background: var(--bg-active); overflow: hidden;
@@ -100,13 +109,15 @@
 .overrideBtn + .overrideBtn { color: var(--text-secondary); }
 .overrideBtn:focus-visible { outline: var(--focus-ring); }
 
-/* A dashboard column or a phone: the score goes under the dates it counts,
-   and the range picker stands beside both — one block, not three lines. */
+/* A dashboard column or a phone: the dates and the range picker share the
+   first line, and the score runs the full width under them, its meter
+   taking what the words leave. */
 @container (max-width: 460px) {
-  .bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: 0; }
+  .bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: var(--space-1); }
   .nav { grid-area: 1 / 1; }
-  .summary { grid-area: 2 / 1; margin-left: 0; padding-left: calc(2 * var(--nav-btn, 24px) + 2px + var(--space-1)); }
-  .rangeBox { grid-area: 1 / 2 / 3 / 3; }
+  .rangeBox { grid-area: 1 / 2; }
+  .summary { grid-area: 2 / 1 / 3 / 3; margin-left: 0; }
+  .summary .meter { flex: 1; width: auto; }
 }
 
 /* ── Grid surface ─────────────────────────────────────────────────────────── */
@@ -148,25 +159,25 @@
 /* A row's number key: a fixed slot at the row's end, so rows line up with
    or without one. Shown while the list is in use on a page, always in the
    Log today window, whose whole point is the keys. */
-.rowKey { display: inline-flex; justify-content: flex-end; width: 22px; opacity: 0; transition: opacity var(--motion-fast); }
-.grid:focus-within .rowKey, .todayRow:hover .rowKey, .compact .rowKey { opacity: 1; }
+.rowKey { display: inline-flex; justify-content: flex-end; width: 22px; }
 
 /* ── Today ────────────────────────────────────────────────────────────────── */
 
 .todayList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .todayRow {
   display: flex; align-items: center; gap: var(--space-3);
-  min-height: 40px;
+  min-height: 44px;
   padding: 4px var(--space-2); border-radius: var(--radius-sm);
   border-bottom: 1px solid var(--border);
 }
 .todayRow:last-child { border-bottom: none; }
 .todayRow:hover { background: var(--bg-hover); }
-/* The keyboard's row: a firmer fill and the ring, on that row alone. */
+/* The keyboard's row: the selected-row look of every list and picker (a
+   quiet fill and an accent edge), not a ring of its own. */
 .grid:focus-visible .todayRow.rowFocus {
-  background: var(--bg-active);
-  outline: var(--focus-ring);
-  outline-offset: -2px;
+  background: var(--bg-hover);
+  box-shadow: inset 2px 0 0 var(--accent);
+  border-radius: 0;
 }
 .todayDone .todayTitle { color: var(--text-secondary); text-decoration: line-through; text-decoration-color: var(--text-tertiary); }
 .todayOff { opacity: 0.6; }
@@ -182,9 +193,10 @@
 .todayStreak.streak { color: var(--mark-text, var(--accent)); font-weight: 600; }
 
 .check {
-  width: 22px; height: 22px; flex-shrink: 0;
+  position: relative;
+  width: 24px; height: 24px; flex-shrink: 0;
   display: inline-flex; align-items: center; justify-content: center;
-  border: 2px solid var(--border-focus); border-radius: 7px;
+  border: 2px solid var(--control-line); border-radius: 7px;
   background: transparent; color: var(--text-inverse); cursor: pointer;
   transition: background var(--motion-fast), border-color var(--motion-fast), transform 0.08s;
 }
@@ -258,7 +270,7 @@
 .today .dom { background: var(--accent); color: var(--text-inverse); font-weight: 600; }
 /* Weekends: a band, so a week reads as working days and the rest; a month
    adds a rule before each Monday, so it reads in weeks. */
-.weekend { background: color-mix(in srgb, var(--text-primary) 5%, transparent); }
+.weekend { background: color-mix(in srgb, var(--text-primary) 3.5%, transparent); }
 .tableWrap .table .weekStart { box-shadow: inset 1px 0 0 var(--border); }
 
 .tableWrap .table .thStat,
@@ -303,8 +315,12 @@
 .mark_pending:hover .markDot { background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .mark_missed .markDot { background: var(--slot); }
 .mark_free .markDot { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--mark) 60%, transparent); }
-.mark_off .markDot { box-shadow: inset 0 0 0 1px var(--slot-off); }
-.mark_future .markDot { box-shadow: inset 0 0 0 1.5px var(--slot-line); }
+.mark_off .markDot::after {
+  content: ""; width: max(45%, 6px); height: 2px; border-radius: 1px;
+  background: var(--slot-dash);
+}
+.mark_off:not(:disabled):hover .markDot::after { background: var(--mark); }
+.mark_future .markDot { box-shadow: inset 0 0 0 1.5px var(--control-line); }
 /* Anything that can still be ticked answers the pointer with its colour. */
 .mark_missed:hover .markDot,
 .mark_free:hover .markDot,
@@ -322,30 +338,36 @@
 }
 .keyItem { --mark-size: 10px; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .keyItem .markDot { flex: none; }
-/* Which days a scrolled grid has in view, at the key's start. */
-.keyRange { margin-right: auto; color: var(--text-secondary); white-space: nowrap; }
-
-/* A grid scrolled sideways says there is more: its edges fade, and a chip
-   names the day that lies that way (a click pages to it). The left edge
-   starts after the pinned names. */
-.gridFrame { position: relative; }
-.scrollEdge {
-  position: absolute; top: 0; bottom: 0; z-index: 2;
-  width: 44px;
-  display: flex; align-items: flex-start;
-  pointer-events: none;
-}
-.edgeEnd { right: 0; justify-content: flex-end; background: linear-gradient(to left, var(--bg-panel) 25%, transparent); }
-.edgeStart { left: var(--name-w); justify-content: flex-start; background: linear-gradient(to right, var(--bg-panel) 25%, transparent); }
-.scrollCue {
-  pointer-events: auto;
-  display: inline-flex; align-items: center; gap: 1px;
-  height: 22px; margin-top: 4px; padding: 0 5px;
-  font: inherit; font-size: var(--text-xs); font-weight: 600; color: var(--accent);
-  background: var(--bg-panel); border: 1px solid var(--border); border-radius: 11px;
+/* Which days a scrolled grid has in view, at the key's start, and the jumps
+   to either end of the range — beside the dates they name, never over them. */
+.keyRange { margin-right: auto; display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-secondary); white-space: nowrap; }
+.jumps { display: inline-flex; gap: 2px; pointer-events: auto; }
+.jump {
+  display: inline-flex; align-items: center; justify-content: center; gap: 1px;
+  min-height: 20px; padding: 0 6px;
+  font: inherit; font-weight: 600; color: var(--text-secondary);
+  background: transparent; border: 1px solid var(--border); border-radius: var(--radius-sm);
   cursor: pointer;
 }
-.scrollCue:hover { border-color: var(--accent); }
+.jump:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); }
+.jump:disabled { cursor: default; opacity: var(--disabled-opacity); }
+.jump:focus-visible { outline: var(--focus-ring); }
+
+/* A grid scrolled sideways moves whole days: it snaps each to the start of
+   the band between the pinned names and the edge bands (--edge, --edge-end,
+   lib/trackerLayout.ts). Only the bands fade, so what fades is the sliver of
+   the next day peeking in — the sign there is more — never a day in view. */
+.tableScroll {
+  scroll-snap-type: x mandatory;
+  scroll-padding-inline: calc(var(--name-w) + var(--edge)) var(--edge-end);
+}
+.tableScroll .thDay { scroll-snap-align: start; }
+/* The bands themselves are empty cells under the fades. */
+.band { pointer-events: none; }
+.gridFrame { position: relative; }
+.scrollEdge { position: absolute; top: 0; bottom: 0; z-index: 2; pointer-events: none; }
+.edgeStart { left: var(--name-w); width: var(--edge); background: linear-gradient(to right, var(--bg-panel), transparent); }
+.edgeEnd { right: 0; width: var(--edge-end); background: linear-gradient(to left, var(--bg-panel), transparent); }
 
 /* ── Year ─────────────────────────────────────────────────────────────────── */
 
@@ -392,7 +414,6 @@
   grid-template-columns: repeat(var(--weeks), var(--cell));
   grid-template-rows: repeat(7, var(--cell));
   gap: var(--heat-gap);
-  /* Room for today's ring at the scroller's edge. */
   padding: 3px 4px 3px 0;
 }
 .heatCell { width: var(--cell); height: var(--cell); border-radius: 3px; box-sizing: border-box; }
@@ -401,9 +422,11 @@
 .heat2 { background: color-mix(in srgb, var(--accent) 52%, var(--bg-panel)); }
 .heat3 { background: color-mix(in srgb, var(--accent) 76%, var(--bg-panel)); }
 .heat4 { background: var(--accent); }
-.heatFuture { background: transparent; box-shadow: inset 0 0 0 1.5px var(--slot-line); }
-.heatOff { background: transparent; box-shadow: inset 0 0 0 1px var(--slot-off); }
-.heatToday { box-shadow: 0 0 0 1.5px var(--bg-panel), 0 0 0 3px var(--accent); }
+.heatFuture { background: transparent; box-shadow: inset 0 0 0 1px var(--control-line); }
+.heatOff { background: var(--slot-quiet); }
+/* Today: a ring inside the cell, so it keeps its size and its column; the
+   hairline of page colour inside the ring keeps a full shade readable. */
+.heatToday { box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 0 3px var(--bg-panel); }
 
 .yearMeta { font-size: var(--text-xs); font-weight: 400; color: var(--text-tertiary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .yearStreak { color: var(--text-secondary); font-weight: 500; }
@@ -428,25 +451,17 @@
 .strip3 { background: color-mix(in srgb, var(--mark) 78%, transparent); }
 .strip4 { background: var(--mark); }
 
-/* Nothing logged yet: the cells step back and the news sits in the middle
-   of the heatmap, where the eye goes, not in a footnote. */
-.yearDim .heat,
-.yearDim .strip { opacity: 0.4; }
+/* Nothing logged yet: one line above the grid says so, with the way in, and
+   the cells under it step back. Nothing is drawn over them. */
+.yearDim .heat { opacity: 0.4; }
 .yearEmpty {
-  position: absolute;
-  top: 26px; left: var(--name-w); right: 0;
-  height: calc(7 * var(--cell) + 6 * var(--heat-gap) + 6px);
-  display: flex; align-items: center; justify-content: center;
-  pointer-events: none;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border); border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--text-primary) 2.5%, var(--bg-panel));
 }
-.yearEmptyCard {
-  display: flex; flex-direction: column; align-items: center; gap: 2px;
-  max-width: 40ch; padding: var(--space-3) var(--space-4);
-  background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius-md);
-  box-shadow: var(--shadow-sm);
-  text-align: center; font-size: var(--text-sm); color: var(--text-secondary); line-height: 1.4;
-}
-.yearEmptyTitle { font-size: var(--text-base); font-weight: 600; color: var(--text-primary); }
+.yearEmptyText { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--space-2); min-width: 0; font-size: var(--text-sm); color: var(--text-secondary); line-height: 1.4; }
+.yearEmptyTitle { font-weight: 600; color: var(--text-primary); }
 
 .yearFoot {
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4);
@@ -456,7 +471,7 @@
 .heatLegend > span:not(.legendCell) { margin: 0 2px; }
 .legendCell { width: 11px; height: 11px; border-radius: 3px; box-sizing: border-box; }
 .legendGap { margin-left: var(--space-3); }
-.legendToday { box-shadow: 0 0 0 1.5px var(--bg-panel), 0 0 0 3px var(--accent); }
+.legendToday { box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 0 3px var(--bg-panel); }
 
 /* ── Setup ────────────────────────────────────────────────────────────────── */
 
@@ -479,10 +494,14 @@
 
 /* Phones: the day's box is something to hit with a finger, not a pointer.
    The grid sizes its own cells (lib/trackerLayout.ts); these are the rest. */
-:root[data-viewport="phone"] .check { width: 30px; height: 30px; border-radius: 9px; }
-:root[data-viewport="phone"] .todayRow { min-height: var(--tap-target); }
-:root[data-viewport="phone"] .bar { --nav-btn: 36px; }
+:root[data-viewport="phone"] .check { width: 28px; height: 28px; border-radius: 8px; }
+/* The box is drawn at 28px; a finger gets the whole 44px around it. */
+:root[data-viewport="phone"] .check::before { content: ""; position: absolute; inset: calc((28px - var(--tap-target)) / 2); }
+:root[data-viewport="phone"] .todayRow { min-height: var(--tap-target); padding-top: 0; padding-bottom: 0; }
+:root[data-viewport="phone"] .bar { --nav-btn: var(--tap-target); }
 :root[data-viewport="phone"] .todayBtn,
-:root[data-viewport="phone"] .overrideBtn { min-height: 36px; }
+:root[data-viewport="phone"] .overrideBtn,
+:root[data-viewport="phone"] .rangePick > button { min-height: var(--tap-target); }
+:root[data-viewport="phone"] .jump { min-height: var(--tap-target); min-width: var(--tap-target); }
 :root[data-viewport="phone"] .setupChip { min-height: var(--tap-target); padding: 4px 14px; }
 :root[data-viewport="phone"] .rowKey { display: none; }

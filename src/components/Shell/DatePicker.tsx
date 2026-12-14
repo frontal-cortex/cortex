@@ -11,12 +11,12 @@
 
 import { useEffect, useRef, useState, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { CalendarIcon } from "./icons";
-import { friendlyDate } from "../../lib/displayDate";
+import { formatMonth, formatWeekday, friendlyDate } from "../../lib/displayDate";
 import styles from "./DatePicker.module.css";
 
-const WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
-const MONTHS = ["January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December"];
+/** Monday to Sunday in the reader's language, two letters a day (1 Jan 2024
+ *  was a Monday). */
+const WEEKDAYS = Array.from({ length: 7 }, (_, i) => formatWeekday(new Date(2024, 0, 1 + i), "short").slice(0, 2));
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -204,11 +204,11 @@ export function DatePicker({ value, onChange, onCancel, autoFocus, placeholder =
         <div className={styles.popover}>
           <div className={styles.header}>
             <button type="button" className={styles.nav} tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => showMonth(new Date(year, month - 1, 1))} aria-label="Previous month">‹</button>
-            <span className={styles.title}>{MONTHS[month]} {year}</span>
+            <span className={styles.title}>{formatMonth(new Date(year, month, 1), "long")}</span>
             <button type="button" className={styles.nav} tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => showMonth(new Date(year, month + 1, 1))} aria-label="Next month">›</button>
           </div>
           <div className={styles.grid} ref={gridRef} onKeyDown={onGridKey} role="grid" aria-label="Calendar — arrows move, Enter picks, t for today">
-            {WEEKDAYS.map((w) => <span key={w} className={styles.weekday}>{w}</span>)}
+            {WEEKDAYS.map((w, i) => <span key={i} className={styles.weekday}>{w}</span>)}
             {cells.map((d, i) => {
               if (!d) return <span key={i} />;
               const key = ymd(d);

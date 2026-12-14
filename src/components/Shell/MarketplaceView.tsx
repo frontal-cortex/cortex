@@ -9,7 +9,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, ReactNode, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { openExternal } from "../../lib/links";
-import { tagStyle, autoColor } from "../../lib/colors";
+import { tagStyle } from "../../lib/colors";
+import { packHue } from "../../lib/packHue";
 import {
   commands, PackCatalog, PackEntry, Pack, PackPlan, PackPreview, PackPreviewProperty, PackKind, PackTier,
   PackInstallReport, PackUpdateReport, PackRemoveReport, PackClearReport,
@@ -354,15 +355,16 @@ function Card({ entry, onOpen, onChanged }: { entry: PackEntry; onOpen: () => vo
         </div>
         <p className={styles.cardSummary}>{entry.summary}</p>
         <div className={styles.cardFoot}>
+          {/* Who made it, and whether you have it; kind and version are on its page. */}
           <span className={styles.cardMeta} title={entry.tags.length ? entry.tags.join(", ") : undefined}>
-            {KIND_ONE[entry.kind]} · {entry.author.name || "unknown author"} · v{entry.version}
+            {entry.author.name || "Unknown author"}
           </span>
           {entry.needs_newer_app ? (
             <span className={styles.note} title={`Needs Cortex ${entry.min_cortex ?? ""} or newer`}>Needs a newer app</span>
           ) : state === "installed" ? (
             <span className={styles.installedMark}><CheckIcon size={12} /> Installed</span>
           ) : (
-            <button className={`${styles.btn} ${state === "new" ? styles.btnPrimary : ""}`} disabled={busy} onClick={quickInstall}
+            <button className={styles.btn} disabled={busy} onClick={quickInstall}
               title={state === "update" ? `Update to v${entry.version}; files you edited are kept` : "Install into this vault; never overwrites your files"}>
               {busy ? "…" : state === "update" ? "Update" : "Install"}
             </button>
@@ -374,11 +376,9 @@ function Card({ entry, onOpen, onChanged }: { entry: PackEntry; onOpen: () => vo
   );
 }
 
-/** A pack's own colour, the same on its card and its page: one of the tag
- *  hues, picked from its id so it never changes between visits. */
+/** A pack's own colour, the same on its card and its page (see packHue). */
 function packTone(entry: PackEntry): React.CSSProperties {
-  const c = autoColor(entry.id);
-  return { "--tone-bg": `var(--tag-${c}-bg)`, "--tone-fg": `var(--tag-${c}-fg)` } as React.CSSProperties;
+  return { "--tone": packHue(entry.id) } as React.CSSProperties;
 }
 
 /** Which kinds of view a pack's databases open in, each once, in the order
@@ -808,11 +808,18 @@ function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+/** Views listed before the rest fold into "+N more". */
+const VIEWS_SHOWN = 6;
+
 function Glance({ preview }: { preview: PackPreview }) {
   const props = preview.collections.reduce((n, c) => n + c.properties.length, 0);
   const seeds = preview.collections.reduce((n, c) => n + c.seeds, 0);
   const views = preview.collections.flatMap((c) => c.views.map((v) => ({ ...v, coll: c.title || c.name })));
   const manyColls = preview.collections.length > 1;
+  // A long list shows its first views and a count, so a last view never
+  // wraps alone onto a line of its own; the count opens the rest.
+  const [allViews, setAllViews] = useState(false);
+  const shownViews = allViews || views.length <= VIEWS_SHOWN + 1 ? views : views.slice(0, VIEWS_SHOWN);
   // Two labelled rows: the views you get, then what else comes with them, so
   // a view name is not mistaken for a count (or a button).
   const contents = [
@@ -828,11 +835,16 @@ function Glance({ preview }: { preview: PackPreview }) {
         <div className={styles.glanceRow}>
           <span className={styles.glanceLabel}>Views</span>
           <div className={styles.glanceItems}>
-            {views.map((v, i) => (
+            {shownViews.map((v, i) => (
               <span key={`${v.coll}-${v.name}-${i}`} className={`${styles.chip} ${styles.viewChip}`} title={`${VIEW_KIND_LABEL[v.type] ?? v.type} view${manyColls ? ` in ${v.coll}` : ""}`}>
                 {viewTypeIcon(v.type)} {v.name}
               </span>
             ))}
+            {shownViews.length < views.length && (
+              <button type="button" className={`${styles.chip} ${styles.moreChip}`} onClick={() => setAllViews(true)} title="Show every view">
+                +{views.length - shownViews.length} more
+              </button>
+            )}
           </div>
         </div>
       )}

@@ -16,7 +16,7 @@ stats:
   - {label: Net, expr: "Earned - Spent", format: currency}
   - {label: Saved, expr: "if(earned > 0, net / earned * 100, 0)", format: percent}
   - {label: Last month, source: collections/expenses, agg: sum, field: amount, filter: "date >= @month-1 and date < @month", hidden: true}
-  - {label: vs last month, expr: "if(last_month > 0, (spent - last_month) / last_month * 100, 0)", format: percent}
+  - {label: vs last month, expr: "if(last_month > 0, (spent - last_month) / last_month * 100, 0)", format: percent, delta: down}
   - {label: Net worth, source: collections/accounts, agg: sum, field: balance, filter: "active == true", format: currency}
 ```
 

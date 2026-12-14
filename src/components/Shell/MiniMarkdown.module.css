@@ -79,14 +79,14 @@ h4.heading, h5.heading, h6.heading { font-size: 1em; }
   vertical-align: baseline;
 }
 
-/* The editor's link look (Editor.module.css `.wiki-link`): accent text over a
-   quiet underline that firms up on hover. */
+/* The editor's link look (Editor.module.css `.wiki-link`): the link tone
+   over a quiet underline that firms up on hover. */
 .wikiLink {
-  color: var(--accent);
+  color: var(--link);
   cursor: pointer;
   text-decoration-line: underline;
   text-decoration-thickness: 1px;
-  text-decoration-color: color-mix(in srgb, var(--accent) 38%, transparent);
+  text-decoration-color: color-mix(in srgb, var(--link) 45%, transparent);
   text-underline-offset: 0.22em;
 }
 

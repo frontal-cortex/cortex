@@ -11,9 +11,9 @@
                     (Save, Import, + New). At most one per surface.
      btn-secondary  an outline on --border: an alternative action beside a
                     primary, or a toolbar control (Filter, Chart settings).
-     btn-tonal      the accent as a wash with accent text, no border: a tool
-                    that sits beside the data (dashboard quick actions,
-                    Install on a marketplace card).
+     btn-tonal      the accent as a wash with accent text and an accent
+                    hairline: a tool that sits beside the data (dashboard
+                    quick actions, Install on a marketplace card).
      btn-ghost      text only until hovered: the way out (Cancel, Close) and
                     low-weight inline actions (+ New row).
 
@@ -22,13 +22,34 @@
    phone every size is --tap-target tall. One radius (--btn-radius).
 
    Disabled (`:disabled` or `aria-disabled="true"`) is the same for every
-   variant and never a faded accent: no fill, a hairline border, the
-   tertiary label and a not-allowed cursor — it reads as "not available",
-   not as a quieter button.
+   variant: a recessed neutral fill (--bg-hover), no border, the tertiary
+   label and a not-allowed cursor. No enabled variant is a grey fill without
+   an edge, so a disabled primary can't pass for a secondary (an outline) or
+   a ghost (no fill) — it reads as "not yet", not as a quieter button.
 
    A component keeps layout (width, flex, margins) in its own module and
    takes the look from here; Modal.tsx's `modal.primary/secondary/ghost`
-   already resolve to these classes. */
+   already resolve to these classes.
+
+   ── Segmented control ──
+   One idiom for "pick one of a few" (a range, a source, a mode):
+
+     <div class="seg" role="group" aria-label="Range">
+       <button class="seg-item" aria-pressed="true">Week</button>
+       <button class="seg-item" aria-pressed="false">Month</button>
+     </div>
+
+     .seg          the track: a recessed pill, items side by side
+     .seg-item     one option; an icon before the label is fine
+     active        `aria-pressed="true"` (toggle buttons), `aria-selected=
+                   "true"` (role="tab"), `aria-checked="true"` (role=
+                   "radio") or the class `is-active` — a raised tile with a
+                   hairline ring and the primary label
+     .seg-sm       optional: the toolbar's 24px size
+
+   28px tall (--btn-height, so --tap-target on a phone), the same on every
+   surface. The component keeps the container's placement (align-self,
+   margins); the look comes from here. */
 
 :root {
   --btn-height: 28px;
@@ -93,9 +114,11 @@
 .btn-secondary:hover:not(:disabled):not([aria-disabled="true"]) { border-color: var(--border-focus); }
 /* The accent text is pulled toward the body text so it clears 4.5:1 on the
    wash in every theme (the raw accent on its own light tint does not on the
-   dark palettes). */
+   dark palettes). An accent hairline makes it a control, not a tag chip,
+   on the pale light-theme wash. */
 .btn-tonal {
   --btn-bg: var(--accent-light);
+  --btn-border: color-mix(in srgb, var(--accent) 30%, transparent);
   --btn-fg: color-mix(in srgb, var(--accent) 72%, var(--text-primary));
   --btn-hover-bg: color-mix(in srgb, var(--accent) 24%, var(--bg-app));
 }
@@ -105,12 +128,66 @@
 .btn-ghost:hover:not(:disabled):not([aria-disabled="true"]) { color: var(--text-primary); }
 
 /* Beats index.css's `button:disabled { opacity }` (a class and a pseudo
-   outrank an element and a pseudo): a disabled button is drawn, not faded. */
+   outrank an element and a pseudo): a disabled button is drawn, not faded.
+   The border stays (transparent) so the size doesn't move when it enables. */
 .btn:disabled,
 .btn[aria-disabled="true"] {
-  background: transparent;
-  border-color: var(--border);
+  background: var(--bg-hover);
+  border-color: transparent;
   color: var(--text-tertiary);
+  box-shadow: none;
   opacity: 1;
   cursor: not-allowed;
 }
+
+/* ── Segmented control (API in the header) ───────────────────────────────── */
+.seg {
+  --seg-height: var(--btn-height);
+  display: inline-flex;
+  align-items: stretch;
+  gap: 2px;
+  height: var(--seg-height);
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  font-family: var(--font-sans);
+  vertical-align: middle;
+}
+.seg-sm { --seg-height: 24px; }
+:root[data-viewport="phone"] .seg-sm { --seg-height: var(--tap-target); }
+
+.seg-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--btn-gap);
+  padding: 0 12px;
+  border: none;
+  border-radius: 999px;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: background var(--motion-fast), color var(--motion-fast), box-shadow var(--motion-fast);
+}
+.seg-sm .seg-item { padding: 0 10px; font-size: var(--text-xs); }
+.seg-item > svg { flex: none; }
+.seg-item:hover { color: var(--text-primary); }
+.seg-item:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
+/* The chosen part is lifted out of the track: the panel colour, a hairline
+   ring (the dark themes' shadows don't show, the ring does) and the primary
+   label — clearly on, without an accent that reads as a filter. */
+.seg-item[aria-pressed="true"],
+.seg-item[aria-selected="true"],
+.seg-item[aria-checked="true"],
+.seg-item.is-active {
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  box-shadow: 0 0 0 1px var(--border-focus), var(--shadow-sm);
+}
+.seg-item:disabled { color: var(--text-disabled); opacity: 1; cursor: not-allowed; }

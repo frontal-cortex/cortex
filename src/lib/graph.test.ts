@@ -112,7 +112,7 @@ test("filter grammar: words, tag:, path:, type:, negation, quotes", () => {
   assert.deepEqual(local.nodes.map((n) => n.title), ["Beta"]);
 });
 
-test("legend ranks keys by count and colours wrap past the palette", () => {
+test("legend ranks keys by count; keys past the palette are gray", () => {
   const g = buildGraph(notes, raw, opts());
   const byTag = buildLegend(g.nodes, "tag");
   assert.deepEqual(byTag.map((e) => [e.key, e.count]), [["project/alpha", 2], ["idea", 1], ["work", 1]]);
@@ -127,8 +127,9 @@ test("legend ranks keys by count and colours wrap past the palette", () => {
   const many = Array.from({ length: 14 }, (_, i) => ({ id: `${i}`, title: "", icon: null, tags: [`t${i}`], folder: "", degree: 0 }));
   const legend = buildLegend(many, "tag");
   assert.equal(legend.length, 14);
-  assert.equal(new Set(legend.slice(0, 12).map((e) => e.color)).size, 12, "twelve keys, twelve colours");
-  assert.equal(legend[12].color, legend[0].color);
+  assert.equal(new Set(legend.slice(0, 8).map((e) => e.color)).size, 8, "the eight biggest keys, eight colours");
+  assert.ok(legend.slice(8).every((e) => e.color === "gray"), "the rest are gray, not repeats");
+  assert.ok(!legend.some((e) => (e.color as string) === "orange"), "the accent's hue marks the open note's links");
 });
 
 test("node radius grows with the square root of the link count, capped", () => {
@@ -211,6 +212,25 @@ test("placeLabels always names a forced label and keeps the rest off it", () => 
   const shown = placeLabels(cands, 1);
   assert.ok(shown.has("open"), "the open note is named even where its label lands on a circle");
   assert.ok(!shown.has("nb"), "a neighbour whose label would cover it waits");
+});
+
+test("a forced label tries every side before landing on its cluster", () => {
+  const open = { id: "open", x: 0, y: 0, r: 7, text: "Welcome", priority: 0, force: true };
+  const below = { id: "below", x: 0, y: 22, r: 7, text: "", priority: 0, named: false };
+  assert.equal(placeLabels([open, below], 1).get("open"), "above", "below is taken by a neighbour");
+  // Boxed in on every side: the side over the fewest nodes.
+  const ring = [[0, 22], [0, -22], [-40, -2], [-40, 2], [40, 0]].map(([x, y], i) => ({ id: `n${i}`, x, y, r: 7, text: "", priority: 0, named: false }));
+  assert.equal(placeLabels([open, ...ring], 1).get("open"), "below");
+  const ring2 = [[0, 22], [-8, 22], [0, -22], [-40, 0], [40, 0]].map(([x, y], i) => ({ id: `n${i}`, x, y, r: 7, text: "", priority: 0, named: false }));
+  assert.notEqual(placeLabels([open, ...ring2], 1).get("open"), "below", "two nodes below, one elsewhere");
+});
+
+test("label boxes include the plate drawn behind the text", () => {
+  // The text boxes clear by 8px (3px halo each), but the plates reach 5px past the text.
+  const a = { id: "a", x: 0, y: 0, r: 4, text: "", w: 40, priority: 2 };
+  const b = { id: "b", x: 54, y: 0, r: 4, text: "", w: 40, priority: 1 };
+  assert.equal(placeLabels([a, b], 1, { char: 6.4, height: 14, gap: 3, plateX: 0, plateY: 0 }).get("b"), "below");
+  assert.notEqual(placeLabels([a, b], 1).get("b"), "below");
 });
 
 test("a landmark is named over small nodes, never over another label", () => {

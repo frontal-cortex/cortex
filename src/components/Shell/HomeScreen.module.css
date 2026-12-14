@@ -56,13 +56,15 @@
   padding: var(--space-3) var(--space-4);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: var(--bg-panel);
+  /* A breath of the accent: these make things, the cards below go places. */
+  background: color-mix(in srgb, var(--accent) 4%, var(--bg-panel));
+  box-shadow: var(--shadow-sm);
   color: var(--text-primary);
   text-align: left;
   cursor: pointer;
   transition: background var(--motion-fast), border-color var(--motion-fast);
 }
-.action:hover { background: var(--bg-hover); border-color: var(--border-focus); }
+.action:hover { background: color-mix(in srgb, var(--accent) 8%, var(--bg-panel)); border-color: var(--border-focus); }
 
 .actionIcon {
   display: inline-flex;
@@ -192,6 +194,8 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--bg-panel);
+  /* Lifted off the page even where the border is faint (stock light). */
+  box-shadow: var(--shadow-sm);
   color: var(--text-primary);
   text-align: left;
   cursor: pointer;
@@ -234,25 +238,33 @@
   gap: var(--space-6);
 }
 :root[data-viewport="phone"] .title { font-size: var(--text-xl); }
-/* One compact row of three buttons, icon beside label: no hints, no keys,
-   no wrapping 2 + 1, and the notes below start higher. */
+/* One compact row of three buttons, icon over label: no hints, no keys, no
+   wrapping 2 + 1, and a third of a 320px screen still holds "New note"
+   inside its border. */
 :root[data-viewport="phone"] .actions { gap: var(--space-2); }
 :root[data-viewport="phone"] .action {
+  flex-direction: column;
   justify-content: center;
-  gap: var(--space-2);
-  min-height: 52px;
-  padding: var(--space-2);
+  gap: var(--space-1);
+  min-height: 72px;
+  padding: var(--space-2) var(--space-1);
 }
 :root[data-viewport="phone"] .actionIcon { width: 28px; height: 28px; }
-:root[data-viewport="phone"] .actionText { flex: none; }
+:root[data-viewport="phone"] .actionText { flex: none; max-width: 100%; text-align: center; }
+:root[data-viewport="phone"] .actionLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 :root[data-viewport="phone"] .actionHint { display: none; }
 :root[data-viewport="phone"] .noteGrid { grid-template-columns: minmax(0, 1fr); gap: 0; margin-inline: calc(-1 * var(--space-4)); }
 :root[data-viewport="phone"] .noteCard { min-height: var(--tap-target); padding-block: var(--space-1); }
 /* Four recent notes on a phone, so the databases start above the fold. */
 :root[data-viewport="phone"] .recentGrid > :nth-child(n + 5) { display: none; }
 :root[data-viewport="phone"] .dbGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
-/* Two columns: an odd last card takes the whole row instead of sitting alone. */
-:root[data-viewport="phone"] .dbCard:last-child:nth-child(odd) { grid-column: 1 / -1; }
 :root[data-viewport="phone"] .dbCard { min-height: 56px; padding: var(--space-2) var(--space-3); gap: var(--space-2); }
 :root[data-viewport="phone"] .dbIcon { width: 26px; height: 26px; }
 :root[data-viewport="phone"] .dbEmoji { font-size: 20px; }
+/* The short count ("1 DB · 3 rows") usually fits; when it doesn't it takes a
+   second line rather than stopping mid-word. */
+:root[data-viewport="phone"] .dbMeta { white-space: normal; }

@@ -20,7 +20,6 @@ export const CHART_AGGS = ["", "sum", "avg", "count", "min", "max"];
 export const CHART_BUCKETS = ["", "day", "week", "month", "quarter", "year"];
 /** The chart types the engine draws (`cortex_core::data::CHART_TYPES`). */
 export const CHART_TYPES = ["line", "bar", "area", "donut", "pie"];
-export const CHART_LABELS = ["name", "value", "name_value", "none"];
 export const CHART_HEIGHTS = ["small", "medium", "large"];
 
 /** Every chart option, "" for unset. Both callers flatten to this shape. */
@@ -141,11 +140,6 @@ export function ChartSettingsPanel({ value, fields, onChange }: {
         <SelectRow label="Stack" value={value.stack === "true" ? "true" : ""}
           options={[{ value: "", label: "no" }, { value: "true", label: "yes" }]}
           onPick={(v) => onChange("stack", v)} />
-      )}
-      {round && (
-        <SelectRow label="Labels" value={value.labels || "name"}
-          options={CHART_LABELS.map((l) => ({ value: l, label: l.replace("_", " + ") }))}
-          onPick={(v) => onChange("labels", v === "name" ? "" : v)} />
       )}
       <SelectRow label="Legend" value={value.legend === "false" ? "false" : ""}
         options={[{ value: "", label: "shown" }, { value: "false", label: "hidden" }]}

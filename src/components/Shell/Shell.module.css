@@ -141,34 +141,95 @@
   outline: none;
 }
 
+/* Breadcrumb on the left (database › row, as in the top bar), the pane's
+   actions grouped on the right. */
 .peekHeader {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 6px 8px 6px 12px;
+  min-height: 40px;
+  padding: 4px 8px 4px 12px;
   border-bottom: 1px solid var(--border);
   font-size: var(--text-sm);
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
   flex-shrink: 0;
 }
 
-.peekFrom {
+.peekCrumbs {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  white-space: nowrap;
+}
+
+.peekCrumb,
+.peekTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+}
+
+/* The database gives way first; the row's own name keeps more of its room. */
+.peekCrumb {
+  flex: 0 1 auto;
+  max-width: 45%;
+  border: none;
+  background: none;
+  font: inherit;
+  font-weight: 500;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.peekCrumb:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.peekTitle {
+  flex: 0 1 auto;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.peekCrumbText {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
-  text-align: center;
-  font-size: var(--text-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+}
+
+.peekEmoji {
+  font-size: 13px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.peekSep {
+  display: inline-flex;
+  color: var(--mark-faint);
+  flex-shrink: 0;
+}
+
+.peekActions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
 }
 
 .peekBtn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  padding: 3px 7px;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 7px;
   border: none;
   background: none;
   color: var(--text-secondary);
@@ -178,9 +239,18 @@
   font-size: var(--text-sm);
   white-space: nowrap;
 }
-.peekBtn:hover {
+.peekBtn:hover:not(:disabled) {
   background: var(--bg-active);
   color: var(--text-primary);
+}
+.peekBtn:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.peekBtn:focus-visible,
+.peekCrumb:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 /* The editor fills what is under the header; its own root asks for 100%

@@ -230,23 +230,13 @@
   width: 16px;
 }
 
+/* "+ New": the shared primary button (`btn btn-primary`), placed here. It
+   is shorter than a tab and centred on the tabs' labels, which sit 1px
+   above the bar's middle (the active tab's underline takes the bottom). */
 .newBtn {
   flex: none;
   margin-left: auto;
-  border: 1px solid var(--accent);
-  background: var(--accent);
-  color: var(--text-inverse);
-  font-size: var(--text-sm);
-  font-weight: 500;
-  border-radius: var(--radius-sm);
-  padding: 4px 12px;
-  cursor: pointer;
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-
-.newBtn:hover {
-  filter: brightness(1.05);
+  margin-bottom: 2px;
 }
 
 /* Content */
@@ -320,10 +310,8 @@
 /* ── Phone ──────────────────────────────────────────────────────────────────
    View tabs and the add button grow to a thumb. */
 :root[data-viewport="phone"] .tabBtn { padding: 12px 12px; min-height: var(--tap-target); }
-/* "+ New" stays a compact button beside the tabs; its hit area reaches the
-   thumb's size without the slab growing to it. */
-:root[data-viewport="phone"] .newBtn { position: relative; padding: 5px 12px; }
-:root[data-viewport="phone"] .newBtn::before { content: ""; position: absolute; inset: -7px -4px; }
+/* On a phone "+ New" is the shared button's thumb height, as the picker is. */
+:root[data-viewport="phone"] .newBtn { margin-bottom: 0; }
 :root[data-viewport="phone"] .inner { padding-top: var(--space-4); }
 
 /* A phone's view picker: the view on show, named in full, and a chevron

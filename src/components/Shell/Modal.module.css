@@ -64,6 +64,8 @@
 }
 .meta {
   flex-shrink: 0;
+  /* Air before the ×, so the destination doesn't read as its label. */
+  margin-right: var(--space-2);
   font-size: var(--text-xs);
   color: var(--text-tertiary);
 }

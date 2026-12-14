@@ -9,7 +9,7 @@ import { useState, useEffect, useMemo, useRef, useCallback, type ReactNode } fro
 import { commands, ViewTable, ChartResult, StatsResult, ViewDef, ViewType } from "../../lib/commands";
 import { VIEW_TYPES, defaultViewOfType, viewFromSpec, specFromView } from "../../lib/database";
 import {
-  DataTable, BoardView, CalendarView, GalleryView, ListView, MiniChart, StatsView, BoardSetup, MissingCollection, missingCollection,
+  DataTable, BoardView, CalendarView, GalleryView, ListView, MiniChart, StatsView, BoardSetup, MissingCollection, missingCollection, NoMatch,
   newRowId, today, seedFromFilter, searchRows,
 } from "./CortexViewBlock";
 import { ViewToolbar } from "./ViewToolbar";
@@ -20,6 +20,7 @@ import { TimelineView } from "./TimelineView";
 import { ErrorBoundary } from "../ErrorBoundary";
 import { PlusIcon, TableIcon, BoardIcon, CalendarIcon, GalleryIcon, ListIcon, ChartIcon, StatsIcon, TrackerIcon, TimelineIcon, ChevronDownIcon, CheckIcon } from "./icons";
 import styles from "./DatabaseView.module.css";
+import { EmptyState } from "./EmptyState";
 import { StatsEditor } from "./StatsEditor";
 import { useSourceFields } from "./useSourceFields";
 import { useScrollFade, scrollIntoStrip } from "./useScrollFade";
@@ -144,6 +145,7 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: P
   const isChart = active.type === "chart";
   const isTracker = active.type === "tracker";
   const isStats = active.type === "stats";
+  const statEntries = useMemo(() => (isStats ? statEntriesOf(active) : null), [isStats, active]);
 
   // ── data load ──
   const [table, setTable] = useState<ViewTable | null>(null);
@@ -262,7 +264,7 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: P
             )}
           </div>
         </>)}
-        <button className={styles.newBtn} onClick={newRow}>+ {newLabel}</button>
+        <button className={`btn btn-primary ${styles.newBtn}`} onClick={newRow}><PlusIcon size={13} />{newLabel}</button>
         {trailing}
         {menuFor !== null && views[menuFor] && (
           <div className={styles.tabMenu} style={{ left: menuLeft }} ref={menuRef}>
@@ -304,16 +306,16 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: P
             onLogChange={(l) => updateActive({ ...active, log: l })}
           />
         ) : isStats
-          ? (stats ? <StatsView stats={stats} /> : loading ? <div className={styles.stub}>Loading…</div> : null)
+          ? (stats ? <StatsView stats={stats} entries={statEntries} source={source} /> : loading ? <div className={styles.stub}>Loading…</div> : null)
           : isChart
           ? (chart
               ? (chart.points.length === 0
-                  ? <div className={styles.stub}>Set the chart's X and Y fields above.</div>
+                  ? <EmptyState size="block" icon={<ChartIcon size={18} />} title="No data points yet" hint="Rows with a value for the chart's X and Y fields show here; pick them in Chart settings." />
                   : <MiniChart chart={chart} />)
               : loading ? <div className={styles.stub}>Loading…</div> : null)
           : (table && shown
               ? (search.trim() && shown.rows.length === 0 && active.type !== "calendar"
-                  ? <div className={styles.stub}>No rows match “{search.trim()}”.</div>
+                  ? <NoMatch query={search} onClear={() => setSearch("")} />
                   : active.type === "board"
                   ? (active.group
                       ? <BoardView table={shown} spec={activeSpec} source={source} onChanged={reload} />
@@ -422,18 +424,24 @@ function ViewPicker({ views, activeIdx, onPick, onAdd, onRename, onDelete }: {
   );
 }
 
+/** A saved stats view's `stats:` entries, every value as text. An unreadable
+ *  list reads as empty; the file is untouched until a change. */
+function statEntriesOf(view: ViewDef): Record<string, string>[] {
+  try {
+    const parsed = JSON.parse(view.stats ?? "[]");
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((e) => e && typeof e === "object")
+      .map((e) => Object.fromEntries(Object.entries(e as Record<string, unknown>).filter(([, v]) => ["string", "number", "boolean"].includes(typeof v)).map(([k, v]) => [k, String(v)])));
+  } catch {
+    return [];
+  }
+}
+
 /** A saved stats view's tiles, behind the same kind of chip a chart's
  *  settings sit behind; the tiles editor opens under it, full width. */
 function StatsConfigBar({ view, source, onChange }: { view: ViewDef; source: string; onChange: (v: ViewDef) => void }) {
   const [open, setOpen] = useState(false);
-  let entries: Record<string, string>[] = [];
-  try {
-    const parsed = JSON.parse(view.stats ?? "[]");
-    if (Array.isArray(parsed)) {
-      entries = parsed.filter((e) => e && typeof e === "object")
-        .map((e) => Object.fromEntries(Object.entries(e as Record<string, unknown>).filter(([, v]) => ["string", "number", "boolean"].includes(typeof v)).map(([k, v]) => [k, String(v)])));
-    }
-  } catch { /* an unreadable list edits as empty; the file is untouched until a change */ }
+  const entries = statEntriesOf(view);
   return (
     <>
       <div className={chartStyles.bar}>

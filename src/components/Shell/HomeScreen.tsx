@@ -11,6 +11,8 @@ import { relativeTime } from "../../lib/fileTree";
 import { homeDatabases, databaseSummary, jumpBackIn, greeting } from "../../lib/home";
 import { folderLabel, noteName } from "../../lib/results";
 import { shortcutFor } from "../../lib/keymap";
+import { formatDate } from "../../lib/displayDate";
+import { useViewport } from "../../hooks/useViewport";
 import { TodayIcon, FilePlusIcon, DatabaseIcon, StarFilledIcon, FileIcon, SparkleIcon } from "./icons";
 import { Keys } from "./Kbd";
 import styles from "./HomeScreen.module.css";
@@ -54,7 +56,8 @@ export function HomeScreen({ vaultName, notes, favorites, recent, onOpen, onToda
   const latest = useMemo(() => jumpBackIn(notes, recent, favorites), [notes, recent, favorites]);
 
   const now = new Date();
-  const date = now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+  const date = formatDate(now, "long");
+  const { isPhone } = useViewport();
 
   const noteCard = (note: NoteEntry, fallbackIcon: ReactNode) => (
     <button key={note.path} className={styles.noteCard} onClick={() => onOpen(note.path)} title={note.path}>
@@ -100,7 +103,7 @@ export function HomeScreen({ vaultName, notes, favorites, recent, onOpen, onToda
                   </span>
                   <span className={styles.dbText}>
                     <span className={styles.dbTitle}>{noteName(note)}</span>
-                    <span className={styles.dbMeta}>{databaseSummary({ rows, children })}</span>
+                    <span className={styles.dbMeta}>{databaseSummary({ rows, children }, isPhone ? "short" : "long")}</span>
                   </span>
                 </button>
               ))}

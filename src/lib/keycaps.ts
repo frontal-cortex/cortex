@@ -6,6 +6,10 @@
 /** macOS modifier glyphs, which formatKeys writes run together ("⌘⇧K"). */
 const MAC_MODS = new Set(["⌘", "⌥", "⇧", "⌃"]);
 
+/** Keys the keymap spells out that a cap names short, as keyboards print
+ *  them — so one overlay never says "Escape" in one row and "Esc" in another. */
+const CAP_NAME: Record<string, string> = { Escape: "Esc", Delete: "Del" };
+
 /** One chord as caps: "Ctrl+Shift+P" → [Ctrl, Shift, P]; "⌘⇧K" → [⌘, ⇧, K];
  *  "Ctrl++" keeps its "+" key; "↑ ↓" (keys pressed in turn) → [↑, ↓]. */
 export function chordCaps(chord: string): string[] {
@@ -14,7 +18,7 @@ export function chordCaps(chord: string): string[] {
     // A "+" between keys joins them; a trailing "+" is the key itself.
     for (let part of word.split(/\+(?!$)/)) {
       while (part.length > 1 && MAC_MODS.has(part[0])) { out.push(part[0]); part = part.slice(1); }
-      if (part) out.push(part);
+      if (part) out.push(CAP_NAME[part] ?? part);
     }
   }
   return out;

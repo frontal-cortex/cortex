@@ -107,17 +107,19 @@
 .list {
   display: flex;
   flex-direction: column;
-  gap: 1px;
 }
 
+/* 30px a row (a 28px value line and a pixel above and below), the height of
+   the fold and Add rows under it: a list row, not a form field, so seven
+   properties take the room five did. */
 .propRow {
   display: flex;
   align-items: flex-start;
   gap: var(--space-2);
-  padding: 3px 6px;
+  padding: 1px 6px;
   margin: 0 -6px;
   border-radius: var(--radius-sm);
-  min-height: 34px;
+  min-height: 30px;
   box-sizing: border-box;
 }
 
@@ -307,7 +309,7 @@
   align-items: center;
   gap: 8px;
   min-height: 30px;
-  margin: 1px 0 0 -6px;
+  margin: 0 0 0 -6px;
   padding: 0 8px 0 6px;
   border: none;
   border-radius: var(--radius-sm);
@@ -326,7 +328,6 @@
 /* Add a property */
 .addProp {
   position: relative;
-  margin-top: 2px;
 }
 
 .addPropBtn {

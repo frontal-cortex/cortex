@@ -1,5 +1,6 @@
 /* The frame is Modal; this is the writing area inside it. */
-.body { padding: var(--space-3) var(--space-4) var(--space-2); }
+/* The same inset as every dialog body (Import, Publish). */
+.body { padding: var(--space-4); }
 
 .input {
   display: block;

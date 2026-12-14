@@ -7,6 +7,8 @@ test("a chord is one cap per key", () => {
   assert.deepEqual(chordCaps("Ctrl+,"), ["Ctrl", ","]);
   assert.deepEqual(chordCaps("Ctrl++"), ["Ctrl", "+"]);
   assert.deepEqual(chordCaps("Enter"), ["Enter"]);
+  assert.deepEqual(chordCaps("Escape"), ["Esc"], "named as keyboards print it");
+  assert.deepEqual(chordCaps("Shift+Delete"), ["Shift", "Del"]);
 });
 
 test("mac glyphs run together are split into caps", () => {

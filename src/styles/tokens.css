@@ -35,6 +35,12 @@
      white text. */
   --accent:       #1f66c1;
   --accent-light: #ebf2fc;
+  /* Links (wiki and web): the accent is the action colour — the primary
+     button, the selection, today — so a link takes its own tone beside it:
+     lighter and quieter than the accent, a touch toward indigo, and always
+     underlined, so it reads as a link by its line as much as by its colour.
+     Holds 4.5:1 on the page, the sidebar and a hovered row. */
+  --link:         #3f6db0;
   --danger:       #d64545;
   /* Danger as text (an overdue date, a negative sum, "No results"): --danger
      is a fill and an icon colour, under 4.5:1 as small text. This one holds
@@ -172,7 +178,7 @@
   --code-token-constant:          #b26a00;
   --code-token-function:          #3a6fd8;
   --code-token-parameter:         #c0453c;
-  --code-token-link:              var(--accent);
+  --code-token-link:              var(--link);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -227,6 +233,7 @@
 
     --accent:       #3b8be6;
     --accent-light: #1c2c3e;
+    --link:         #8eaee0;
     --danger-text:  #f28b82;
 
     --scrim:          color-mix(in srgb, #000 45%, transparent);
@@ -261,6 +268,7 @@
 
   --accent:       #3b8be6;
   --accent-light: #1c2c3e;
+  --link:         #8eaee0;
   --danger-text:  #f28b82;
 
   --scrim:          color-mix(in srgb, #000 45%, transparent);
@@ -321,6 +329,12 @@
 
   --accent:       var(--palette-accent, var(--palette-blue));
   --accent-light: color-mix(in srgb, var(--palette-accent, var(--palette-blue)) 18%, var(--palette-background));
+  /* Links: the palette's blue taken a third of the way to the top text tone
+     — lighter on a dark palette, deeper on a light one, and calmer either
+     way. Where the accent is a warm colour (Gruvbox, Matte Black) a link is
+     no longer one more orange thing; where the accent is the blue itself it
+     is still a step apart from the buttons. */
+  --link:         color-mix(in oklab, var(--palette-blue) 68%, var(--text-primary));
   --danger:       var(--palette-red);
   /* Half the top text tone: the red of a muted palette (Miasma's is a
      brown, Nord's a dusty rose) is too dim to read as small text alone. */
@@ -370,8 +384,10 @@
 
   /* Chart series: the theme's own colours at full strength (a tag's are a
      wash or a pastel of them, which makes a dozen look alike), then blends
-     of neighbours for the rest. */
-  --chart-1:  var(--palette-blue);
+     of neighbours for the rest. The first series is drawn most, and most
+     Omarchy themes publish their blue as the accent: it leans a third of the
+     way to the palette's cyan, so a bar never reads as a button. */
+  --chart-1:  color-mix(in oklab, var(--palette-blue) 65%, var(--palette-cyan, var(--palette-green)));
   --chart-2:  var(--palette-orange, var(--palette-yellow));
   --chart-3:  var(--palette-green);
   --chart-4:  var(--palette-red);

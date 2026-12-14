@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { niceTicks, compactNumber, fullNumber, allIntegers, xLabel, sortXs, orderSeries, toggleSelection, plotLayout, fillTimeGaps, timeAxis, timeBucket, measureLabel, BAND_MAX } from "./chartMath.ts";
+import { niceTicks, compactNumber, fullNumber, allIntegers, xLabel, sortXs, orderSeries, toggleSelection, plotLayout, fillTimeGaps, timeAxis, timeBucket, measureLabel, BAND_MAX, COUNT_AXIS_MIN, foldSlivers } from "./chartMath.ts";
 
 test("axis ticks land on round numbers past the maximum", () => {
   assert.deepEqual(niceTicks(0, 6900), [0, 2000, 4000, 6000, 8000]);
@@ -22,8 +22,9 @@ test("values on bars are short, values in tooltips are full", () => {
 });
 
 test("bucketed x values read as months and days", () => {
-  assert.equal(xLabel("2026-07"), "Jul 2026");
-  assert.equal(xLabel("2026-09-14"), "14 Sep");
+  assert.equal(xLabel("2026-07", { locale: "en-GB" }), "Jul 2026");
+  assert.equal(xLabel("2026-12-14", { locale: "en-GB", now: new Date(2026, 0, 1) }), "14 Dec");
+  assert.equal(xLabel("2026-12-14", { locale: "en-US", now: new Date(2026, 0, 1) }), "Dec 14");
   assert.equal(xLabel("Groceries"), "Groceries");
   assert.deepEqual(sortXs(["2026-09", "2026-07", "2026-08", "2026-07"]), ["2026-07", "2026-08", "2026-09"]);
   assert.deepEqual(sortXs(["10", "9", "100"]), ["9", "10", "100"]);
@@ -68,6 +69,7 @@ test("a count axis steps by whole numbers", () => {
   assert.deepEqual(niceTicks(0, 7, 4, "zero", true), [0, 2, 4, 6, 8]);
   assert.deepEqual(niceTicks(0, 9, 4, "zero", true), [0, 5, 10]);
   assert.deepEqual(niceTicks(0, 38, 4, "zero", true), [0, 10, 20, 30, 40]);
+  assert.deepEqual(niceTicks(0, Math.max(COUNT_AXIS_MIN, 1), 4, "zero", true), [0, 1, 2, 3, 4], "a sparse count sits low on a 0–4 axis");
   assert.ok(niceTicks(0, 0, 4, "zero", true).every(Number.isInteger));
   assert.equal(allIntegers([0, 2, 5]), true);
   assert.equal(allIntegers([0, 2.5]), false);
@@ -147,4 +149,12 @@ test("the y axis is captioned with what it measures", () => {
   assert.equal(measureLabel("title"), "Count", "a title is only ever counted");
   assert.equal(measureLabel("days_left"), "Days left");
   assert.equal(measureLabel("amount", "Total amount"), "Total amount");
+});
+
+test("a donut folds two or more slivers into Other, and keeps a lone one", () => {
+  const pts = [{ x: "Housing", y: 1150 }, { x: "Groceries", y: 159.3 }, { x: "Dining", y: 3.8 }, { x: "Subscriptions", y: 10.99 }, { x: "Transport", y: 45 }];
+  assert.deepEqual(foldSlivers(pts).map((p) => p.x), ["Housing", "Groceries", "Transport", "Other"]);
+  assert.equal(foldSlivers(pts).at(-1)!.y, 3.8 + 10.99);
+  const one = [{ x: "A", y: 100 }, { x: "B", y: 1 }];
+  assert.deepEqual(foldSlivers(one), one);
 });

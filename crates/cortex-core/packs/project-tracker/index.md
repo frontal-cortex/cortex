@@ -38,7 +38,7 @@ views:
   filter: status == 'done' and completed != ''
 ---
 
-::: columns 1 2 1
+::: columns 1 2
 
 ## Quick add
 
@@ -58,6 +58,8 @@ values: {date: "{{today+7}}"}
 open: true
 ```
 
+:::
+
 ## At a glance
 
 ```cortex-view
@@ -70,18 +72,13 @@ stats:
   - {label: Finished this year, source: collections/projects, agg: count, filter: "status == 'done' and completed >= @year"}
 ```
 
-:::
+::: end
 
-## Open
-
-```cortex-view
-source: collections/projects
-type: table
-columns: [title, priority, deadline, days_left, progress, next_action]
-filter: status != 'done' and status != 'dropped'
-sort: [priority asc, deadline asc]
-limit: 15
+```cortex-views
+collection: projects
 ```
+
+::: columns 1 1 1
 
 ## Milestones by week
 
@@ -113,6 +110,8 @@ height: medium
 filter: status != 'done' and status != 'dropped'
 ```
 
+:::
+
 ## Stalled
 
 ```cortex-view
@@ -125,10 +124,6 @@ limit: 10
 ```
 
 ::: end
-
-```cortex-views
-collection: projects
-```
 
 One row per project — anything with an outcome and more than one step. A
 project has a `status`, a `priority` (p1 first), an `area`, a `start` and a

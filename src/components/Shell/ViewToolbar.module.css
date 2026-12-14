@@ -293,13 +293,15 @@
 :root[data-viewport="phone"] .bar::-webkit-scrollbar { display: none; }
 :root[data-viewport="phone"] .control,
 :root[data-viewport="phone"] .search { flex: none; }
+/* One control height on a phone's toolbar: the chips, the search, the view
+   picker and "+ New" above them are all a thumb tall. */
 :root[data-viewport="phone"] .chip {
-  min-height: 36px;
+  min-height: var(--tap-target);
   padding: 0 11px;
   font-size: var(--text-sm);
   white-space: nowrap;
 }
-:root[data-viewport="phone"] .search { min-height: 36px; margin-left: 0; }
+:root[data-viewport="phone"] .search { min-height: var(--tap-target); margin-left: 0; }
 :root[data-viewport="phone"] .searchInput { width: 9em; }
 :root[data-viewport="phone"] .popover {
   position: fixed;

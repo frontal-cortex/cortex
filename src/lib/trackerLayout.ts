@@ -23,6 +23,14 @@ export interface DayGridLayout {
   allNumbers: boolean;
   /** The days need more room than there is: the grid scrolls sideways. */
   scroll: boolean;
+  /** Scroll only: whole days in view at once, between the two edge bands. */
+  perView: number;
+  /** Scroll only: the bands before the first and after the last day in view.
+   *  The edge fades lie over them alone, and the grid snaps to whole days
+   *  between them, so no day or label ever sits under a fade. The end band
+   *  also takes the pixels left over from fitting whole days. */
+  edge: number;
+  edgeEnd: number;
   /** The table's own minimum width, for the scroll case. */
   minWidth: number;
 }
@@ -56,38 +64,68 @@ export function dayGridLayout(
   opts: { month: boolean; touch: boolean; nameChars?: number },
 ): DayGridLayout {
   const { month, touch, nameChars = 12 } = opts;
-  const streakCol = month ? width >= 640 : width >= 420;
-  const weekCol = !month && width >= 560;
-  const stats = (streakCol ? STREAK_W : 0) + (weekCol ? WEEK_W : 0);
-  const room = width - stats;
   // The smallest day that is still a target: a fingertip on a phone, and on
   // a desktop a column wide enough for a square that reads at a glance.
   const minDay = touch ? 30 : month ? 18 : 28;
   const comfy = month ? (touch ? 32 : 24) : touch ? 36 : 40;
   // The name is read whole before the days divide the rest. When the days
-  // do not fit even at their smallest, the grid scrolls under a pinned name
-  // rather than squeezing either.
+  // do not fit even at their smallest, the stat columns go first, and then
+  // the grid scrolls under a pinned name rather than squeezing either.
   const need = nameNeed(width, nameChars);
-  const scroll = days > 0 && room - need < days * minDay;
+  const fits = (stats: number) => width - stats - need >= days * minDay;
+  let streakCol = month ? width >= 640 : width >= 420;
+  let weekCol = !month && width >= 560;
+  if (!fits((streakCol ? STREAK_W : 0) + (weekCol ? WEEK_W : 0))) streakCol = weekCol = false;
+  const stats = (streakCol ? STREAK_W : 0) + (weekCol ? WEEK_W : 0);
+  const room = width - stats;
+  const scroll = days > 0 && !fits(stats);
+  if (scroll) {
+    // Whole days between two edge bands: as many as fit at the smallest
+    // size, then widened to fill the view, the odd pixels going to the end.
+    const view = Math.max(minDay, width - need - 2 * SCROLL_EDGE);
+    const perView = Math.max(1, Math.min(days, Math.floor(view / minDay)));
+    const dayW = Math.floor(view / perView);
+    const edgeEnd = SCROLL_EDGE + Math.max(0, view - perView * dayW);
+    return {
+      nameW: need, dayW, minDay, markSize: markSizeFor(dayW, month, touch),
+      streakCol, weekCol,
+      dow: dayW >= 40 ? "long" : "short",
+      allNumbers: !month || dayW >= 22,
+      scroll, perView, edge: SCROLL_EDGE, edgeEnd,
+      minWidth: need + SCROLL_EDGE + days * dayW + edgeEnd,
+    };
+  }
   // Room the days do not need at a comfortable size goes to the name, up to
   // its ceiling, so a long title is read in full where there is space.
-  const nameW = scroll ? need : need + Math.max(0, Math.min(NAME_MAX - need, room - need - days * comfy));
-  const dayW = scroll || days === 0 ? minDay : Math.floor((room - nameW) / days);
-  const markSize = month
-    ? Math.max(10, Math.min(touch ? 16 : 12, dayW - 6))
-    : Math.max(20, Math.min(28, dayW - (touch ? 6 : 10)));
+  const nameW = need + Math.max(0, Math.min(NAME_MAX - need, room - need - days * comfy));
+  const dayW = days === 0 ? minDay : Math.floor((room - nameW) / days);
   return {
     nameW,
     dayW,
     minDay,
-    markSize,
+    markSize: markSizeFor(dayW, month, touch),
     streakCol,
     weekCol,
     dow: dayW >= 40 ? "long" : "short",
     allNumbers: !month || dayW >= 22,
     scroll,
+    perView: days,
+    edge: 0,
+    edgeEnd: 0,
     minWidth: nameW + stats + days * minDay,
   };
+}
+
+/** A scrolled grid's edge band (see DayGridLayout.edge). */
+export const SCROLL_EDGE = 12;
+
+/** The square inside a day's cell: a month's grows with its columns, from a
+ *  readable 12px to a comfortable 16px (big enough to carry its tick), with
+ *  at least 4px of its column clear around it. */
+function markSizeFor(dayW: number, month: boolean, touch: boolean): number {
+  return month
+    ? Math.max(Math.min(12, dayW - 4), Math.min(16, dayW - 8))
+    : Math.max(20, Math.min(28, dayW - (touch ? 6 : 10)));
 }
 
 /** The year view: a pinned column for the names (and the heatmap's weekday

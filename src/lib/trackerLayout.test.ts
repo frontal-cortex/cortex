@@ -9,9 +9,27 @@ test("a dashboard column month scrolls under a whole name rather than shrinking 
   assert.equal(l.streakCol, false);
   assert.equal(l.scroll, true);
   assert.equal(l.dayW, 18);
-  assert.ok(l.markSize >= 10 && l.markSize <= 12);
-  assert.equal(l.minWidth, l.nameW + 31 * 18);
+  assert.equal(l.markSize, 12);
+  assert.equal(l.minWidth, l.nameW + l.edge + 31 * 18 + l.edgeEnd);
   assert.equal(l.allNumbers, false);
+});
+
+test("a scrolled grid shows whole days between its edge bands", () => {
+  for (const [width, touch] of [[500, false], [517, false], [340, true], [390, true]] as const) {
+    const l = dayGridLayout(width, 31, { month: true, touch, nameChars: 11 });
+    assert.equal(l.scroll, true);
+    assert.equal(l.nameW + l.edge + l.perView * l.dayW + l.edgeEnd, width, "the days in view fill the band between the fades");
+    assert.ok(l.dayW >= l.minDay);
+    assert.ok(l.edge >= 12 && l.edgeEnd >= l.edge && l.edgeEnd < l.edge + l.perView);
+  }
+});
+
+test("the stat columns go before a grid scrolls", () => {
+  // 31 days at 18px and a name fit 700px, but not with the streak beside them.
+  const l = dayGridLayout(700, 31, { month: true, touch: false, nameChars: 11 });
+  assert.equal(l.scroll, false);
+  assert.equal(l.streakCol, false);
+  assert.equal(l.edge, 0);
 });
 
 test("a full page month shows every day number and the streak", () => {
@@ -20,15 +38,15 @@ test("a full page month shows every day number and the streak", () => {
   assert.equal(l.allNumbers, true);
   assert.equal(l.scroll, false);
   assert.ok(l.dayW >= 18);
-  assert.equal(l.markSize, 12);
+  assert.equal(l.markSize, 16, "big enough to carry its tick");
   assert.ok(l.nameW + 31 * l.dayW + 56 <= 1100, "the days never slide under the name");
 });
 
 test("a phone month scrolls with thumb-sized days rather than shrinking", () => {
   const l = dayGridLayout(340, 31, { month: true, touch: true });
   assert.equal(l.scroll, true);
-  assert.equal(l.dayW, 30);
-  assert.equal(l.minWidth, l.nameW + 31 * 30);
+  assert.ok(l.dayW >= 30);
+  assert.equal(l.minWidth, l.nameW + l.edge + 31 * l.dayW + l.edgeEnd);
   assert.ok(l.nameW <= 340 * 0.4, "a pinned name leaves most of the view to the days");
   assert.equal(l.allNumbers, true);
 });

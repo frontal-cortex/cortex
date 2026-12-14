@@ -263,12 +263,12 @@ export function buildGraph(everyNote: NoteEntry[], rawLinks: Array<[string, stri
 
 // ── Colouring ─────────────────────────────────────────────────────────────────
 
-/** The colours nodes take, in the order legend keys get them: the chart
- *  series picked so that neighbours in the ranking sit far apart in hue —
- *  the first six are six different families — and the warm near-twins
- *  (red, pink, brown) come late and apart. Gray is reserved for "no key"
- *  so an untagged note reads as neutral. */
-export const NODE_COLORS = ["blue", "orange", "green", "purple", "yellow", "cyan", "red", "indigo", "lime", "pink", "slate", "brown"] as const;
+/** The hues legend keys take, biggest group first: eight chart colours that
+ *  stay apart at node size, neighbours in the ranking far apart in hue. Past
+ *  them a key is gray, like "no key" — twenty-six folders on a twelve-step
+ *  wheel gave several near-identical reds. Orange (the default accent, which
+ *  marks the open note's links) and red (danger) are not among them. */
+export const NODE_COLORS = ["blue", "green", "purple", "yellow", "cyan", "pink", "indigo", "lime"] as const;
 export type NodeColor = (typeof NODE_COLORS)[number] | "gray";
 
 export interface LegendEntry {
@@ -295,7 +295,7 @@ export function buildLegend(nodes: GraphNode[], by: ColorBy): LegendEntry[] {
   }
   return [...counts.entries()]
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .map(([key, count], i) => ({ key, count, color: NODE_COLORS[i % NODE_COLORS.length] }));
+    .map(([key, count], i) => ({ key, count, color: i < NODE_COLORS.length ? NODE_COLORS[i] : "gray" }));
 }
 
 export function colorOf(node: GraphNode, by: ColorBy, legend: LegendEntry[]): NodeColor {
@@ -307,9 +307,8 @@ export function colorOf(node: GraphNode, by: ColorBy, legend: LegendEntry[]): No
  *  apart in every theme, where the pastel tag chips blur into one another at
  *  node size. Gray (no key) is the quiet text tone. */
 const NODE_FILL: Record<NodeColor, string> = {
-  blue: "var(--chart-1)", orange: "var(--chart-2)", green: "var(--chart-3)", red: "var(--chart-4)",
-  purple: "var(--chart-5)", yellow: "var(--chart-6)", cyan: "var(--chart-7)", pink: "var(--chart-8)",
-  brown: "var(--chart-9)", slate: "var(--chart-10)", lime: "var(--chart-11)", indigo: "var(--chart-12)",
+  blue: "var(--chart-1)", green: "var(--chart-3)", purple: "var(--chart-5)", yellow: "var(--chart-6)",
+  cyan: "var(--chart-7)", pink: "var(--chart-8)", lime: "var(--chart-11)", indigo: "var(--chart-12)",
   gray: "var(--text-tertiary)",
 };
 export function nodeFill(color: NodeColor): string {
@@ -450,26 +449,39 @@ const SIDES: LabelSide[] = ["below", "above", "right", "left"];
 /** Screen metrics of a label: an average glyph advance and a line height,
  *  for the 12px UI face. Estimated, not measured — close enough to keep
  *  boxes apart, and it runs without a DOM. */
-export const LABEL_PX = { char: 6.4, height: 14, gap: 3 };
+export const LABEL_PX = { char: 6.4, height: 14, gap: 3, plateX: 5, plateY: 1.5 };
 
-/** The top-left corner of a label's box, in graph units, on `side` of a
- *  node at (x, y) with radius r — for the view to draw it where it was
- *  placed. `w` and `h` are the box's size in graph units. */
-export function labelOrigin(side: LabelSide, x: number, y: number, r: number, w: number, h: number, gap: number): { x: number; y: number } {
+/** The top-left corner of a label's text box, in graph units, on `side` of
+ *  a node at (x, y) with radius r — for the view to draw it where it was
+ *  placed. `w` and `h` are the text's size in graph units; `plate` is how
+ *  far the plate behind it reaches past the text on each side, so `gap` is
+ *  kept between the node and the plate's edge, not the text's. */
+export function labelOrigin(
+  side: LabelSide, x: number, y: number, r: number, w: number, h: number, gap: number,
+  plate: { x: number; y: number } = { x: 0, y: 0 },
+): { x: number; y: number } {
   switch (side) {
-    case "above": return { x: x - w / 2, y: y - r - gap - h };
-    case "right": return { x: x + r + gap, y: y - h / 2 };
-    case "left": return { x: x - r - gap - w, y: y - h / 2 };
-    default: return { x: x - w / 2, y: y + r + gap };
+    case "above": return { x: x - w / 2, y: y - r - gap - plate.y - h };
+    case "right": return { x: x + r + gap + plate.x, y: y - h / 2 };
+    case "left": return { x: x - r - gap - plate.x - w, y: y - h / 2 };
+    default: return { x: x - w / 2, y: y + r + gap + plate.y };
   }
 }
 
 /** Which labels to draw, and on which side of their node: greedily, highest
  *  priority first (forced ones before all), each label takes the first side
- *  whose box — padded by its halo — clears every label already kept and
- *  every other node's circle. Hubs say what a cluster is; the names that
- *  find no room wait for a zoom (or the pointer). */
-export function placeLabels(cands: LabelCandidate[], scale: number, px = LABEL_PX): Map<string, LabelSide> {
+ *  whose plate — padded by its halo — clears every label already kept and
+ *  every other node's circle. A forced label (the open note) tries every
+ *  side too, and only when none is clear takes the one over the fewest
+ *  nodes, rather than always hanging below into its own cluster. Hubs say
+ *  what a cluster is; the names that find no room wait for a zoom (or the
+ *  pointer). `w` is the text's width; the boxes tested are the plates drawn
+ *  behind it (LABEL_PX.plateX / plateY), so a label never clears on paper
+ *  and overlaps on screen. */
+export function placeLabels(
+  cands: LabelCandidate[], scale: number,
+  px: { char: number; height: number; gap: number; plateX?: number; plateY?: number } = LABEL_PX,
+): Map<string, LabelSide> {
   const k = 1 / Math.max(0.05, scale);
   type Box = { x0: number; y0: number; x1: number; y1: number };
   const hit = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
@@ -480,20 +492,25 @@ export function placeLabels(cands: LabelCandidate[], scale: number, px = LABEL_P
     .filter((c) => c.named !== false || c.force)
     .sort((a, b) => Number(!!b.force) - Number(!!a.force) || Number(!!b.landmark) - Number(!!a.landmark)
       || b.priority - a.priority || a.text.localeCompare(b.text));
+  const plate = { x: (px.plateX ?? 0) * k, y: (px.plateY ?? 0) * k };
   // Two labels never touch: each keeps its halo's width clear on every side.
   const pad = px.gap * k;
   for (const c of order) {
     const w = (c.w ?? c.text.length * px.char) * k;
     const h = px.height * k;
     const boxOn = (side: LabelSide): Box => {
-      const o = labelOrigin(side, c.x, c.y, c.r, w, h, px.gap * k);
-      return { x0: o.x - pad, y0: o.y - pad, x1: o.x + w + pad, y1: o.y + h + pad };
+      const o = labelOrigin(side, c.x, c.y, c.r, w, h, px.gap * k, plate);
+      return { x0: o.x - plate.x - pad, y0: o.y - plate.y - pad, x1: o.x + w + plate.x + pad, y1: o.y + h + plate.y + pad };
     };
     const clearOfLabels = (b: Box) => !kept.some((o) => hit(o, b));
-    const clearOfNodes = (b: Box) => !circles.some((o) => o.id !== c.id && hit(o.box, b));
-    let side: LabelSide | undefined = c.force ? "below"
-      : SIDES.find((s) => { const b = boxOn(s); return clearOfLabels(b) && clearOfNodes(b); });
+    const nodesUnder = (b: Box) => circles.filter((o) => o.id !== c.id && hit(o.box, b)).length;
+    let side: LabelSide | undefined = SIDES.find((s) => { const b = boxOn(s); return clearOfLabels(b) && nodesUnder(b) === 0; });
     if (!side && c.landmark) side = SIDES.find((s) => clearOfLabels(boxOn(s)));
+    if (!side && c.force) {
+      // Fewest labels crossed first (two forced names stay apart), then fewest nodes.
+      const cost = (s: LabelSide) => { const b = boxOn(s); return kept.filter((o) => hit(o, b)).length * 1000 + nodesUnder(b); };
+      side = SIDES.reduce((best, s) => (cost(s) < cost(best) ? s : best), SIDES[0]);
+    }
     if (!side) continue;
     kept.push(boxOn(side));
     out.set(c.id, side);

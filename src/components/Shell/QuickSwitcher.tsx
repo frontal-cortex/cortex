@@ -13,13 +13,17 @@ import styles from "./QuickSwitcher.module.css";
 import { Modal } from "./Modal";
 import { Kbd, Keys } from "./Kbd";
 import { ResultRow, ResultKeys } from "./ResultRow";
-import { rankNotes, rankByLabel, withoutTemplates, isTemplatePath, noteName, mergeResults, groupHeading, sharedTag, folderHints, commandGroup, byCommandGroup, GroupedResult } from "../../lib/results";
+import { rankNotes, rankByLabel, withoutTemplates, isTemplatePath, noteName, mergeResults, groupHeading, sharedTag, folderHints, commandGroup, byCommandGroup, templateName, GroupedResult } from "../../lib/results";
 import { getNoteButtons, subscribeNoteButtons, describeButton } from "../../lib/buttons";
 import { pressButton } from "./ButtonBlock";
 
 interface Action {
   id: string;
   label: string;
+  /** The row's name under its section heading, where the heading already
+   *  says the rest ("Daily with habits" under Templates); a query lists
+   *  rows unheaded, so they show `label`, which is also what search ranks. */
+  short?: string;
   /** Display keys, shown as keycaps at the row's end. */
   shortcut?: string;
   description?: string;
@@ -357,7 +361,8 @@ export function QuickSwitcher({
     ];
     const tplActions: Action[] = templates.map((t) => ({
       id: `tpl:${t}`,
-      label: `New from template: ${t.replace(/\.md$/, "")}`,
+      label: `New from template: ${templateName(t, notes)}`,
+      short: templateName(t, notes),
       description: `a new note from templates/${t}, placeholders filled in`,
       icon: <TemplateIcon size={14} />,
       run: () => { onNewFromTemplate(t); onClose(); },
@@ -370,7 +375,7 @@ export function QuickSwitcher({
       run: () => { onOpenMarketplace(); onClose(); },
     }];
     return [...buttonActions, ...base, ...tplActions, ...more];
-  }, [templates, hasRemote, onNewNote, onToday, onOpenGraph, onOpenLocalGraph, onNewFromTemplate,
+  }, [templates, notes, hasRemote, onNewNote, onToday, onOpenGraph, onOpenLocalGraph, onNewFromTemplate,
       onNewCollection, onSync, onToggleTheme, onOpenSettings, onOpenMarketplace, onShortcutHelp, onLogToday, onQuickCapture,
       onToggleSidebar, onToggleTerminal, onToggleMonk, onFocusSidebar, onToggleProperties, onFindInNote, onToggleOutline,
       onToggleComments, onComment, onPublish, onCheckForUpdates, onTogglePublic, isPublic, onToggleFullWidth, isFullWidth, noteButtons, onClose]);
@@ -502,7 +507,7 @@ export function QuickSwitcher({
                   index={i}
                   active={i === clamped}
                   icon={action.icon}
-                  title={action.label}
+                  title={!rawQuery && action.short ? action.short : action.label}
                   query={rawQuery}
                   trail={action.shortcut && <Keys combo={action.shortcut} />}
                   tooltip={action.description}

@@ -4,7 +4,8 @@
 //   - the plot fills its container, and its y axis is numbered up to the
 //     first round value past the data, under a caption naming the measure;
 //   - every bar carries its total on top, at most BAND_MAX wide and centred
-//     in its slot;
+//     in its slot, and an empty bucket shows as a faint stub on the zero
+//     line; a count's axis runs to at least COUNT_AXIS_MIN;
 //   - a date-bucketed bar chart runs on to the current period and over at
 //     least a few of them (eight weeks, six months…), its empty buckets as
 //     zero, so a sparse series reads as a stretch of time, not two blocks;
@@ -17,8 +18,10 @@
 
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChartResult } from "../../lib/commands";
-import { allIntegers, compactNumber, fullNumber, localDay, measureLabel, niceTicks, orderSeries, plotLayout, sortXs, timeAxis, toggleSelection, xLabel } from "../../lib/chartMath";
+import { allIntegers, COUNT_AXIS_MIN, compactNumber, fullNumber, localDay, measureLabel, niceTicks, orderSeries, plotLayout, sortXs, timeAxis, toggleSelection, xLabel } from "../../lib/chartMath";
 import { displayName } from "../../lib/displayName";
+import { EmptyState } from "./EmptyState";
+import { ChartIcon } from "./icons";
 import styles from "./XYChart.module.css";
 
 const PALETTE = Array.from({ length: 12 }, (_, i) => `var(--chart-${i + 1})`);
@@ -97,7 +100,10 @@ export function XYChart({ chart, measure }: {
   const span = peaks.length ? peaks : [0];
   // A count of things has a whole-number axis: never 0 · 0.3 · 0.5 tasks.
   const whole = allIntegers(all.flatMap((s) => s.points.map((p) => p.y)));
-  const ticks = niceTicks(Math.min(...span), Math.max(...span), 4, baseline, whole);
+  // …and a sparse count sits low on an axis to at least four, not as two
+  // full-height bars on a 0–1 axis that read as "maxed out".
+  const peak = Math.max(...span);
+  const ticks = niceTicks(Math.min(...span), whole && baseline === "zero" ? Math.max(COUNT_AXIS_MIN, peak) : peak, 4, baseline, whole);
   const lo = ticks[0], hi = ticks[ticks.length - 1];
   const allZero = peaks.every((v) => v === 0);
 
@@ -143,7 +149,7 @@ export function XYChart({ chart, measure }: {
     return { ...place(e), title: xLabel(x), lines: multi ? lines : [], total: stacked || !multi ? columnTotal(x) : undefined };
   };
 
-  if (n === 0) return <div className={`${styles.empty} ${styles.emptyBox}`} style={{ height: H }}>Nothing to chart yet: no rows match.</div>;
+  if (n === 0) return <EmptyState size="block" icon={<ChartIcon size={18} />} title="Nothing to chart yet" hint="No rows match this chart's filter." minHeight={H} />;
 
   return (
     <div className={`${styles.wrap}`} ref={wrapRef} onMouseLeave={() => { setTip(null); setHoverSeries(null); }}>
@@ -169,6 +175,12 @@ export function XYChart({ chart, measure }: {
               onClick={(e) => { if (multi) pick(s.name, e); }} />
           );
         }))}
+
+        {/* An empty bucket is measured and zero, not missing: a faint stub on
+            the baseline where its bar would stand. */}
+        {isBar && xs.map((x, i) => shown.every((s) => val(s.name, x) === 0) && (
+          <rect key={`z${x}`} x={xMid(i) - (bw * perSlot) / 2} y={yAt(Math.max(lo, 0)) - 2} width={bw * perSlot} height={2} rx={1} className={styles.stub} />
+        ))}
 
         {barTotals && xs.map((x, i) => {
           const t = columnTotal(x);

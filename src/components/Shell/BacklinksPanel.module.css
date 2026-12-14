@@ -80,7 +80,7 @@
 
 .item:hover {
   background: var(--bg-hover);
-  color: var(--accent);
+  color: var(--link);
 }
 .item svg { color: var(--text-tertiary); flex-shrink: 0; }
 
@@ -156,10 +156,10 @@
    read as a stray selection. */
 .context mark {
   background: none;
-  color: var(--accent);
+  color: var(--link);
   text-decoration-line: underline;
   text-decoration-thickness: 1px;
-  text-decoration-color: color-mix(in srgb, var(--accent) 38%, transparent);
+  text-decoration-color: color-mix(in srgb, var(--link) 45%, transparent);
   text-underline-offset: 0.22em;
 }
 
@@ -180,7 +180,7 @@
   color: var(--text-tertiary);
   font-style: italic;
 }
-.missing:hover .title { color: var(--accent); }
+.missing:hover .title { color: var(--link); }
 
 /* How many times the note links to the same place. */
 .times {

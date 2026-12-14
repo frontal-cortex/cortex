@@ -1,15 +1,17 @@
-/* Floats at the top of the page column, its right edge on the text's (the
-   page's width comes from Editor.module.css `--page-max`), rather than off
-   in the pane's corner, detached from the note it searches. */
+/* Floats over the page's top margin, above the title, its right edge on the
+   text's right edge (the page's width comes from Editor.module.css
+   `--page-max`) rather than off in the pane's corner. An overlay: opening it
+   moves nothing on the page. 4px down and 34px tall, it ends where the
+   title's line begins. */
 .root {
   position: absolute;
-  top: var(--space-2);
-  right: max(var(--space-4), calc((100% - var(--page-max, 100%)) / 2 + var(--page-inset) - var(--space-2)));
+  top: var(--space-1);
+  right: max(var(--space-4), calc((100% - var(--page-max, 100%)) / 2 + var(--page-inset)));
   z-index: 5;
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 3px 4px 3px var(--space-2);
+  padding: 2px 4px 2px var(--space-2);
   background: var(--bg-panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);

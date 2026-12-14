@@ -86,12 +86,12 @@ function Tile({ entry, index, count, earlier, defaultSource, onChange, onMove, o
     <div className={styles.tile}>
       <div className={styles.tileHead}>
         <Field className={styles.label} value={entry.label ?? ""} placeholder="Name" onCommit={(v) => set({ label: v })} />
-        <div className={styles.mode} role="radiogroup" aria-label="What the tile shows">
-          <button type="button" role="radio" aria-checked={!isFormula} className={`${styles.modeBtn} ${!isFormula ? styles.modeOn : ""}`}
+        <div className="seg seg-sm" role="radiogroup" aria-label="What the tile shows">
+          <button type="button" role="radio" aria-checked={!isFormula} className="seg-item"
             onClick={() => { if (isFormula) onChange({ label: entry.label ?? "", agg: "count", ...(entry.format ? { format: entry.format } : {}) }); }}>
             From rows
           </button>
-          <button type="button" role="radio" aria-checked={isFormula} className={`${styles.modeBtn} ${isFormula ? styles.modeOn : ""}`}
+          <button type="button" role="radio" aria-checked={isFormula} className="seg-item"
             onClick={() => { if (!isFormula) onChange({ label: entry.label ?? "", expr: "", ...(entry.format ? { format: entry.format } : {}) }); }}>
             Formula
           </button>
