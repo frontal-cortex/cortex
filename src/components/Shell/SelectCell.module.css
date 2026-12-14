@@ -113,17 +113,23 @@
   opacity: 0.6;
 }
 
-/* Quiet: the prompt belongs to the row you are on, not to all of them. Kept in
-   the layout either way, so nothing shifts when it appears. */
+/* Quiet: the prompt belongs to the row you are on, not to all of them. At
+   rest the cell shows the muted dash every empty cell in a table shows; the
+   row under the pointer or focus trades it for the prompt. */
 .placeholderQuiet {
-  opacity: 0;
-  transition: opacity var(--motion-fast, 0.1s) ease;
+  display: none;
 }
 tr:hover .placeholderQuiet,
 tr:focus-within .placeholderQuiet,
 [class*="row"]:hover .placeholderQuiet,
 [class*="row"]:focus-within .placeholderQuiet {
-  opacity: 1;
+  display: inline;
+}
+tr:hover .restDash,
+tr:focus-within .restDash,
+[class*="row"]:hover .restDash,
+[class*="row"]:focus-within .restDash {
+  display: none;
 }
 
 .popover {

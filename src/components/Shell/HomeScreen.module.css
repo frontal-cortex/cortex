@@ -58,7 +58,6 @@
   border-radius: var(--radius-lg);
   /* A breath of the accent: these make things, the cards below go places. */
   background: color-mix(in srgb, var(--accent) 4%, var(--bg-panel));
-  box-shadow: var(--shadow-sm);
   color: var(--text-primary);
   text-align: left;
   cursor: pointer;
@@ -194,8 +193,6 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--bg-panel);
-  /* Lifted off the page even where the border is faint (stock light). */
-  box-shadow: var(--shadow-sm);
   color: var(--text-primary);
   text-align: left;
   cursor: pointer;

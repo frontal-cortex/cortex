@@ -75,10 +75,14 @@ function collideRadius(n: GraphNode, roomy: boolean, maxR: number): number {
 }
 
 /** A node's drawn radius at this zoom: its size by links (capped at `maxR`),
- *  but never smaller on screen than MIN_NODE_PX. */
-function drawnRadius(degree: number, scale: number, maxR: number): number {
-  return Math.max(nodeRadius(degree, maxR), MIN_NODE_PX / scale);
+ *  but never smaller on screen than MIN_NODE_PX — or, for the open note,
+ *  CENTRE_MIN_PX, so it holds its own beside a big hub whatever its degree. */
+function drawnRadius(degree: number, scale: number, maxR: number, centre = false): number {
+  return Math.max(nodeRadius(degree, maxR), (centre ? CENTRE_MIN_PX : MIN_NODE_PX) / scale);
 }
+const CENTRE_MIN_PX = 7;
+/** The open note's halo: how far it reaches past the disc, on screen. */
+const HALO_PX = 7;
 /** The largest node radius: a local graph's few nodes stay modest. */
 const DEFAULT_MAX_RADIUS = 26;
 
@@ -384,7 +388,8 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
       const text = labelText(n.title, max);
       const open = n.id === centreRef.current || n.id === focusRef.current;
       return {
-        id: n.id, x: n.x ?? 0, y: n.y ?? 0, r: drawnRadius(n.degree, scale, maxRRef.current), text, w: labelWidth(text, open),
+        // The open note's plate keeps clear of its halo too.
+        id: n.id, x: n.x ?? 0, y: n.y ?? 0, r: drawnRadius(n.degree, scale, maxRRef.current, open) + (open ? HALO_PX / scale : 0), text, w: labelWidth(text, open),
         priority: (near.has(n.id) ? 1000 : 0) + n.degree - (n.distance ?? 0) * 0.5,
         named: eligible.has(n.id) || hubs.has(n.id),
         landmark: hubs.has(n.id),
@@ -552,19 +557,19 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
         </div>
 
         <div className={styles.controls}>
-          <div className={styles.segment} role="radiogroup" aria-label="Scope">
-            <button className={`${styles.segBtn} ${!localMode ? styles.segBtnActive : ""}`} role="radio" aria-checked={!localMode}
+          <div className="seg seg-sm" role="radiogroup" aria-label="Scope">
+            <button className="seg-item" role="radio" aria-checked={!localMode}
               onClick={() => setMode("global")} title={`Every note (${shortcutFor("graph")})`}>Global</button>
-            <button className={`${styles.segBtn} ${localMode ? styles.segBtnActive : ""}`} role="radio" aria-checked={localMode}
+            <button className="seg-item" role="radio" aria-checked={localMode}
               disabled={currentPath === null} onClick={() => setMode("local")}
               title={currentPath === null ? "Open a note to see its local graph" : `The open note and its neighbours (${shortcutFor("local-graph")})`}>Local</button>
           </div>
           {localMode && (
             <div className={styles.control}>
               <span className={styles.controlLabel} id="graph-depth">Depth</span>
-              <div className={styles.segment} role="radiogroup" aria-labelledby="graph-depth">
+              <div className="seg seg-sm" role="radiogroup" aria-labelledby="graph-depth">
                 {Array.from({ length: MAX_DEPTH - MIN_DEPTH + 1 }, (_, i) => MIN_DEPTH + i).map((d) => (
-                  <button key={d} className={`${styles.segBtn} ${clampDepth(depth) === d ? styles.segBtnActive : ""}`} role="radio"
+                  <button key={d} className="seg-item" role="radio"
                     aria-checked={clampDepth(depth) === d} onClick={() => setDepth(d)} title={`${d} hop${d === 1 ? "" : "s"} from the open note`}>{d}</button>
                 ))}
               </div>
@@ -584,9 +589,9 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
           </label>
           <div className={styles.control}>
             <span className={styles.controlLabel} id="graph-colour">Colour</span>
-            <div className={styles.segment} role="radiogroup" aria-labelledby="graph-colour">
+            <div className="seg seg-sm" role="radiogroup" aria-labelledby="graph-colour">
               {COLOR_OPTIONS.map((o) => (
-                <button key={o.value} className={`${styles.segBtn} ${colorBy === o.value ? styles.segBtnActive : ""}`} role="radio"
+                <button key={o.value} className="seg-item" role="radio"
                   aria-checked={colorBy === o.value} onClick={() => setColorBy(o.value)} title={`Colour nodes by ${o.label.toLowerCase()}`}>{o.label}</button>
               ))}
             </div>
@@ -637,9 +642,9 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
                     className={`${styles.edge} ${(l as SimLink & { kind?: string }).kind === "relation" ? styles.edgeRelation : ""} ${onFocus ? styles.edgeFocus : ""}`} />;
                 })}
                 {nodes.map((n) => {
-                  const r = drawnRadius(n.degree, transform.scale, maxR);
-                  const color = colorBy === "none" ? "gray" : colorOf(n, colorBy, legend);
                   const isCentre = n.id === centre || (!centre && n.id === focus);
+                  const r = drawnRadius(n.degree, transform.scale, maxR, isCentre);
+                  const color = colorBy === "none" ? "gray" : colorOf(n, colorBy, legend);
                   const dim = n.distance !== undefined && n.distance > 1 ? 1 - (n.distance - 1) * 0.2 : 1;
                   // A plain disc in its colour; an emoji only once the node is
                   // big enough on screen to read it, on a tint of that colour.
@@ -656,6 +661,7 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
                       onPointerEnter={() => setHovered(n.id)} onPointerLeave={() => setHovered((h) => (h === n.id ? null : h))}
                       role="button" tabIndex={-1} aria-label={n.title}>
                       <title>{n.title}{n.degree ? ` · ${n.degree} link${n.degree === 1 ? "" : "s"}` : ""}</title>
+                      {isCentre && <circle r={r + HALO_PX / transform.scale} className={styles.nodeHalo} />}
                       <circle r={r} className={`${styles.nodeCircle} ${icon ? styles.nodeCircleIcon : ""}`} />
                       {icon && <text textAnchor="middle" dominantBaseline="central" fontSize={r * 1.05}>{icon}</text>}
                     </g>
@@ -669,9 +675,9 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
                 <g className={styles.labels} aria-hidden>
                   {[...nodes.filter((n) => n.id !== hovered && (placed ? placed.has(n.id) : n.id === focus || n.id === centre)),
                     ...nodes.filter((n) => n.id === hovered)].map((n) => {
-                    const r = drawnRadius(n.degree, transform.scale, maxR);
-                    const text = labelText(n.title, labelMax(nodes.length));
                     const isOpen = n.id === centre || n.id === focus;
+                    const r = drawnRadius(n.degree, transform.scale, maxR, isOpen) + (isOpen ? HALO_PX / transform.scale : 0);
+                    const text = labelText(n.title, labelMax(nodes.length));
                     const outlined = n.id === hovered || isOpen;
                     const side: LabelSide = (n.id !== hovered && placed?.get(n.id)) || "below";
                     const k = 1 / transform.scale;
@@ -704,26 +710,33 @@ export function GraphView({ notes, currentPath, initialMode, onNavigate, onClose
                 {filter.trim() ? "No notes match this filter." : localMode ? "This note has no links yet." : "No notes to show."}
               </div>
             )}
+            {/* Two keys, apart: what the colours mean, and what the accent
+                edges are. */}
             {(legend.length > 0 || focus) && (
-              <div ref={legendRef} className={styles.legend} aria-label={colorBy === "none" ? "Legend" : `Colour by ${colorBy}`}>
-                {legend.slice(0, legendOpen ? legend.length : LEGEND_MAX).map((e) => (
-                  <span key={e.key} className={styles.legendItem} title={`${colorBy === "tag" ? `#${e.key}` : e.key} · ${e.count} note${e.count === 1 ? "" : "s"}`}>
-                    <span className={styles.swatch} style={{ background: nodeFill(e.color) }} />
-                    {legendLabel(e.key, colorBy)}
-                    <span className={styles.legendCount}>{e.count}</span>
-                  </span>
-                ))}
-                {legend.length > LEGEND_MAX && (
-                  <button className={styles.legendMore} onClick={() => setLegendOpen((o) => !o)} aria-expanded={legendOpen}>
-                    {legendOpen ? "Fewer" : `+${legend.length - LEGEND_MAX} more`}
-                  </button>
+              <div ref={legendRef} className={styles.keys}>
+                {legend.length > 0 && (
+                  <div className={styles.legend} aria-label={`Colour by ${colorBy}`}>
+                    {legend.slice(0, legendOpen ? legend.length : LEGEND_MAX).map((e) => (
+                      <span key={e.key} className={styles.legendItem} title={`${colorBy === "tag" ? `#${e.key}` : e.key} · ${e.count} note${e.count === 1 ? "" : "s"}`}>
+                        <span className={styles.swatch} style={{ background: nodeFill(e.color) }} />
+                        {legendLabel(e.key, colorBy)}
+                        <span className={styles.legendCount}>{e.count}</span>
+                      </span>
+                    ))}
+                    {legend.length > LEGEND_MAX && (
+                      <button className={styles.legendMore} onClick={() => setLegendOpen((o) => !o)} aria-expanded={legendOpen}>
+                        {legendOpen ? "Fewer" : `+${legend.length - LEGEND_MAX} more`}
+                      </button>
+                    )}
+                  </div>
                 )}
-                {/* What the accent edges are. */}
                 {focus && (
-                  <span className={`${styles.legendItem} ${styles.legendEdge}`}>
-                    <span className={styles.edgeSwatch} />
-                    Links of the open note
-                  </span>
+                  <div className={`${styles.legend} ${styles.edgeKey}`} aria-label="Edges">
+                    <span className={`${styles.legendItem} ${styles.legendEdge}`}>
+                      <span className={styles.edgeSwatch} />
+                      Links of the open note
+                    </span>
+                  </div>
                 )}
               </div>
             )}

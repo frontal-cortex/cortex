@@ -12,7 +12,7 @@ import { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, use
 import { insertOrUpdateBlockForSlashMenu } from "@blocknote/core/extensions";
 import { createReactBlockSpec, DefaultReactSuggestionItem } from "@blocknote/react";
 import { commands, ViewTable, ViewColumn, ViewGroup, PropType, PropertyDef, ChartResult, Stat, StatsResult } from "../../lib/commands";
-import { DatabaseIcon, PlusIcon, SearchIcon, CloseIcon, ClockIcon, OpenIcon, PanelRightIcon, TableIcon, BoardIcon, CalendarIcon, GalleryIcon, ListIcon, ChartIcon, StatsIcon, TrackerIcon, TimelineIcon, CheckIcon, GearIcon, MinusIcon, ChevronDownIcon } from "./icons";
+import { DatabaseIcon, PlusIcon, SearchIcon, CloseIcon, ClockIcon, OpenIcon, PanelRightIcon, TableIcon, BoardIcon, CalendarIcon, GalleryIcon, ListIcon, ChartIcon, StatsIcon, TrackerIcon, TimelineIcon, CheckIcon, GearIcon, MinusIcon, ChevronDownIcon, ChevronRightIcon } from "./icons";
 import { SelectCell } from "./SelectCell";
 import { TrackerView } from "./TrackerView";
 import { TimelineView } from "./TimelineView";
@@ -33,9 +33,9 @@ import { formatDate, formatDateRange, formatDayMonth, formatMonth, formatWeekday
 import { numberFormat as sharedNumberFormat, percentNumber, plainNumber, numberTone, columnDecimals, fixedNumber } from "../../lib/numberFormat";
 import { rankCardFields, leadField, isDueField, daysOverdue, lateText, isDaysLeftField, CardField } from "../../lib/cardFields";
 import { useScrollFade, scrollIntoStrip } from "./useScrollFade";
-import { displayName, inlineName, newRowLabel, rowNoun } from "../../lib/displayName";
+import { displayName, emptyViewTitle, filterNarrows, inlineName, newRowLabel, rowNoun } from "../../lib/displayName";
 import { fitColumns, balancedColumns, contentWidth } from "../../lib/fitColumns";
-import { tagText } from "../../lib/colors";
+import { tagText, optionColors } from "../../lib/colors";
 import { useElementWidth } from "./useElementWidth";
 import { resolveSeedValue } from "../../lib/seedValues";
 import { XYChart, seriesColor } from "./XYChart";
@@ -43,7 +43,7 @@ import { foldSlivers } from "../../lib/chartMath";
 import { FilterText } from "./FilterBuilder";
 import { useCollections, useSourceFields } from "./useSourceFields";
 import { StatEntry, specReplaceKey, statsBlock } from "../../lib/visualSpec";
-import { deltaOf, deltaSense, entryLabel, statUnits, unitSide } from "../../lib/statTiles";
+import { changeLabel, deltaOf, deltaSense, entryLabel, phoneTileColumns, statUnits, unitSide } from "../../lib/statTiles";
 import { EmptyState } from "./EmptyState";
 import { usePeekedRow } from "./usePeekedRow";
 import styles from "./CortexViewBlock.module.css";
@@ -716,21 +716,41 @@ function chartHeightClass(chart: ChartResult): string {
   return chart.height === "small" ? styles.chartSmall : chart.height === "large" ? styles.chartLarge : "";
 }
 
+/** The colours a select field's categories are drawn in on its pills (and
+ *  the timeline's bars), for a chart split by that field; null for any
+ *  other field, or when they would not tell the categories apart. */
+function useCategoryColors(source: string | undefined, field: string | undefined, names: string[]): ((name: string) => string | undefined) | undefined {
+  const { props } = useSourceFields(field && source?.startsWith("collections/") ? source : undefined);
+  const def = field ? props[field] : undefined;
+  const select = !!def && ["select", "multi_select", "status"].includes(def.type);
+  const key = names.join("\n");
+  return useMemo(() => {
+    const map = select ? optionColors(names, def!.options ?? []) : null;
+    return map ? (name: string) => map.get(name) : undefined;
+  }, [select, def, key]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
 /** A chart: donut and pie are drawn here; line, area and bar — one series or
  *  several — by XYChart, which measures its width, labels bar totals and lets
- *  a series be isolated. */
-export function MiniChart({ chart }: { chart: ChartResult }) {
-  if (chart.chartType === "donut" || chart.chartType === "pie") return <RoundChart chart={chart} />;
-  return <div className={chartHeightClass(chart)}><XYChart chart={chart} /></div>;
+ *  a series be isolated. `source` and `series` (the field a chart's series
+ *  split by) let a select field's categories keep their option colours. */
+export function MiniChart({ chart, source, series }: { chart: ChartResult; source?: string; series?: string }) {
+  const round = chart.chartType === "donut" || chart.chartType === "pie";
+  const names = round ? chart.points.map((p) => p.x) : chart.series.map((s) => s.name);
+  const colorFor = useCategoryColors(source, round ? chart.xLabel : series, names);
+  if (round) return <RoundChart chart={chart} colorFor={colorFor} />;
+  return <div className={chartHeightClass(chart)}><XYChart chart={chart} colorFor={colorFor} /></div>;
 }
 
 /** The width under which a round chart's legend goes below the ring. */
 const ROUND_SIDE_BY_SIDE = 420;
 
-/** A donut or pie: one slice per point, tag-palette colours, the slice's
+/** A donut or pie: one slice per point — in its option's colour when the
+ *  slices are a select field's values, else the chart palette — the slice's
  *  value on hover, and the keyboard cycles slices (arrows) once the chart has
- *  focus. `labels:` picks what each slice says; `legend: false` hides the key. */
-function RoundChart({ chart }: { chart: ChartResult }) {
+ *  focus. A compact key always names the slices, beside the ring or under
+ *  it in a narrow column: a ring of unnamed colours says only its total. */
+function RoundChart({ chart, colorFor }: { chart: ChartResult; colorFor?: (name: string) => string | undefined }) {
   const [focus, setFocus] = useState<number | null>(null);
   const [hover, setHover] = useState<number | null>(null);
   // Beside the ring the legend needs room for its names; in a narrow column
@@ -776,9 +796,9 @@ function RoundChart({ chart }: { chart: ChartResult }) {
     ? `${current.x}: ${fmtNum(current.y)} · ${pct(current.y)}`
     : `${displayName(chart.yLabel)} by ${displayName(chart.xLabel)}, total ${fmtNum(total)}`;
   // The key names the slices: a label inside the ring fitted only the big
-  // ones and crowded their borders, so none is drawn there. `legend: false`
-  // leaves the ring to its tooltips and its centre.
-  const showLegend = chart.legend;
+  // ones and crowded their borders, so none is drawn there. It is never
+  // hidden (`legend: false` is for lines and bars).
+  const fillOf = (arc: { i: number; x: string }) => colorFor?.(arc.x) ?? seriesColor(arc.i);
   if (arcs.length === 0) return <EmptyState size="block" icon={<ChartIcon size={18} />} title="Nothing to draw yet" hint="Every value is zero or empty." />;
   return (
     <div className={`${styles.chartWrap} ${styles.roundWrap} ${stacked ? styles.roundStacked : ""} ${chartHeightClass(chart)}`} ref={wrapRef}>
@@ -801,7 +821,7 @@ function RoundChart({ chart }: { chart: ChartResult }) {
             <path
               key={arc.i}
               d={path(arc.a0, arc.a1)}
-              fill={seriesColor(arc.i)}
+              fill={fillOf(arc)}
               className={`${styles.slice} ${on ? styles.sliceOn : ""}`}
               transform={shift ? `translate(${(shift * Math.cos(mid)).toFixed(2)} ${(shift * Math.sin(mid)).toFixed(2)})` : undefined}
               onMouseEnter={() => setHover(arc.i)}
@@ -818,23 +838,21 @@ function RoundChart({ chart }: { chart: ChartResult }) {
           </>
         )}
       </svg>
-      {showLegend && (
-        <ul className={styles.legend}>
-          {arcs.map((arc) => (
-            <li
-              key={arc.i}
-              className={`${styles.legendItem} ${active === arc.i ? styles.legendOn : ""}`}
-              onMouseEnter={() => setHover(arc.i)}
-              onMouseLeave={() => setHover(null)}
-              onClick={() => setFocus(arc.i)}
-            >
-              <span className={styles.legendSwatch} style={{ background: seriesColor(arc.i) }} />
-              <span className={styles.legendName} title={arc.x}>{arc.x}</span>
-              <span className={styles.legendValue}>{amount(arc.y)} · {pct(arc.y)}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul className={styles.legend}>
+        {arcs.map((arc) => (
+          <li
+            key={arc.i}
+            className={`${styles.legendItem} ${active === arc.i ? styles.legendOn : ""}`}
+            onMouseEnter={() => setHover(arc.i)}
+            onMouseLeave={() => setHover(null)}
+            onClick={() => setFocus(arc.i)}
+          >
+            <span className={styles.legendSwatch} style={{ background: fillOf(arc) }} />
+            <span className={styles.legendName} title={arc.x}>{arc.x}</span>
+            <span className={styles.legendValue}>{amount(arc.y)} · {pct(arc.y)}</span>
+          </li>
+        ))}
+      </ul>
       {/* The heading above names the chart; a pie (no centre to say it in)
           names the slice being pointed at. */}
       {!donut && current && <div className={styles.count}>{caption}</div>}
@@ -862,8 +880,8 @@ function statText(s: Stat, unsigned = false): string {
 }
 
 /** The narrowest a stat tile gets, and the gap between tiles (`.stats`). A
- *  phone takes three to a row with a smaller value, so six figures are two
- *  short rows rather than the whole first screen. */
+ *  phone takes tiles at a smaller value; under 420px, two to a row
+ *  (phoneTileColumns), so a money figure and its label fit. */
 const STAT_MIN = 132;
 const STAT_MIN_PHONE = 96;
 const STAT_GAP = 12;
@@ -918,7 +936,7 @@ export function StatsView({ stats, entries, source }: {
     return <EmptyState icon={<StatsIcon size={16} />} title="No tiles yet" hint="Add one under the gear: a label, a sum or count of a field, or a formula over other tiles." />;
   }
   const count = stats.stats.length;
-  const cols = balancedColumns(width, count, isPhone ? STAT_MIN_PHONE : STAT_MIN, STAT_GAP);
+  const cols = (isPhone ? phoneTileColumns(width, count) : null) ?? balancedColumns(width, count, isPhone ? STAT_MIN_PHONE : STAT_MIN, STAT_GAP);
   const inline = width > 0 && cols === 1 && count > 1;
   const loneLast = cols > 1 && count % cols === 1;
   return (
@@ -932,9 +950,13 @@ export function StatsView({ stats, entries, source }: {
         const delta = sense && s.value !== null ? deltaOf(s.value, sense) : null;
         const unit = s.value !== null && s.format !== "percent" && s.format !== "ring" && s.format !== "progress" ? units.get(s.label) : undefined;
         const side = unit ? unitSide(unit) : null;
+        // A zero is data, said in the quiet tone — never a warning's.
         const tone = delta
-          ? delta.tone === "good" ? styles.statUp : delta.tone === "bad" ? styles.statDown : ""
-          : s.value !== null && s.value < 0 && s.format !== "ring" ? styles.numNegative : "";
+          ? delta.tone === "good" ? styles.statUp : delta.tone === "bad" ? styles.statDown : s.value === 0 ? styles.statZero : ""
+          : s.value !== null && s.value < 0 && s.format !== "ring" ? styles.numNegative
+          : s.value === 0 && s.format !== "ring" ? styles.statZero : "";
+        // A change names what it compares: "Spent vs last month".
+        const label = changeLabel(entryOf(s.label), s.label, list);
         return (
           <div key={`${s.label}-${i}`} className={`${styles.statTile} ${s.error ? styles.statError : ""} ${loneLast && i === count - 1 ? styles.statLone : ""}`} title={s.error ?? undefined}>
             <div className={`${styles.statValue} ${tone}`}>
@@ -947,7 +969,7 @@ export function StatsView({ stats, entries, source }: {
                     {side === "suffix" && <span className={styles.statUnit}>{unit}</span>}
                   </span>}
             </div>
-            <div className={styles.statLabel} title={s.label}>{s.label}</div>
+            <div className={styles.statLabel} title={label}>{label}</div>
             {s.error && <div className={styles.statNote}>{s.error}</div>}
           </div>
         );
@@ -1154,8 +1176,23 @@ function listFieldWidth(c: ViewColumn): number {
 }
 
 /** Below this width a table is in a dashboard column, not on its own page:
- *  it fits its columns to the room instead of scrolling sideways. */
+ *  it always fits its columns to the room. Wider, it fits them only when its
+ *  default widths would run past the edge (DataTable's `fit`). */
 const FIT_BELOW = 720;
+
+/** About how wide a column is drawn when nothing sizes it: its class's floor
+ *  (`.colText` and friends, which content may widen) or its content. */
+function naturalWidth(c: ViewColumn, rows: ViewTable["rows"], decimals?: number): number {
+  const t = c.schema?.type;
+  const floor = t === "relation" || t === "person" || t === "files" || isRangeColumn(c) ? 150
+    : isSelectColumn(c) ? 96
+    : c.ty === "date" || t === "date" ? 104
+    : c.ty === "bool" || t === "checkbox" ? 56
+    : c.schema?.format === "progress" ? 136
+    : c.ty === "number" || numberFormat(c) ? 84
+    : 170;
+  return Math.max(floor, fitWidth(c, rows, decimals));
+}
 
 /** A table's fixed columns (CortexViewBlock.module.css): the select tick, the
  *  add-property "+", and a cell's side padding (`--cell-pad-x`). */
@@ -1381,7 +1418,7 @@ function GroupSummary({ cols, funcs, values }: { cols: ViewColumn[]; funcs: Reco
   );
 }
 
-export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind, gutter }: {
+export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind, gutter, quiet }: {
   table: ViewTable; spec: string; source: string; onChanged: () => void;
   /** Lets the footer write a `summary:` pick back into the view spec. */
   onSpecChange?: (nextSpec: string) => void;
@@ -1390,6 +1427,10 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
   /** The select ticks may hang in the page's gutter, so the titles line up
    *  with the tabs and toolbar above (a database's own views, page-wide). */
   gutter?: boolean;
+  /** Shown in another note (a dashboard, a row's page): the schema chrome —
+   *  the add-property "+", the "N hidden" count — waits for the pointer or
+   *  focus, so at rest the table is its rows. */
+  quiet?: boolean;
 }) {
   const hostTitle = useContext(NoteTitleContext);
   const [savingKey, setSavingKey] = useState<string | null>(null);
@@ -1458,8 +1499,11 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
 
   // In a dashboard column a table keeps its title readable and leaves out the
   // columns that do not fit, whole and from the end, instead of showing a
-  // half-cut column at the edge; the header says how many are left out. A
-  // page-wide table scrolls sideways as before. The widths fitColumns budgets
+  // half-cut column at the edge; the header says how many are left out. So
+  // does a page-wide table whose columns are all at their default widths and
+  // would run past the edge: a column cut mid-word reads as broken. Once a
+  // column has a width of its own, the user sized it past the edge, and the
+  // table scrolls sideways (with an arrow saying so) instead. The widths fitColumns budgets
   // are the widths drawn: a fitted table is laid out fixed from its
   // <colgroup>, so neither the count nor a column can end up past the edge or
   // under the sticky title. The width is the table's own container's,
@@ -1469,7 +1513,9 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
   // as wide as the wider of the two, measured once drawn (an estimate before).
   const [measured, setMeasured] = useState({ actions: 0, chip: 0 });
   const fit = useMemo(() => {
-    if (wrapWidth === 0 || wrapWidth >= FIT_BELOW || allCols.length < 2) return null;
+    if (wrapWidth === 0 || allCols.length < 2) return null;
+    // Ticks hung in the gutter take no room from the columns.
+    const room = wrapWidth + (gutter ? TICK_W : 0);
     const [first, ...rest] = allCols;
     // Each column as wide as what it holds (its own width when it has one),
     // and the title reserving what its names need, up to 40% of the room:
@@ -1486,11 +1532,19 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
       titleShare: 0,
       titleMin: specWidths[first.key] ?? Math.min(Math.max(titleNeed, 120), wrapWidth * 0.4),
     });
-    let n = fitColumns(wrapWidth, widths, opts(0));
+    if (wrapWidth >= FIT_BELOW) {
+      if (Object.keys(specWidths).length > 0) return null;
+      // Drawn at their natural widths (each column's floor or its content,
+      // the title's strut or its names), do they all fit?
+      const natural = TICK_W + Math.max(236, titleNeed) + rest.reduce((t, c) => t + naturalWidth(c, sample, decimals[c.key]), 0)
+        + (schemaKey ? ADD_COL : 0) + action(0);
+      if (natural <= room) return null;
+    }
+    let n = fitColumns(room, widths, opts(0));
     // The count takes room of its own, which may leave out one more.
-    if (n < rest.length) n = fitColumns(wrapWidth, widths, opts(rest.length - n));
+    if (n < rest.length) n = fitColumns(room, widths, opts(rest.length - n));
     return { cols: [first, ...rest.slice(0, n)], widths: widths.slice(0, n), action: action(rest.length - n) };
-  }, [allCols, table.rows, decimals, wrapWidth, specWidths, live, schemaKey, canOpen, measured]);
+  }, [allCols, table.rows, decimals, wrapWidth, specWidths, live, schemaKey, canOpen, measured, gutter]);
   const cols = fit?.cols ?? allCols;
   const leftOut = allCols.filter((c) => !cols.includes(c));
   // In a dashboard column the title takes what the other columns leave,
@@ -2182,7 +2236,7 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
   }
 
   return (
-    <div className={fitted ? styles.tableFitted : gutter ? styles.tableGutter : undefined} ref={wrapRef}>
+    <div className={`${styles.tableFrame} ${fitted ? styles.tableFitted : ""} ${gutter ? styles.tableGutter : ""} ${quiet ? styles.tableQuiet : ""}`} ref={wrapRef}>
      <div
       className={`${styles.tableWrap} ${edges.ends.start ? styles.tableScrolled : ""}`}
       ref={scrollRef}
@@ -2327,6 +2381,14 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
         )}
       </table>
      </div>
+      {/* Columns sized past the edge: the fade says there is more, and this
+          says which way and takes you there. */}
+      {!fitted && edges.ends.end && (
+        <button type="button" className={styles.scrollMore} title="Scroll right" aria-label="Scroll the table right"
+          onClick={() => scrollRef.current?.scrollBy({ left: scrollRef.current.clientWidth * 0.6, behavior: "smooth" })}>
+          <ChevronRightIcon size={14} />
+        </button>
+      )}
       {footer}
     </div>
   );
@@ -2654,6 +2716,8 @@ export function BoardView({ table, spec, source, onChanged }: {
   // A phone shows one lane at a time under a switcher naming every lane with
   // its count; the switcher follows a swipe, and a tap brings its lane in.
   const [lane, setLane] = useState(0);
+  // The empty groups' disclosure — a glance-state, kept in memory only.
+  const [foldOpen, setFoldOpen] = useState(false);
   // The switcher is one row that scrolls, fading where more lanes wait, and
   // keeps the lane in view whole.
   const laneRef = useRef<HTMLDivElement>(null);
@@ -2784,8 +2848,8 @@ export function BoardView({ table, spec, source, onChanged }: {
         ))}
         {folded.length > 0 && (
           <button type="button" role="tab" aria-selected={laneOn === shown.length}
-            className={`${styles.laneBtn} ${laneOn === shown.length ? styles.laneOn : ""}`} onClick={() => goLane(shown.length)}>
-            Empty<span className={styles.laneCount}>{folded.length}</span>
+            className={`${styles.laneBtn} ${styles.laneEmpty} ${laneOn === shown.length ? styles.laneOn : ""}`} onClick={() => goLane(shown.length)}>
+            {emptyGroupsLabel(folded.length)}
           </button>
         )}
       </div>
@@ -2830,15 +2894,23 @@ export function BoardView({ table, spec, source, onChanged }: {
           <button className={styles.boardAdd} onClick={() => addToGroup(g)}>+ {newRowLabel(collectionKey(source), g === "—" ? null : displayName(labels.get(g) ?? g))}</button>
         </BoardColumn>
       ))}
+      {/* The groups with no cards: one quiet "2 empty groups" that opens to
+          their chips (a tap adds a card there). A phone's lane is already
+          its own place, so there they are open; while a card is dragged
+          they open as drop targets. */}
       {folded.length > 0 && (
-        <div className={styles.boardFolded}>
-          <div className={styles.boardColHeader}>
-            <span className={styles.boardColTitle}>Empty groups</span>
-            <span className={styles.boardColCount}>{folded.length}</span>
+        <div className={`${styles.boardFolded} ${foldOpen || switched ? styles.boardFoldedOpen : ""}`}>
+          {!switched && (
+            <button type="button" className={styles.boardFoldedToggle} aria-expanded={foldOpen} onClick={() => setFoldOpen((o) => !o)}>
+              <span className={`${styles.groupChevron} ${foldOpen ? "" : styles.groupChevronFolded}`}><ChevronDownIcon size={12} /></span>
+              {emptyGroupsLabel(folded.length)}
+            </button>
+          )}
+          <div className={styles.boardFoldedList}>
+            {folded.map((g) => (
+              <BoardFoldedChip key={g} group={g} addLabel={newRowLabel(collectionKey(source), displayName(labels.get(g) ?? g))} onAdd={() => addToGroup(g)} onDrop={(id) => moveCard(id, g)} />
+            ))}
           </div>
-          {folded.map((g) => (
-            <BoardFoldedChip key={g} group={g} addLabel={newRowLabel(collectionKey(source), displayName(labels.get(g) ?? g))} onAdd={() => addToGroup(g)} onDrop={(id) => moveCard(id, g)} />
-          ))}
         </div>
       )}
     </div>
@@ -2873,6 +2945,12 @@ function CardActions({ menu, open, onToggle, onOpen, onDelete }: {
       )}
     </div>
   );
+}
+
+/** "2 empty groups": the board's folded lanes, counted in words, so the
+ *  count is not read as two cards in a group called "Empty". */
+function emptyGroupsLabel(n: number): string {
+  return `${n} empty group${n === 1 ? "" : "s"}`;
 }
 
 /** While `on`, keep a sideways-scrolling board as tall as the lane whose left
@@ -3708,6 +3786,12 @@ function chartOptions(spec: string): ChartOptions {
 }
 
 /** A view block: drawn when it comes near the screen (see Deferred). */
+/** Under this width a view takes a phone's controls, on any screen: one view
+ *  picker for the tabs (DataViews), one "View options" for the toolbar. A
+ *  side peek opening beside a page, or a dashboard column, leaves about this
+ *  much. */
+export const COMPACT_BELOW = 640;
+
 function CortexView({ block, editor }: { block: any; editor: any }) {
   const spec = String(block.props.spec ?? "");
   const type = peek(spec, "type") ?? (block.props.lang === "cortex-chart" ? "chart" : "table");
@@ -3814,9 +3898,12 @@ function CortexViewBody({ block, editor }: { block: any; editor: any }) {
   const chromeStuck = editing || settingsOpen || !!error || needsGroup || needsChartFields;
   const hasSettings = isChart || isStats || (!isTracker && !needsGroup);
   const shaped = !!peek(spec, "filter") || !!peek(spec, "sort") || !!search.trim();
+  // The toolbar under the gear takes a phone's controls in a narrow column.
+  const [cardRef, cardWidth] = useElementWidth<HTMLDivElement>();
+  const { isPhone } = useViewport();
 
   return (
-    <div className={`${styles.card} ${chromeStuck ? styles.cardActive : ""}`} contentEditable={false} {...BLOCK_CHROME}>
+    <div className={`${styles.card} ${chromeStuck ? styles.cardActive : ""}`} contentEditable={false} {...BLOCK_CHROME} ref={cardRef}>
       <div className={styles.chrome}>
         <ViewTypeSwitcher current={declaredType} onChange={(t) => applySpec(specWithType(spec, t, table))} />
         <SourcePicker source={source} onPick={(next) => applySpec(specRemove(specSet(spec, "source", next), "columns"))} />
@@ -3883,6 +3970,7 @@ function CortexViewBody({ block, editor }: { block: any; editor: any }) {
           spec={spec}
           source={source}
           onRangeChange={(r) => applySpec(specSet(spec, "range", r))}
+          rangeMenu
           onLogChange={(l) => applySpec(specSet(spec, "log", l))}
         />
       )}
@@ -3897,6 +3985,7 @@ function CortexViewBody({ block, editor }: { block: any; editor: any }) {
           search={search}
           onSearchChange={setSearch}
           searchRef={searchRef}
+          compact={isPhone || (cardWidth > 0 && cardWidth < COMPACT_BELOW)}
         />
       )}
 
@@ -3919,7 +4008,7 @@ function CortexViewBody({ block, editor }: { block: any; editor: any }) {
         ? (chart
             ? (chart.points.length === 0
                 ? <EmptyState size="block" icon={<ChartIcon size={18} />} title="No data points yet" hint="Rows with a value for the chart's fields show here." />
-                : <MiniChart chart={chart} />)
+                : <MiniChart chart={chart} source={source} series={peek(spec, "series")} />)
             : loading ? <div className={styles.stub}>Loading…</div> : null)
         : (table && shown
             ? (table.rows.length === 0 && !isCalendar
@@ -3936,37 +4025,28 @@ function CortexViewBody({ block, editor }: { block: any; editor: any }) {
                         ? <ListView table={shown} spec={spec} source={source} onChanged={reload} onFind={focusSearch} />
                       : isTimeline
                         ? <TimelineView table={shown} spec={spec} source={source} onStartChange={(f) => applySpec(specSet(spec, "start", f))} />
-                        : <DataTable table={shown} spec={spec} source={source} onChanged={reload} onSpecChange={applySpec} onFind={focusSearch} />)
+                        : <DataTable table={shown} spec={spec} source={source} onChanged={reload} onSpecChange={applySpec} onFind={focusSearch} gutter quiet />)
             : loading ? <div className={styles.stub}>Loading…</div> : null))}
     </div>
   );
 }
 
-/** "No milestones yet" when the collection's name is a plural of what its
- *  rows are; otherwise "Nothing here yet" (the button names the row). */
-function emptyText(source: string): string {
-  const name = collectionKey(source);
-  if (!name) return "Nothing here yet";
-  const plural = inlineName(name).toLowerCase();
-  return plural !== rowNoun(name) && !rowNoun(name).endsWith(" entry") ? `No ${plural} yet` : "Nothing here yet";
-}
-
-/** A view with no rows yet: say so, and offer the first one right there —
- *  "add a row below" with nothing below to press is a dead end. A view
- *  whose filter is what leaves it empty says that instead. */
-function EmptyView({ source, spec, onChanged }: { source: string; spec: string; onChanged: () => void }) {
+/** A view with no rows: "No milestones yet", or "No tasks match these
+ *  filters" when its filter is what leaves it empty — one line in the
+ *  rows' own words — and the first row offered right there ("add a row
+ *  below" with nothing below to press is a dead end). */
+export function EmptyView({ source, spec, onChanged }: { source: string; spec: string; onChanged: () => void }) {
   const hostTitle = useContext(NoteTitleContext);
   const canAdd = source.startsWith("collections/");
   const add = () =>
     commands.addRow(source, newRowId(), { title: "Untitled", created: today(), ...seedFromFilter(spec, hostTitle) })
       .then(onChanged).catch((e) => window.alert(String(e)));
-  const filtered = !!peek(spec, "filter");
+  const collection = collectionKey(source);
   return (
     <EmptyState
       icon={<TableIcon size={15} />}
-      title={filtered ? "Nothing matches this view" : emptyText(source)}
-      hint={filtered ? "Rows that match its filter show here." : undefined}
-      action={canAdd ? { label: <><PlusIcon size={13} />{newRowLabel(collectionKey(source))}</>, onClick: add } : undefined}
+      title={emptyViewTitle(collection, filterNarrows(peek(spec, "filter"), hostTitle))}
+      action={canAdd ? { label: <><PlusIcon size={13} />{newRowLabel(collection)}</>, onClick: add } : undefined}
     />
   );
 }

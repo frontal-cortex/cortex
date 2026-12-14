@@ -35,13 +35,45 @@
   flex: none;
 }
 
-/* A row on the content's left edge: icon, words, then the first step. */
+/* On the content's left edge: icon and words, the first step under the
+   words in a narrow column, and all three on one line from 420px. */
 .inline {
-  align-items: center;
-  flex-wrap: wrap;
-  padding: var(--space-3) 0;
+  /* A size container has no width of its own content: it takes its row's. */
+  width: 100%;
+  container-type: inline-size;
+  padding: var(--space-2) 0;
 }
-.inline .icon {
+.line {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--space-3);
+  row-gap: var(--space-2);
+}
+.line .action {
+  grid-column: 2;
+  justify-self: start;
+}
+.line.noIcon {
+  grid-template-columns: minmax(0, 1fr);
+}
+.line.noIcon .action {
+  grid-column: 1;
+}
+@container (min-width: 421px) {
+  .line,
+  .line.noIcon {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: auto;
+    justify-content: start;
+  }
+  .line .action,
+  .line.noIcon .action {
+    grid-column: auto;
+  }
+}
+.line .icon {
   width: 28px;
   height: 28px;
   border-radius: var(--radius-md);

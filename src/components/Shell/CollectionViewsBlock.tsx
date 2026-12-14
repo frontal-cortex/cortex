@@ -96,6 +96,7 @@ function CollectionViewsBlock({ block, editor }: { block: any; editor: any }) {
             views={views.length ? views : defaultViews()}
             onViewsChange={setViews}
             hotkeys={bound}
+            embedded={!bound}
             trailing={menu}
           />
         </Deferred>

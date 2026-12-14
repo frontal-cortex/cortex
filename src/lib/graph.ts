@@ -347,8 +347,9 @@ export function labelEligible(nodes: Array<{ id: string; degree: number }>, scal
 export function nodeRadius(degree: number, max = 26): number {
   return Math.min(max, 5 + Math.sqrt(degree) * 4);
 }
-/** The cap on a local graph's nodes. */
-export const LOCAL_MAX_RADIUS = 16;
+/** The cap on a local graph's nodes: a dozen discs spread over the canvas
+ *  read as points with names, not balloons the edges and names run into. */
+export const LOCAL_MAX_RADIUS = 14;
 
 /** How many of the best-connected notes are named at any zoom: enough
  *  landmarks to say what each region of a big graph is, few enough to
@@ -441,6 +442,10 @@ export interface LabelCandidate {
   landmark?: boolean;
 }
 
+/** The most nodes a landmark's plate may sit over: beyond that it would
+ *  hide the cluster it names, so it waits for a zoom. */
+const LANDMARK_COVERS = 3;
+
 /** Where a label hangs off its node. Below first (the reading position),
  *  then above, then to either side. */
 export type LabelSide = "below" | "above" | "right" | "left";
@@ -449,7 +454,7 @@ const SIDES: LabelSide[] = ["below", "above", "right", "left"];
 /** Screen metrics of a label: an average glyph advance and a line height,
  *  for the 12px UI face. Estimated, not measured — close enough to keep
  *  boxes apart, and it runs without a DOM. */
-export const LABEL_PX = { char: 6.4, height: 14, gap: 3, plateX: 5, plateY: 1.5 };
+export const LABEL_PX = { char: 6.4, height: 14, gap: 3, plateX: 5, plateY: 2 };
 
 /** The top-left corner of a label's text box, in graph units, on `side` of
  *  a node at (x, y) with radius r — for the view to draw it where it was
@@ -468,8 +473,9 @@ export function labelOrigin(
   }
 }
 
-/** Which labels to draw, and on which side of their node: greedily, highest
- *  priority first (forced ones before all), each label takes the first side
+/** Which labels to draw, and on which side of their node: greedily, forced
+ *  ones (the open note) first, then by priority — the view ranks the open
+ *  note's neighbours above everything else, then by degree — each label takes the first side
  *  whose plate — padded by its halo — clears every label already kept and
  *  every other node's circle. A forced label (the open note) tries every
  *  side too, and only when none is clear takes the one over the fewest
@@ -490,8 +496,7 @@ export function placeLabels(
   const out = new Map<string, LabelSide>();
   const order = cands
     .filter((c) => c.named !== false || c.force)
-    .sort((a, b) => Number(!!b.force) - Number(!!a.force) || Number(!!b.landmark) - Number(!!a.landmark)
-      || b.priority - a.priority || a.text.localeCompare(b.text));
+    .sort((a, b) => Number(!!b.force) - Number(!!a.force) || b.priority - a.priority || a.text.localeCompare(b.text));
   const plate = { x: (px.plateX ?? 0) * k, y: (px.plateY ?? 0) * k };
   // Two labels never touch: each keeps its halo's width clear on every side.
   const pad = px.gap * k;
@@ -505,7 +510,11 @@ export function placeLabels(
     const clearOfLabels = (b: Box) => !kept.some((o) => hit(o, b));
     const nodesUnder = (b: Box) => circles.filter((o) => o.id !== c.id && hit(o.box, b)).length;
     let side: LabelSide | undefined = SIDES.find((s) => { const b = boxOn(s); return clearOfLabels(b) && nodesUnder(b) === 0; });
-    if (!side && c.landmark) side = SIDES.find((s) => clearOfLabels(boxOn(s)));
+    // A landmark may cover a few specks, on the side that covers fewest.
+    if (!side && c.landmark) {
+      const open = SIDES.filter((s) => clearOfLabels(boxOn(s)) && nodesUnder(boxOn(s)) <= LANDMARK_COVERS);
+      side = open.sort((a, b) => nodesUnder(boxOn(a)) - nodesUnder(boxOn(b)))[0];
+    }
     if (!side && c.force) {
       // Fewest labels crossed first (two forced names stay apart), then fewest nodes.
       const cost = (s: LabelSide) => { const b = boxOn(s); return kept.filter((o) => hit(o, b)).length * 1000 + nodesUnder(b); };

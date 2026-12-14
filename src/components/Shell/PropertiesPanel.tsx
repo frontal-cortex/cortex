@@ -430,16 +430,17 @@ export function PropertiesPanel({ frontmatter, notePath, lastEdit, expanded, onT
           );
         })}
       </div>
-      {folded && (
-        <button type="button" className={styles.foldBtn} onClick={() => setUnfoldedFor(notePath)}
-          title={[...folded].map((n) => displayName(n)).join(", ")}>
-          <span className={styles.propIcon}><ChevronRightIcon size={13} /></span>
-          {folded.size} empty {folded.size === 1 ? "property" : "properties"}
-        </button>
-      )}
-
+      <div className={styles.actions}>
+        {folded && (
+          <button type="button" className={styles.foldBtn} onClick={() => setUnfoldedFor(notePath)}
+            title={[...folded].map((n) => displayName(n)).join(", ")}>
+            <span className={styles.propIcon}><ChevronRightIcon size={13} /></span>
+            {folded.size} empty {folded.size === 1 ? "property" : "properties"}
+          </button>
+        )}
+        <AddProperty onAdd={addProperty} />
+      </div>
       {error && <div className={styles.error}>{error}</div>}
-      <AddProperty onAdd={addProperty} />
       </div>}
     </div>
   );

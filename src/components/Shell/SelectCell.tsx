@@ -144,6 +144,7 @@ export function SelectCell({
   return (
     <div className={styles.wrap} ref={wrapRef}>
       <div className={styles.trigger} onClick={() => setOpen((o) => !o)} title="Edit">
+        {selected.length === 0 && quietPlaceholder && <span className={`${styles.empty} ${styles.restDash}`} aria-hidden>—</span>}
         {selected.length === 0 && (
           <span className={`${styles.placeholder} ${quietPlaceholder ? styles.placeholderQuiet : ""}`}>{placeholder}</span>
         )}

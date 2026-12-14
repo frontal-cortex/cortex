@@ -42,8 +42,9 @@ test("a database's summary line", () => {
   assert.equal(databaseSummary({ rows: 0, children: 3 }), "3 databases");
   assert.equal(databaseSummary({ rows: 4, children: 1 }), "1 database · 4 rows");
   assert.equal(databaseSummary({ rows: 0, children: 0 }), "Empty");
-  assert.equal(databaseSummary({ rows: 4, children: 1 }, "short"), "1 DB · 4 rows");
-  assert.equal(databaseSummary({ rows: 0, children: 7 }, "short"), "7 DBs");
+  assert.equal(databaseSummary({ rows: 4, children: 1 }, "short"), "4 rows");
+  assert.equal(databaseSummary({ rows: 0, children: 7 }, "short"), "7 databases");
+  assert.equal(databaseSummary({ rows: 0, children: 0 }, "short"), "Empty");
   assert.equal(databaseSummary({ rows: 3, children: 0 }, "short"), "3 rows");
 });
 

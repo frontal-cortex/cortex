@@ -133,17 +133,21 @@ function bodyToBlocks<E extends { tryParseMarkdownToBlocks(md: string): unknown[
 
 /** Folding a collection page's About section is the editor's drawing, not
  *  the document's: rules keyed to its blocks' ids, so ProseMirror's DOM is
- *  never touched. Unfolded, only the room for its label is kept. */
+ *  never touched. Unfolded, only the room for its label is kept. Folded, the
+ *  label is the one disclosure and the lead's first line a quiet preview
+ *  under it: a paragraph and a second "Show more" outweighed a short view.
+ *  A lead that is not a line of text (an image, a table), and on a phone any
+ *  lead at all, leaves just the label. */
 function aboutRules(a: AboutSection, folded: boolean): string {
   const outer = (id: string) => `[data-about] .bn-block-outer[data-id="${CSS.escape(id)}"]`;
+  const lead = outer(a.leadId);
   const rules = [`${outer(a.afterId)} { padding-bottom: var(--about-head); }`];
   if (folded) rules.push(
     `${outer(a.afterId)} ~ .bn-block-outer:not([data-id="${CSS.escape(a.leadId)}"]) { display: none; }`,
-    `${outer(a.leadId)} { padding-bottom: var(--about-more); }`,
-    `${outer(a.leadId)} > .bn-block > .bn-block-group { display: none; }`,
-    `${outer(a.leadId)} .bn-inline-content { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }`,
-    // A lead that is not text (an image, a table) is cut at about the same height.
-    `${outer(a.leadId)} > .bn-block { max-height: 6em; overflow: hidden; }`,
+    `${lead} > .bn-block > .bn-block-group { display: none; }`,
+    `${lead}:not(:has(> .bn-block > .bn-block-content > .bn-inline-content)) { display: none; }`,
+    `${lead} .bn-inline-content { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; color: var(--text-secondary); }`,
+    `:root[data-viewport="phone"] ${lead} { display: none; }`,
   );
   return rules.join("\n");
 }
@@ -938,10 +942,9 @@ function NoteEditor({
 
   // ── About this database: where it is drawn ─────────────────────────────────
   const editorWrapRef = useRef<HTMLDivElement>(null);
-  // Where the label and the "Show more" sit: measured off the block the
-  // section follows and its lead, which live in ProseMirror's DOM where these
-  // overlays cannot.
-  const [aboutAt, setAboutAt] = useState<{ head: number; more: number } | null>(null);
+  // Where the label sits: measured off the block the section follows, which
+  // lives in ProseMirror's DOM where this overlay cannot.
+  const [aboutAt, setAboutAt] = useState<number | null>(null);
   // Folded unless opened — and never while finding, so no match is hidden.
   const aboutFolded = !!about && !aboutOpen && !findOpen;
   useLayoutEffect(() => {
@@ -952,10 +955,7 @@ function NoteEditor({
     const measure = () => {
       const anchor = outer(about.afterId);
       if (!anchor) { setAboutAt(null); return; }
-      const top = wrap.getBoundingClientRect().top;
-      const head = Math.round(anchor.getBoundingClientRect().bottom - top);
-      const more = Math.round((outer(about.leadId)?.getBoundingClientRect().bottom ?? 0) - top);
-      setAboutAt((p) => (p && p.head === head && p.more === more ? p : { head, more }));
+      setAboutAt(Math.round(anchor.getBoundingClientRect().bottom - wrap.getBoundingClientRect().top));
     };
     measure();
     // The views load after the page and grow; any change of height above the
@@ -1242,6 +1242,22 @@ function NoteEditor({
     return () => { alive = false; };
   }, [note.path]);
 
+  // Monk mode's way out is said on entry, then fades after a few seconds so
+  // nothing sits over the page; any move of the pointer says it again.
+  const [monkHint, setMonkHint] = useState(true);
+  useEffect(() => {
+    if (!monk) return;
+    let timer = 0;
+    const wake = () => {
+      setMonkHint(true);
+      clearTimeout(timer);
+      timer = window.setTimeout(() => setMonkHint(false), 3000);
+    };
+    wake();
+    window.addEventListener("mousemove", wake);
+    return () => { clearTimeout(timer); window.removeEventListener("mousemove", wake); };
+  }, [monk]);
+
   const handleIconSelect = useCallback((emoji: { native: string }) => {
     setShowEmojiPicker(false);
     handleFrontmatterChange({ ...noteRef.current.frontmatter, icon: emoji.native });
@@ -1251,7 +1267,7 @@ function NoteEditor({
     <CollectionPageContext.Provider value={page}>
     <NotePathContext.Provider value={note.path}>
     <NoteTitleContext.Provider value={String(note.frontmatter["title"] ?? "")}>
-    <div className={`${styles.root} ${collection ? styles.wide : ""} ${fullWidth ? styles.full : ""} ${findOpen ? styles.finding : ""}`}>
+    <div className={`${styles.root} ${collection ? styles.wide : ""} ${fullWidth ? styles.full : ""} ${findOpen ? styles.finding : ""} ${monk ? styles.monk : ""}`}>
      <div className={styles.main}>
      <div className={styles.column}>
       <div className={styles.docWrap} ref={docWrapRef} onScroll={trackScroll}>
@@ -1379,20 +1395,13 @@ function NoteEditor({
               />
             </BlockNoteView>
             {about && <style>{aboutRules(about, aboutFolded)}</style>}
-            {about && aboutAt && (
-              <>
-                <div className={styles.aboutHead} style={{ top: `calc(${aboutAt.head}px - var(--about-head))` }}>
-                  <button className={styles.aboutToggle} aria-expanded={!aboutFolded} onClick={toggleAbout} title={aboutFolded ? "Show the description" : "Fold the description"}>
-                    <span className={`${styles.aboutChevron} ${aboutFolded ? styles.aboutChevronFolded : ""}`}><ChevronDownIcon size={12} /></span>
-                    About this database
-                  </button>
-                </div>
-                {aboutFolded && aboutAt.more > 0 && (
-                  <button className={styles.aboutMore} style={{ top: `calc(${aboutAt.more}px - var(--about-more))` }} onClick={toggleAbout}>
-                    Show more
-                  </button>
-                )}
-              </>
+            {about && aboutAt !== null && (
+              <div className={styles.aboutHead} style={{ top: `calc(${aboutAt}px - var(--about-head))` }}>
+                <button className={styles.aboutToggle} aria-expanded={!aboutFolded} onClick={toggleAbout} title={aboutFolded ? "Show the description" : "Fold the description"}>
+                  <span className={`${styles.aboutChevron} ${aboutFolded ? styles.aboutChevronFolded : ""}`}><ChevronDownIcon size={12} /></span>
+                  About this database
+                </button>
+              </div>
             )}
           </div>
 
@@ -1400,7 +1409,10 @@ function NoteEditor({
             <StarterRow onTemplate={startWithTemplate} onTable={startWithTable} onChecklist={startWithChecklist} />
           )}
 
-          {!monk && <BacklinksPanel path={note.path} saving={saving} onNavigate={onNavigate} />}
+          {/* A database's page is not a note anyone writes its name in
+              prose for: its "unlinked mentions" were rows and notes that use
+              the word, an offer nobody takes. */}
+          {!monk && <BacklinksPanel path={note.path} saving={saving} onNavigate={onNavigate} mentions={!collection} />}
         </div>
       </div>
 
@@ -1425,7 +1437,7 @@ function NoteEditor({
           {!collection && !showsData && stats.words > 0 && <span className={styles.statusText}>{formatStats(stats)}</span>}
         </div>
       )}
-      {monk && <div className={`${styles.monkHint} kbd-hint`} aria-hidden><Keys combo={shortcutFor("monk-mode")} hint={false} /> leaves monk mode</div>}
+      {monk && <div className={`${styles.monkHint} ${monkHint ? "" : styles.monkHintAsleep} kbd-hint`} aria-hidden><Keys combo={shortcutFor("monk-mode")} hint={false} /> leaves monk mode</div>}
      </div>
 
      {outlineOpen && !monk && (

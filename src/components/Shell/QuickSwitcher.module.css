@@ -161,14 +161,19 @@
 .keysEnd { margin-left: auto; }
 
 /* On a phone the sheet is the screen (to the keyboard, with dvh): full
-   bleed, out over the scrim's inset, with no desktop card edge, so results
-   never stop mid-page over the note behind. Doubled class: it must win over
-   Modal's own phone panel rule whatever order the sheets load in. */
+   bleed, edge to edge, with no desktop card edge, so results never stop
+   mid-page over the note behind. Doubled class: it must win over Modal's
+   own phone panel rule whatever order the sheets load in. */
 :root[data-viewport="phone"] .panel.panel {
-  width: 100vw;
+  /* Pinned to the screen's edges rather than sized and pulled out over the
+     scrim's padding, which left a strip of the page down one side. */
+  position: fixed;
+  inset: 0 0 auto;
+  width: auto;
+  max-width: none;
   height: 100dvh;
-  max-height: 100dvh;
-  margin: calc(-1 * var(--space-2));
+  max-height: none;
+  margin: 0;
   border: none;
   border-radius: 0;
 }

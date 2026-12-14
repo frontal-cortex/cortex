@@ -10,7 +10,7 @@ import { useEffect, useState } from "react";
 import { commands, TrackerRef } from "../../lib/commands";
 import { TrackerView } from "./TrackerView";
 import { TrackerIcon } from "./icons";
-import { Modal, ModalHeader, Kbd } from "./Modal";
+import { Modal, ModalHeader, ModalFooter, Kbd } from "./Modal";
 import styles from "./LogTodayModal.module.css";
 
 export function LogTodayModal({ onClose, onChanged }: { onClose: () => void; onChanged?: () => void }) {
@@ -42,16 +42,7 @@ export function LogTodayModal({ onClose, onChanged }: { onClose: () => void; onC
 
   return (
     <Modal label="Log today" onClose={onClose} layer={90} className={styles.panel}>
-      <ModalHeader
-        icon={<TrackerIcon size={15} />}
-        title="Today"
-        meta={
-          <span className={`kbd-hint ${styles.meta}`}>
-            {lastKey > 0 && <>{lastKey > 1 ? <><Kbd>1</Kbd>–<Kbd>{lastKey}</Kbd></> : <Kbd>1</Kbd>} tick ·</>} <Kbd>Esc</Kbd> close
-          </span>
-        }
-        onClose={onClose}
-      />
+      <ModalHeader icon={<TrackerIcon size={15} />} title="Today" onClose={onClose} />
       <div className={styles.body}>
         {trackers === null ? (
           <div className={styles.stub}>Loading…</div>
@@ -75,6 +66,18 @@ export function LogTodayModal({ onClose, onChanged }: { onClose: () => void; onC
             </section>
           ))
         )}
+      </div>
+      {/* The keys in the footer, as every dialog keeps them, each pair apart;
+          a touch screen has no keys, so no footer. */}
+      <div className={`kbd-hint ${styles.footer}`}>
+        <ModalFooter
+          hint={
+            <span className={styles.hints}>
+              {lastKey > 0 && <span className={styles.hint}>{lastKey > 1 ? <><Kbd>1</Kbd>–<Kbd>{lastKey}</Kbd></> : <Kbd>1</Kbd>} tick</span>}
+              <span className={styles.hint}><Kbd>Esc</Kbd> close</span>
+            </span>
+          }
+        />
       </div>
     </Modal>
   );

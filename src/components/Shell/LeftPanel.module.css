@@ -370,20 +370,30 @@
   color: var(--text-tertiary);
 }
 
-/* A result is one row — title with its folder beside it, then the matched
-   lines — so the selection fill and the hover cover all of it. The title
-   is the row's primary text; the excerpt sits 4px below it, quieter. */
+/* A result is one row — title, its folder, then the matched lines — so the
+   selection fill and the hover cover all of it. The title is the row's
+   primary text; the excerpt sits 4px below it, quieter. The folder follows
+   a short title on its line and drops under a long one, aligned with it,
+   rather than squeezing it: the title's negative end margin and the
+   folder's start margin net to a 6px gap on one line, and to the title's
+   indent (icon + gap) when the folder wraps. */
 .searchResults .resultRow {
-  display: grid;
-  grid-template-columns: 14px minmax(0, 1fr) auto;
-  column-gap: 6px;
+  --result-indent: 20px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0;
   row-gap: 4px;
   padding-top: 6px;
   padding-bottom: 7px;
   margin-bottom: 2px;
   border-radius: var(--radius-md);
 }
+.searchResults .resultRow > :first-child { align-self: center; margin-right: 6px; }
 .searchResults .resultRow > :nth-child(2) {
+  flex: 0 1 auto;
+  max-width: calc(100% - var(--result-indent));
+  margin-right: -14px;
   color: var(--text-primary);
   font-weight: 500;
 }
@@ -398,7 +408,9 @@
 /* The matched lines of the body, under the title and aligned with it: two
    lines of their own, nothing else sharing them. */
 .resultSnippet {
-  grid-column: 2 / -1;
+  flex: 0 0 100%;
+  box-sizing: border-box;
+  padding-left: var(--result-indent);
   min-width: 0;
   font-size: var(--text-xs);
   line-height: 1.4;
@@ -415,9 +427,11 @@
   color: var(--accent);
   font-weight: 600;
 }
-/* Where the note lives: one quiet line on the title's row, at its end. */
+/* Where the note lives: quiet, after the title or under it (see above). */
 .resultFolder {
-  max-width: 88px;
+  flex: 0 0 auto;
+  margin-left: var(--result-indent);
+  max-width: min(140px, calc(100% - var(--result-indent)));
   font-size: var(--text-2xs);
   color: var(--text-tertiary);
   overflow: hidden;

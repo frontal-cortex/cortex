@@ -121,7 +121,6 @@
   display: flex; flex-direction: column;
   border: 1px solid var(--border); border-radius: var(--radius-lg);
   background: var(--bg-panel); overflow: hidden; cursor: pointer;
-  box-shadow: var(--shadow-sm);
   transition: border-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease;
 }
 .card:hover { border-color: var(--border-focus); box-shadow: var(--shadow-md); }
@@ -296,36 +295,30 @@
 
 .gallery { display: flex; flex-direction: column; gap: var(--space-2); outline: none; border-radius: var(--radius-lg); }
 .gallery:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
-/* The shot on a mat in the sidebar's tone. The screenshots are captures of
-   the dark theme; on a light page the mat is that capture's own dark
-   surface, so the picture reads as a framed preview rather than a dark hole. */
+/* The shot in a fixed 16:10 frame, filling it from its top edge (no mat,
+   no letterbox), its foot fading into the frame so a cut mid-paragraph
+   reads as "more below" rather than a crop. Enlarge shows the whole
+   capture. */
+.galleryLabel {
+  font-size: var(--text-2xs); font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase;
+  color: var(--text-tertiary);
+}
 .galleryMain {
-  --shot-mat: var(--bg-sidebar);
   position: relative;
-  display: flex; align-items: flex-start; justify-content: center;
-  height: 460px; padding: 30px var(--space-4) 0;
+  aspect-ratio: 16 / 10;
   overflow: hidden;
   border: 1px solid var(--border); border-radius: var(--radius-lg);
-  background: var(--shot-mat);
+  background: var(--bg-panel);
 }
-:root[data-theme="light"] .galleryMain { --shot-mat: #262624; }
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme]) .galleryMain { --shot-mat: #262624; }
+.galleryMain::after {
+  content: "";
+  position: absolute; inset: auto 0 0; height: 28%;
+  background: linear-gradient(to bottom, transparent, var(--bg-panel));
+  pointer-events: none;
 }
-.galleryLabel {
-  position: absolute; top: 8px; left: var(--space-4);
-  font-size: var(--text-2xs); font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase;
-  /* Read off the mat, which is dark in either theme. */
-  color: color-mix(in srgb, var(--shot-mat) 45%, #fff);
-}
-/* The frame's width, cropped from the top: the page's content at a size
-   you can read, its foot running off the frame's bottom edge. Enlarge
-   shows the whole capture. */
 .galleryImage {
   display: block; width: 100%; height: 100%;
-  object-fit: cover; object-position: top center;
-  border-radius: var(--radius-md) var(--radius-md) 0 0;
-  box-shadow: var(--shadow-md);
+  object-fit: cover; object-position: top;
   cursor: zoom-in;
 }
 /* Under the picture: step, count, a dot per shot, and Enlarge. */
@@ -532,9 +525,7 @@
 :root[data-viewport="phone"] .closeBtn { padding: 10px; }
 :root[data-viewport="phone"] .content { padding: var(--space-4) var(--page-inset) var(--space-6); }
 :root[data-viewport="phone"] .grid { grid-template-columns: minmax(0, 1fr); }
-:root[data-viewport="phone"] .galleryMain { height: auto; min-height: 160px; padding: 28px var(--space-2) var(--space-2); border-radius: var(--radius-md); }
-/* A phone's frame is as tall as the shot, so it shows whole, uncropped. */
-:root[data-viewport="phone"] .galleryImage { height: auto; border-radius: var(--radius-md); }
+:root[data-viewport="phone"] .galleryMain { border-radius: var(--radius-md); }
 :root[data-viewport="phone"] .galleryStep { width: var(--tap-target); height: var(--tap-target); }
 :root[data-viewport="phone"] .dots { display: none; }
 :root[data-viewport="phone"] .galleryExpand { min-height: var(--tap-target); }

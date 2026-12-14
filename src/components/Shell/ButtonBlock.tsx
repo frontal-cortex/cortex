@@ -6,7 +6,7 @@
 // boundary like cortex-view fences. Consecutive buttons sit in one row.
 
 import { createContext, useContext, useEffect, useState } from "react";
-import { createReactBlockSpec, DefaultReactSuggestionItem } from "@blocknote/react";
+import { createReactBlockSpec, DefaultReactSuggestionItem, useEditorChange } from "@blocknote/react";
 import { insertOrUpdateBlockForSlashMenu } from "@blocknote/core/extensions";
 import { commands, PropertyDef } from "../../lib/commands";
 import { parseViews } from "../../lib/database";
@@ -19,6 +19,7 @@ import { Dropdown } from "./Dropdown";
 import { useCollections, useRowTitles, useSourceFields } from "./useSourceFields";
 import styles from "./ButtonBlock.module.css";
 import { BLOCK_CHROME } from "../../lib/editorFocus";
+import { runLength } from "../../lib/blockRun";
 
 export const BUTTON_LANGUAGE = "cortex-button";
 
@@ -67,12 +68,27 @@ function ActionIcon({ action }: { action: ButtonAction }) {
   }
 }
 
+/** How many buttons share this one's row: the row wraps evenly by it. */
+function useRunLength(editor: any, id: string): number {
+  const measure = () => {
+    try {
+      return runLength(id, "cortexButton", (i) => editor.getPrevBlock(i), (i) => editor.getNextBlock(i));
+    } catch {
+      return 1; // not in the document (yet)
+    }
+  };
+  const [run, setRun] = useState(measure);
+  useEditorChange(() => setRun(measure()), editor);
+  return run;
+}
+
 function Button({ block, editor }: { block: any; editor: any }) {
   const notePath = useContext(NotePathContext);
   const { spec, unknownKeys } = parseButtonSpec(String(block.props.spec ?? ""));
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(!spec.label);
   const known = BUTTON_ACTIONS.includes(spec.action);
+  const run = useRunLength(editor, block.id);
 
   const press = async () => {
     if (busy || !known) return;
@@ -81,7 +97,10 @@ function Button({ block, editor }: { block: any; editor: any }) {
   };
 
   return (
-    <div className={styles.wrap} contentEditable={false} {...BLOCK_CHROME}>
+    // `data-creates`: the collection this button adds rows to, so a view of
+    // that collection on the same page can drop its own "New" button.
+    <div className={styles.wrap} contentEditable={false} {...BLOCK_CHROME} data-run={run}
+      data-creates={spec.action === "add-row" && spec.collection ? spec.collection : undefined}>
       <button
         type="button"
         className={`btn btn-tonal ${styles.pill} ${!known ? styles.pillBroken : ""}`}

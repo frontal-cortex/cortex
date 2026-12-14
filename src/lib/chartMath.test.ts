@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { niceTicks, compactNumber, fullNumber, allIntegers, xLabel, sortXs, orderSeries, toggleSelection, plotLayout, fillTimeGaps, timeAxis, timeBucket, measureLabel, BAND_MAX, COUNT_AXIS_MIN, foldSlivers } from "./chartMath.ts";
+import { niceTicks, compactNumber, fullNumber, allIntegers, xLabel, sortXs, orderSeries, toggleSelection, plotLayout, fillTimeGaps, timeAxis, timeBucket, measureLabel, BAND_MAX, countTicks, foldSlivers } from "./chartMath.ts";
 
 test("axis ticks land on round numbers past the maximum", () => {
   assert.deepEqual(niceTicks(0, 6900), [0, 2000, 4000, 6000, 8000]);
@@ -69,7 +69,11 @@ test("a count axis steps by whole numbers", () => {
   assert.deepEqual(niceTicks(0, 7, 4, "zero", true), [0, 2, 4, 6, 8]);
   assert.deepEqual(niceTicks(0, 9, 4, "zero", true), [0, 5, 10]);
   assert.deepEqual(niceTicks(0, 38, 4, "zero", true), [0, 10, 20, 30, 40]);
-  assert.deepEqual(niceTicks(0, Math.max(COUNT_AXIS_MIN, 1), 4, "zero", true), [0, 1, 2, 3, 4], "a sparse count sits low on a 0–4 axis");
+  assert.deepEqual(countTicks(0, 1), [0, 1, 2], "a count of one stands at half height");
+  assert.deepEqual(countTicks(0, 4), [0, 1, 2, 3, 4, 5]);
+  assert.deepEqual(countTicks(0, 0), [0, 1]);
+  assert.deepEqual(countTicks(0, 7), niceTicks(0, 7, 4, "zero", true), "a larger count takes the round steps");
+  assert.deepEqual(countTicks(-2, 3), niceTicks(-2, 3, 4, "zero", true));
   assert.ok(niceTicks(0, 0, 4, "zero", true).every(Number.isInteger));
   assert.equal(allIntegers([0, 2, 5]), true);
   assert.equal(allIntegers([0, 2.5]), false);

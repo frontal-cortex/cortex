@@ -280,6 +280,22 @@
   color: var(--text-primary);
 }
 
+/* A narrow view on a wide screen (a side peek beside it, a dashboard column):
+   the phone's set of controls at the desktop's size — Filter and View
+   options on the left, the search as an icon on the right until opened. */
+.compact .searchIcon {
+  margin-left: auto;
+  align-self: stretch;
+}
+.compact .search {
+  flex: 1 1 0;
+  min-width: 8em;
+}
+.compact .searchInput {
+  width: 100%;
+  min-width: 0;
+}
+
 /* ── Phone ──────────────────────────────────────────────────────────────────
    One row that scrolls sideways, not two rows of pills and a search box on
    its own line pushing the rows down. Chips stay thumb-high. A popover is

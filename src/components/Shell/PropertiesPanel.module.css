@@ -301,9 +301,17 @@
   color: var(--text-secondary);
 }
 
-/* "3 empty properties" and "Add a property": rows of the list in all but
-   their tone — the chevron and the plus in the icon column (`.propIcon`),
-   their words on the property names' edge, at a row's height. */
+/* "3 empty properties" and "Add a property": one line of actions under the
+   list, not two more rows of it — side by side, a step below the grid, in
+   the tertiary tone. The first one's chevron sits in the icon column
+   (`.propIcon`) and its words on the property names' edge. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-4);
+  margin-top: var(--space-1);
+}
 .foldBtn {
   display: inline-flex;
   align-items: center;

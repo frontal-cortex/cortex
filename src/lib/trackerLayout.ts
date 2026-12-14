@@ -173,13 +173,30 @@ export function dayLevel(done: number, expected: number): number | "off" {
 }
 
 /** The year's month names, each over the week column its 1st falls in, so a
- *  name marks where its month begins. `days` are YYYY-MM-DD from a Monday. */
+ *  name marks where its month begins. A span that opens mid-month names that
+ *  month over its first column too, when there is room before the next name.
+ *  `days` are YYYY-MM-DD from a Monday. */
 export function monthColumns(days: string[]): { col: number; month: number }[] {
   const out: { col: number; month: number }[] = [];
   days.forEach((d, i) => {
     if (Number(d.slice(8, 10)) === 1) out.push({ col: Math.floor(i / 7), month: Number(d.slice(5, 7)) - 1 });
   });
+  if (days.length && (out[0]?.col ?? Infinity) >= 3) out.unshift({ col: 0, month: Number(days[0].slice(5, 7)) - 1 });
   return out;
+}
+
+/** Three months, in weeks: the least a year view shows. */
+export const YEAR_MIN_WEEKS = 13;
+
+/** The first week a year view opens on, from each day's count of things done
+ *  (Monday first): the week of the first log, so a young tracker is not a
+ *  year of empty squares, but never fewer than three months before the end.
+ *  Nothing logged: the whole range. */
+export function yearFirstWeek(done: number[]): number {
+  const first = done.findIndex((n) => n > 0);
+  if (first < 0) return 0;
+  const weeks = Math.ceil(done.length / 7);
+  return Math.max(0, Math.min(Math.floor(first / 7), weeks - YEAR_MIN_WEEKS));
 }
 
 /** The days of a sideways-scrolled grid that are in view beside the pinned

@@ -68,7 +68,6 @@
 }
 /* Hide the engine's own datalist arrow: the chevron above is the one cue. */
 .combo .input::-webkit-calendar-picker-indicator { opacity: 0; }
-.fieldHint { margin-left: calc(96px + var(--space-3)); }
 .input::placeholder { color: var(--text-tertiary); }
 .input:focus, .select:focus { border-color: var(--border-focus); outline: none; }
 .input:disabled, .select:disabled { opacity: var(--disabled-opacity); }

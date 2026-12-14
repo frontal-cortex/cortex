@@ -843,8 +843,6 @@ export function Shell({
         hasNote={!!note && !showSettings && !showMarketplace}
         onToggleComments={toggleComments}
         appPage={showSettings || showMarketplace}
-        noteBehind={!!note}
-        onHome={!selectedPath && !showSettings && !showMarketplace}
       />}
 
       <div className={styles.body} style={{ "--left-panel-width": `${sidebarWidth}px` } as CSSProperties}>

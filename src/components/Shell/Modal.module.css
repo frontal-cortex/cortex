@@ -67,7 +67,9 @@
   /* Air before the ×, so the destination doesn't read as its label. */
   margin-right: var(--space-2);
   font-size: var(--text-xs);
-  color: var(--text-tertiary);
+  /* Where the dialog writes (Quick capture's "to today's note"): read before
+     submitting, so a step above the hint tone. */
+  color: var(--text-secondary);
 }
 .close {
   display: inline-flex;

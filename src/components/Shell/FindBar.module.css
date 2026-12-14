@@ -1,8 +1,9 @@
 /* Floats over the page's top margin, above the title, its right edge on the
    text's right edge (the page's width comes from Editor.module.css
    `--page-max`) rather than off in the pane's corner. An overlay: opening it
-   moves nothing on the page. 4px down and 34px tall, it ends where the
-   title's line begins. */
+   moves nothing on the page. 4px down and 34px tall, it ends well above
+   the title's line (the page's top margin, Editor.module.css .docInner),
+   lifted off the page by the overlay shadow. */
 .root {
   position: absolute;
   top: var(--space-1);

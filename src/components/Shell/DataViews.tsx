@@ -9,7 +9,7 @@ import { useState, useEffect, useMemo, useRef, useCallback, type ReactNode } fro
 import { commands, ViewTable, ChartResult, StatsResult, ViewDef, ViewType } from "../../lib/commands";
 import { VIEW_TYPES, defaultViewOfType, viewFromSpec, specFromView } from "../../lib/database";
 import {
-  DataTable, BoardView, CalendarView, GalleryView, ListView, MiniChart, StatsView, BoardSetup, MissingCollection, missingCollection, NoMatch,
+  DataTable, BoardView, CalendarView, GalleryView, ListView, MiniChart, StatsView, BoardSetup, MissingCollection, missingCollection, NoMatch, EmptyView, COMPACT_BELOW,
   newRowId, today, seedFromFilter, searchRows,
 } from "./CortexViewBlock";
 import { ViewToolbar } from "./ViewToolbar";
@@ -29,6 +29,8 @@ import chartStyles from "./ChartSettings.module.css";
 import { useViewport } from "../../hooks/useViewport";
 import { revealDelta, revealRoom } from "../../lib/reveal";
 import { newRowLabel } from "../../lib/displayName";
+import { useElementWidth } from "./useElementWidth";
+import { usePageCreates } from "./usePageCreates";
 
 
 export function viewIcon(type: ViewType, size = 14) {
@@ -84,9 +86,12 @@ interface Props {
   hotkeys?: boolean;
   /** Drawn after "+ New" at the end of the tab row (the block's own menu). */
   trailing?: ReactNode;
+  /** Shown in another note rather than on the collection's own page: a
+   *  table's schema chrome waits for the pointer, and no rows is one line. */
+  embedded?: boolean;
 }
 
-export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: Props) {
+export function DataViews({ source, views, onViewsChange, hotkeys, trailing, embedded }: Props) {
   const [activeIdx, setActiveIdx] = useState(0);
   // The active tab's menu is drawn by the bar, not the tab: the tab strip scrolls
   // sideways, and a menu inside a scroller would be cut off.
@@ -95,10 +100,15 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: P
   const tabBarRef = useRef<HTMLDivElement>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  // A phone has no room for a strip of tabs: one picker names the view.
+  // A phone has no room for a strip of tabs: one picker names the view. Nor
+  // has a narrow view on a wide screen — the block's own width decides, not
+  // the window's, so a side peek opening beside it does not cut a tab
+  // mid-word.
   const { isPhone } = useViewport();
+  const [rootRef, rootWidth, rootNode] = useElementWidth<HTMLDivElement>();
+  const compact = isPhone || (rootWidth > 0 && rootWidth < COMPACT_BELOW);
   // Which ends of the strip have tabs scrolled out of sight: each gets a fade.
-  const tabsFade = useScrollFade(tabsRef, [views, isPhone]);
+  const tabsFade = useScrollFade(tabsRef, [views, compact]);
   // A view the user picked (a tab, Alt+n, a button asking for it) comes into
   // sight; the view a page opens on does not move the page.
   const [revealTick, setRevealTick] = useState(0);
@@ -186,7 +196,11 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: P
   const onSpecChange = (nextSpec: string) => updateActive(viewFromSpec(nextSpec, active.name));
 
   // Says what it makes ("New task"), as every add button in the views does.
-  const newLabel = newRowLabel(source.match(/^collections\/([^/]+)/)?.[1]);
+  const collection = source.match(/^collections\/([^/]+)/)?.[1];
+  const newLabel = newRowLabel(collection);
+  // A page whose own button already adds this collection's rows ("Quick add")
+  // keeps that one: the view's primary would be a second, louder copy.
+  const pageCreates = usePageCreates(rootNode, collection);
   // A row made from here opens straight away with its title selected, so
   // typing names it. Left in place, an Untitled row in a tracker or a gallery
   // had no field to rename it from.
@@ -224,9 +238,9 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: P
   };
 
   return (
-    <div className={styles.views}>
+    <div className={`${styles.views} ${compact ? styles.compact : ""}`} ref={rootRef}>
       <div className={styles.tabBar} ref={tabBarRef}>
-        {isPhone ? (
+        {compact ? (
           <ViewPicker
             views={views}
             activeIdx={Math.min(activeIdx, views.length - 1)}
@@ -264,7 +278,10 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: P
             )}
           </div>
         </>)}
-        <button className={`btn btn-primary ${styles.newBtn}`} onClick={newRow}><PlusIcon size={13} />{newLabel}</button>
+        {/* Without the button its place still pushes the menu to the far end. */}
+        {pageCreates
+          ? <span className={styles.newBtn} aria-hidden="true" />
+          : <button className={`btn btn-primary ${styles.newBtn}`} onClick={newRow}><PlusIcon size={13} />{newLabel}</button>}
         {trailing}
         {menuFor !== null && views[menuFor] && (
           <div className={styles.tabMenu} style={{ left: menuLeft }} ref={menuRef}>
@@ -289,6 +306,7 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: P
           search={search}
           onSearchChange={setSearch}
           searchRef={searchRef}
+          compact={compact}
         />
       )}
 
@@ -311,10 +329,12 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: P
           ? (chart
               ? (chart.points.length === 0
                   ? <EmptyState size="block" icon={<ChartIcon size={18} />} title="No data points yet" hint="Rows with a value for the chart's X and Y fields show here; pick them in Chart settings." />
-                  : <MiniChart chart={chart} />)
+                  : <MiniChart chart={chart} source={source} series={active.series} />)
               : loading ? <div className={styles.stub}>Loading…</div> : null)
           : (table && shown
-              ? (search.trim() && shown.rows.length === 0 && active.type !== "calendar"
+              ? (embedded && table.rows.length === 0 && active.type !== "calendar"
+                  ? <EmptyView source={source} spec={activeSpec} onChanged={reload} />
+                  : search.trim() && shown.rows.length === 0 && active.type !== "calendar"
                   ? <NoMatch query={search} onClear={() => setSearch("")} />
                   : active.type === "board"
                   ? (active.group
@@ -328,7 +348,7 @@ export function DataViews({ source, views, onViewsChange, hotkeys, trailing }: P
                         ? <ListView table={shown} spec={activeSpec} source={source} onChanged={reload} onFind={focusSearch} />
                       : active.type === "timeline"
                         ? <TimelineView table={shown} spec={activeSpec} source={source} onStartChange={(f) => updateActive({ ...active, start: f })} />
-                        : <DataTable table={shown} spec={activeSpec} source={source} onChanged={reload} onSpecChange={onSpecChange} onFind={focusSearch} gutter />)
+                        : <DataTable table={shown} spec={activeSpec} source={source} onChanged={reload} onSpecChange={onSpecChange} onFind={focusSearch} gutter quiet={embedded} />)
               : loading ? <div className={styles.stub}>Loading…</div> : null)}
        </ErrorBoundary>
       </div>

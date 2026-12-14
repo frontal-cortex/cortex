@@ -48,3 +48,38 @@ export function newRowLabel(collection: string | null | undefined, group?: strin
   const noun = collection ? rowNoun(collection) : "row";
   return group ? `New ${noun} in ${group}` : `New ${noun}`;
 }
+
+/** What a collection's rows are called together: `tasks` → "tasks",
+ *  `food-log` → "food log entries". */
+export function rowPlural(collection: string): string {
+  const noun = rowNoun(collection);
+  if (noun.endsWith(" entry")) return `${noun.slice(0, -" entry".length)} entries`;
+  return inlineName(collection).toLowerCase();
+}
+
+/** What an empty view says, in its rows' own words: "No milestones yet",
+ *  or — when its filter is what leaves it empty — "No tasks match these
+ *  filters". Without a collection (a CSV), "No rows yet". */
+export function emptyViewTitle(collection: string | null | undefined, filtered: boolean): string {
+  const rows = collection ? rowPlural(collection) : "rows";
+  return filtered ? `No ${rows} match these filters` : `No ${rows} yet`;
+}
+
+/** Whether a view's filter narrows its rows, for that wording. A clause that
+ *  only ties the rows to the page they sit on (`project == @this`, or a
+ *  template's `project == 'Learn to cook'` on that page) scopes the view
+ *  rather than filtering it: an empty list of a project's milestones has
+ *  "No milestones yet". */
+export function filterNarrows(filter: string | undefined, hostTitle = ""): boolean {
+  // A YAML value may come quoted whole: `filter: "project == @this"`.
+  const f = filter?.trim().replace(/^"(.*)"$/, "$1");
+  if (!f) return false;
+  if (/\bor\b|[()]/i.test(f)) return true;
+  const host = hostTitle.trim();
+  return f.split(/\s+and\s+/i).some((clause) => {
+    const m = /^[\w.-]+\s*==\s*(.+)$/.exec(clause.trim());
+    if (!m) return true;
+    const value = m[1].trim().replace(/^(['"])(.*)\1$/, "$2");
+    return !(value === "@this" || (host && value === host));
+  });
+}

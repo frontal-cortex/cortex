@@ -25,12 +25,6 @@
   stroke-width: 1;
 }
 
-/* An empty bucket's stub: there, on the zero line, but not a bar. */
-.stub {
-  fill: var(--border-focus);
-  opacity: 0.6;
-}
-
 .axis {
   fill: var(--text-tertiary);
   font-size: var(--text-xs);

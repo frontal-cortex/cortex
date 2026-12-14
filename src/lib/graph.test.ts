@@ -245,6 +245,24 @@ test("a landmark is named over small nodes, never over another label", () => {
   assert.equal(placeLabels([rival, { ...hub, x: 1, landmark: true }], 1).get("hub"), "above", "but never over a name");
 });
 
+test("a landmark buried in a dense cluster waits for a zoom", () => {
+  // Two rings of specks: every side of the hub would hide several.
+  const ring = Array.from({ length: 24 }, (_, i) => {
+    const d = i < 12 ? 20 : 30;
+    return { id: `leaf${i}`, x: Math.cos(i * Math.PI / 6) * d, y: Math.sin(i * Math.PI / 6) * d, r: 5, text: "", priority: 0, named: false };
+  });
+  const hub = { id: "hub", x: 0, y: 0, r: 12, text: "Projects", priority: 10, landmark: true };
+  assert.ok(!placeLabels([hub, ...ring], 1).has("hub"));
+});
+
+test("a neighbour of the open note is named before a landmark it collides with", () => {
+  const nb = { id: "nb", x: 0, y: 0, r: 6, text: "Neighbour", priority: 1001 };
+  const hub = { id: "hub", x: 4, y: 0, r: 6, text: "Big hub", priority: 40, landmark: true };
+  const out = placeLabels([hub, nb], 1);
+  assert.equal(out.get("nb"), "below");
+  assert.notEqual(out.get("hub"), "below");
+});
+
 test("landmarks are the best-connected nodes", () => {
   const nodes = Array.from({ length: 30 }, (_, i) => ({ id: `n${i}`, degree: i % 7 }));
   const top = landmarks(nodes, 5);

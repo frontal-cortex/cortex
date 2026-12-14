@@ -73,31 +73,6 @@
   color: var(--text-secondary);
 }
 
-.segment {
-  display: inline-flex;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-}
-
-.segBtn {
-  font: inherit;
-  font-size: var(--text-xs);
-  padding: 4px 10px;
-  border: none;
-  background: none;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-
-.segBtn + .segBtn { border-left: 1px solid var(--border); }
-.segBtn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); }
-.segBtn:disabled { opacity: var(--disabled-opacity); cursor: default; }
-.segBtnActive, .segBtnActive:hover:not(:disabled) {
-  background: var(--accent-light);
-  color: var(--accent);
-}
-
 /* The filter opens focused, so focus is drawn quietly — a firmer neutral
    border, never the accent: an accent box across the toolbar reads as an
    error before anything is typed. */
@@ -213,10 +188,17 @@
   cursor: pointer;
 }
 
-/* The open note: its own disc, ringed in the accent. */
+/* The open note: its own disc, ringed in the accent, in a soft accent halo
+   a fixed size on screen — found at a glance whatever its degree. */
 .nodeCentre .nodeCircle {
   stroke: var(--accent);
   stroke-width: 3;
+}
+.nodeHalo {
+  fill: color-mix(in srgb, var(--accent) 22%, transparent);
+  stroke: color-mix(in srgb, var(--accent) 55%, transparent);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
 }
 
 /* A note with no links: still there, a step back from the connected ones. */
@@ -233,12 +215,23 @@
   color: var(--text-tertiary);
 }
 
-/* The fit keeps nodes above the legend (GraphView measures it). */
-.legend {
+/* The keys, bottom left: the colour legend and, in a box of its own, the
+   edge key. The fit keeps nodes above them (GraphView measures them). */
+.keys {
   position: absolute;
   left: var(--space-3);
   bottom: var(--space-3);
   max-width: min(60%, 640px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+  pointer-events: none;
+}
+.keys > * { pointer-events: auto; }
+.legend {
+  min-width: 0;
+  max-height: 30vh;
   display: flex;
   flex-wrap: wrap;
   /* Each swatch, name and count is one pair; pairs stand well apart so a
@@ -250,9 +243,9 @@
   border-radius: var(--radius-md);
   font-size: var(--text-xs);
   color: var(--text-secondary);
-  max-height: 40%;
   overflow-y: auto;
 }
+.edgeKey { flex-shrink: 0; }
 
 .legendItem {
   display: inline-flex;
@@ -328,7 +321,6 @@
 }
 .labelPlateQuiet {
   fill: var(--bg-panel);
-  fill-opacity: 0.92;
   stroke: none;
 }
 
@@ -379,5 +371,5 @@
 .zoomBtn:focus-visible { outline-offset: -2px; }
 
 :root[data-viewport="phone"] .zoomBtn { width: var(--tap-target); height: var(--tap-target); }
-:root[data-viewport="phone"] .legend { max-width: calc(100% - var(--tap-target) - var(--space-3) * 3); }
+:root[data-viewport="phone"] .keys { max-width: calc(100% - var(--tap-target) - var(--space-3) * 3); }
 

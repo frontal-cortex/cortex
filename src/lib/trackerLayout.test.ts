@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { dayGridLayout, yearLayout, weekLevel, nameWidth, majorDay, heatLevel, dayLevel, monthColumns, visibleDays, markFill, HEAT_MIN } from "./trackerLayout.ts";
+import { dayGridLayout, yearLayout, weekLevel, nameWidth, majorDay, heatLevel, dayLevel, monthColumns, yearFirstWeek, YEAR_MIN_WEEKS, visibleDays, markFill, HEAT_MIN } from "./trackerLayout.ts";
 
 test("a dashboard column month scrolls under a whole name rather than shrinking its days", () => {
   const l = dayGridLayout(500, 31, { month: true, touch: false, nameChars: 11 });
@@ -134,6 +134,36 @@ test("a month is named over the week its 1st falls in", () => {
     d.setDate(d.getDate() + 1);
   }
   assert.deepEqual(monthColumns(days), [{ col: 0, month: 0 }, { col: 4, month: 1 }]);
+});
+
+test("a span opening mid-month names that month over its first column when there is room", () => {
+  const from = (y: number, m: number, d0: number, n: number) => {
+    const out: string[] = [];
+    const d = new Date(y, m, d0);
+    for (let i = 0; i < n; i++) {
+      out.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`);
+      d.setDate(d.getDate() + 1);
+    }
+    return out;
+  };
+  // Monday 7 Sep 2026: October's 1st is in the fourth week, so September
+  // gets the first column.
+  assert.deepEqual(monthColumns(from(2026, 8, 7, 63)).slice(0, 2), [{ col: 0, month: 8 }, { col: 3, month: 9 }]);
+  // Monday 22 Dec 2025: January is named in the second week, no room for December.
+  assert.deepEqual(monthColumns(from(2025, 11, 22, 21))[0], { col: 1, month: 0 });
+});
+
+test("a young tracker's year opens at its first log, never under three months", () => {
+  const year = (firstLog: number) => Array.from({ length: 52 * 7 }, (_, i) => (firstLog >= 0 && i >= firstLog ? 1 : 0));
+  // Six weeks of logs: the last three months.
+  assert.equal(yearFirstWeek(year(46 * 7)), 52 - YEAR_MIN_WEEKS);
+  // Logs since week 20: from week 20.
+  assert.equal(yearFirstWeek(year(20 * 7 + 3)), 20);
+  // A full year, and nothing at all: every week.
+  assert.equal(yearFirstWeek(year(0)), 0);
+  assert.equal(yearFirstWeek(year(-1)), 0);
+  // A range shorter than three months is shown whole.
+  assert.equal(yearFirstWeek(Array.from({ length: 70 }, (_, i) => (i > 50 ? 1 : 0))), 0);
 });
 
 test("a scrolled month knows which days are in view", () => {

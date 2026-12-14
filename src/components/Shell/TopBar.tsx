@@ -1,8 +1,8 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { VaultStatus } from "../../lib/commands";
-import { SearchIcon, GraphIcon, SyncIcon, TodayIcon, ChevronLeftIcon, ChevronRightIcon, PanelLeftIcon, TerminalIcon, MonkIcon, CommentIcon, SparkleIcon } from "./icons";
+import { SearchIcon, GraphIcon, SyncIcon, TodayIcon, ChevronLeftIcon, ChevronRightIcon, PanelLeftIcon, TerminalIcon, MonkIcon, CommentIcon, SparkleIcon, MoreIcon } from "./icons";
 import { capabilities } from "../../lib/host";
-import { shortcutFor } from "../../lib/keymap";
+import { shortcutFor, type ShortcutId } from "../../lib/keymap";
 import styles from "./TopBar.module.css";
 
 interface Props {
@@ -38,17 +38,13 @@ interface Props {
   /** A page of the app (Settings, Templates) rather than a note is showing:
    *  page-only actions (focus mode) have nothing to act on. */
   appPage?: boolean;
-  /** A note is open under the app page (Settings, Templates). */
-  noteBehind?: boolean;
-  /** The Home page is showing (no note, no app page). */
-  onHome?: boolean;
 }
 
 export function TopBar({
   vaultName, breadcrumb, pageTitle, status, syncing, hasRemote, canBack, canForward, onBack, onForward,
   onSync, onOpenGraph, onOpenSwitcher, onToday, onQuickCapture,
   leftOpen, rightOpen, onToggleLeft, onToggleRight, onToggleMonk,
-  commentsOpen, unresolvedComments, hasNote, onToggleComments, appPage = false, noteBehind = false, onHome = false,
+  commentsOpen, unresolvedComments, hasNote, onToggleComments, appPage = false,
 }: Props) {
   const ahead = status?.ahead ?? 0;
   const behind = status?.behind ?? 0;
@@ -83,58 +79,136 @@ export function TopBar({
       <span className={styles.phoneTitle}>{pageTitle}</span>
 
       <div className={styles.actions}>
-        {/* On a phone's Home page the same two are the first cards below:
-            the bar leaves them to the page. */}
-        <button className={`${styles.action} ${onHome ? styles.phoneHidden : ""}`} onClick={onToday} title={`Today's note (${shortcutFor("today")})`}>
-          <TodayIcon size={15} />
-        </button>
-        <button className={`${styles.action} ${onHome ? styles.phoneHidden : ""}`} onClick={onQuickCapture} title={`Quick capture (${shortcutFor("quick-capture")})`}>
-          <SparkleIcon size={15} />
-        </button>
-        <button className={styles.action} onClick={onOpenSwitcher} title={`Quick switcher (${shortcutFor("quick-switcher")})`}>
-          <SearchIcon size={15} />
-        </button>
-        <button className={`${styles.action} ${styles.phoneHidden}`} onClick={onOpenGraph} title={`Graph view (${shortcutFor("graph")})`}>
-          <GraphIcon size={15} />
-        </button>
-        {/* Actions that cannot act here are not shown greyed out: sync waits
-            for a remote (Settings → Git & sync), comments for an open note.
-            Over a note, though, Settings and Templates hold the note's set's
-            places (empty, not greyed: a dimmed icon reads as broken), so
-            opening them never shifts the icons. */}
-        {hasRemote && <button
-          className={`${styles.action} ${unsynced ? styles.actionUnsynced : ""}`}
-          onClick={onSync}
-          disabled={syncing}
-          title={syncTitle}
-        >
-          <span className={syncing ? styles.spin : undefined}><SyncIcon size={15} /></span>
-          {unsynced && (
-            <span className={styles.syncCounts}>
-              {ahead > 0 && <span>{ahead}↑</span>}
-              {behind > 0 && <span>{behind}↓</span>}
-            </span>
+        {/* Three groups, divided: making things, finding things, and the
+            panes around the page. Only what can act here is drawn, and the
+            groups end on the bar's right edge whatever their count. */}
+        <div className={styles.group}>
+          <IconButton onClick={onToday} label="Today's note" shortcut="today"><TodayIcon size={15} /></IconButton>
+          <IconButton onClick={onQuickCapture} label="Quick capture" shortcut="quick-capture"><SparkleIcon size={15} /></IconButton>
+        </div>
+        <div className={styles.group}>
+          <IconButton onClick={onOpenSwitcher} label="Quick switcher" shortcut="quick-switcher"><SearchIcon size={15} /></IconButton>
+          {hasRemote && (
+            <button
+              className={`${styles.action} ${styles.phoneHidden} ${unsynced ? styles.actionUnsynced : ""}`}
+              onClick={onSync}
+              disabled={syncing}
+              title={syncTitle}
+              aria-label={syncTitle}
+            >
+              <span className={syncing ? styles.spin : undefined}><SyncIcon size={15} /></span>
+              {unsynced && (
+                <span className={styles.syncCounts}>
+                  {ahead > 0 && <span>{ahead}↑</span>}
+                  {behind > 0 && <span>{behind}↓</span>}
+                </span>
+              )}
+            </button>
           )}
-        </button>}
-        {(hasNote || (appPage && noteBehind)) && <button
-          className={`${styles.action} ${commentsOpen && hasNote ? styles.actionOn : ""} ${hasNote ? "" : styles.actionHeld}`}
-          onClick={onToggleComments}
-          disabled={!hasNote}
-          aria-hidden={!hasNote || undefined}
-          title={`Toggle comments (${shortcutFor("toggle-comments")})${unresolvedComments ? ` — ${unresolvedComments} open` : ""}`}
-        >
-          <CommentIcon size={15} />
-          {unresolvedComments > 0 && <span className={styles.syncCounts}>{unresolvedComments}</span>}
-        </button>}
-        {capabilities().terminal && (
-          <button className={`${styles.action} ${rightOpen ? styles.actionOn : ""}`} onClick={onToggleRight} title={`Toggle terminal (${shortcutFor("toggle-terminal")})`}>
-            <TerminalIcon size={15} />
-          </button>
-        )}
-        {(!appPage || noteBehind) && <button className={`${styles.action} ${styles.phoneHidden} ${appPage ? styles.actionHeld : ""}`} onClick={onToggleMonk} disabled={appPage} aria-hidden={appPage || undefined} title={`Monk mode — just the page (${shortcutFor("monk-mode")})`}>
-          <MonkIcon size={15} />
-        </button>}
+        </div>
+        <div className={`${styles.group} ${styles.phoneHidden}`}>
+          <IconButton onClick={onOpenGraph} label="Graph view" shortcut="graph"><GraphIcon size={15} /></IconButton>
+          {hasNote && (
+            <IconButton
+              onClick={onToggleComments}
+              label="Toggle comments"
+              shortcut="toggle-comments"
+              extra={unresolvedComments ? `${unresolvedComments} open` : undefined}
+              on={commentsOpen}
+            >
+              <CommentIcon size={15} />
+              {unresolvedComments > 0 && <span className={styles.syncCounts}>{unresolvedComments}</span>}
+            </IconButton>
+          )}
+          {capabilities().terminal && (
+            <IconButton onClick={onToggleRight} label="Toggle terminal" shortcut="toggle-terminal" on={rightOpen}><TerminalIcon size={15} /></IconButton>
+          )}
+          {!appPage && <IconButton onClick={onToggleMonk} label="Monk mode — just the page" shortcut="monk-mode"><MonkIcon size={15} /></IconButton>}
+        </div>
+        {/* A phone keeps the same few icons on every screen; what depends on
+            the page (comments, sync, the graph) waits behind "…". */}
+        <PhoneMore
+          items={[
+            ...(hasNote ? [{
+              label: unresolvedComments ? `Comments (${unresolvedComments} open)` : "Comments",
+              icon: <CommentIcon size={15} />, on: commentsOpen, run: onToggleComments,
+            }] : []),
+            ...(hasRemote ? [{ label: syncTitle, icon: <SyncIcon size={15} />, disabled: syncing, run: onSync }] : []),
+            { label: "Graph view", icon: <GraphIcon size={15} />, run: onOpenGraph },
+          ]}
+          badge={(hasNote && unresolvedComments > 0) || unsynced}
+        />
       </div>
     </header>
+  );
+}
+
+/** A bar icon: its tooltip names it and its shortcut, a pane toggle shows
+ *  when its pane is open. */
+function IconButton({ onClick, label, shortcut, extra, on, children }: {
+  onClick: () => void;
+  label: string;
+  shortcut: ShortcutId;
+  extra?: string;
+  on?: boolean;
+  children: ReactNode;
+}) {
+  const title = `${label} (${shortcutFor(shortcut)})${extra ? ` — ${extra}` : ""}`;
+  return (
+    <button
+      className={`${styles.action} ${on ? styles.actionOn : ""}`}
+      onClick={onClick}
+      title={title}
+      aria-label={title}
+      aria-pressed={on}
+    >
+      {children}
+    </button>
+  );
+}
+
+interface MoreItem { label: string; icon: ReactNode; on?: boolean; disabled?: boolean; run: () => void }
+
+function PhoneMore({ items, badge }: { items: MoreItem[]; badge: boolean }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  return (
+    <div className={styles.more} ref={ref}>
+      <button
+        className={`${styles.action} ${open ? styles.actionOn : ""}`}
+        onClick={() => setOpen((o) => !o)}
+        title="More"
+        aria-label="More"
+        aria-haspopup="menu"
+        aria-expanded={open}
+      >
+        <MoreIcon size={15} />
+        {badge && <span className={styles.moreBadge} aria-hidden />}
+      </button>
+      {open && (
+        <div className={styles.moreMenu} role="menu">
+          {items.map((it) => (
+            <button
+              key={it.label}
+              role="menuitem"
+              className={`${styles.moreItem} ${it.on ? styles.moreItemOn : ""}`}
+              disabled={it.disabled}
+              onClick={() => { setOpen(false); it.run(); }}
+            >
+              <span className={styles.moreIcon}>{it.icon}</span>
+              <span className={styles.moreLabel}>{it.label}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }

@@ -1,6 +1,6 @@
 // Settings — a full-window page with a section nav, search, and one row per
 // key of `.cortex/settings.yaml`. The file is the source of truth: every row
-// names its key, edits are written straight to it, and edits made elsewhere
+// knows its key (shown on hover, focus or a search that matches it), edits are written straight to it, and edits made elsewhere
 // (a terminal, an agent, `cortex settings set`) show up here live because the
 // vault watcher reports `.cortex/` changes. Nothing on this page is only
 // reachable from the UI.
@@ -125,12 +125,10 @@ const SECTIONS: SectionDef[] = [
         key: "theme_file", label: "Palette file", keywords: "colors.toml omarchy desktop theme path",
         hint: "A colors.toml in Omarchy's shape (~ expands). Empty = use Theme.",
         render: ({ settings, update }) => (
-          <input
-            className={`${styles.input} ${styles.inputMono}`}
+          <PathInput
             value={settings.theme_file}
-            spellCheck={false}
             placeholder="~/.local/state/omarchy/current/theme/colors.toml"
-            onChange={(e) => update({ theme_file: e.target.value })}
+            onChange={(v) => update({ theme_file: v })}
           />
         ),
       },
@@ -169,7 +167,12 @@ const SECTIONS: SectionDef[] = [
                 fullWidth
                 value={!settings.prose_font ? DEFAULT_PROSE_FONT : custom ? "custom" : settings.prose_font}
                 options={[
-                  ...PROSE_FONTS.map((f) => ({ value: f.id, label: f.label })),
+                  // The closed select names the family alone; its character
+                  // note rides along in the open list.
+                  ...PROSE_FONTS.map((f) => {
+                    const [family, note] = f.label.split(" — ");
+                    return { value: f.id, label: family, hint: note };
+                  }),
                   { value: "custom", label: "Custom — any installed font…" },
                 ]}
                 onChange={(v) => update({ prose_font: v === "custom" ? (custom ? settings.prose_font : "Literata") : v })}
@@ -250,9 +253,8 @@ const SECTIONS: SectionDef[] = [
         key: "journal_template", label: "Journal template", keywords: "daily today template journal",
         hint: "What Today opens: a file under templates/, or collections/<name> to make Today that collection's row for the day (a journal database).",
         render: ({ settings, update }) => (
-          <input className={`${styles.input} ${styles.inputMono}`} value={settings.journal_template} spellCheck={false}
-            placeholder="daily.md · collections/journal"
-            onChange={(e) => update({ journal_template: e.target.value })} />
+          <PathInput value={settings.journal_template} placeholder="daily.md · collections/journal"
+            onChange={(v) => update({ journal_template: v })} />
         ),
       },
       {
@@ -494,8 +496,8 @@ const SECTIONS: SectionDef[] = [
         key: "site_home", label: "Front page note", keywords: "publish home index landing about",
         hint: "A published note shown above the list on the site's front page, e.g. notes/about.md. Empty = the list only.",
         render: ({ settings, update }) => (
-          <input className={`${styles.input} ${styles.inputMono}`} value={settings.site_home} spellCheck={false} placeholder="notes/about.md"
-            onChange={(e) => update({ site_home: e.target.value })} />
+          <PathInput value={settings.site_home} placeholder="notes/about.md"
+            onChange={(v) => update({ site_home: v })} />
         ),
       },
       {
@@ -789,13 +791,13 @@ export function SettingsView({ vault, onCommit, onClose, onLeaveVault }: Props) 
           {!ctx ? null : shown.length === 0 ? (
             <div className={styles.empty}>No settings match “{query}”.</div>
           ) : shown.map(({ section, rows }) => (
-            <section key={section.id} className={styles.section} aria-label={section.title}>
+            <section key={section.id} className={`${styles.section} ${q ? "" : styles.sectionSingle}`} aria-label={section.title}>
               <div className={styles.sectionHead}>
                 <h2 className={styles.sectionTitle}>{section.title}</h2>
                 {section.blurb && <p className={styles.sectionBlurb}>{section.blurb}</p>}
               </div>
               {rows.map((row) => (
-                <Row key={row.key ?? row.label} row={row} ctx={ctx} />
+                <Row key={row.key ?? row.label} row={row} ctx={ctx} query={q} />
               ))}
             </section>
           ))}
@@ -805,10 +807,13 @@ export function SettingsView({ vault, onCommit, onClose, onLeaveVault }: Props) 
   );
 }
 
-function Row({ row, ctx }: { row: RowDef; ctx: Ctx }) {
+/** The key is reference, not content: it waits beside the label until the
+ *  row is hovered or focused, or the search is looking for it. */
+function Row({ row, ctx, query }: { row: RowDef; ctx: Ctx; query: string }) {
   const key = row.key;
   const overridden = !!key && key.startsWith("keybindings.") && isOverridden(key.slice("keybindings.".length) as ShortcutId);
   const isFile = !!key && (key.includes("/") || key.endsWith(".md"));
+  const keyHit = !!key && !!query && query.split(/\s+/).some((w) => w && key.toLowerCase().includes(w));
   const control = row.render(ctx);
   return (
     <div className={`${styles.row} ${row.wide ? styles.rowWide : ""} ${row.inline ? styles.rowInline : ""}`}>
@@ -816,16 +821,16 @@ function Row({ row, ctx }: { row: RowDef; ctx: Ctx }) {
         <span className={styles.labelLine}>
           <span className={styles.label}>{row.label}</span>
           {row.status?.(ctx)}
+          {key && (
+            <code
+              className={`${styles.key} ${keyHit ? styles.keyShown : ""} ${overridden ? styles.keyOverridden : ""}`}
+              title={isFile ? "Where this lives in the vault" : overridden ? `Overridden in ${SETTINGS_FILE}` : `Key in ${SETTINGS_FILE}`}
+            >
+              {key}
+            </code>
+          )}
         </span>
         {row.hint && <span className={styles.hint}>{row.hint}</span>}
-        {key && (
-          <code
-            className={`${styles.key} ${overridden ? styles.keyOverridden : ""}`}
-            title={isFile ? "Where this lives in the vault" : overridden ? `Overridden in ${SETTINGS_FILE}` : `Key in ${SETTINGS_FILE}`}
-          >
-            {key}
-          </code>
-        )}
       </div>
       {control != null && <div className={styles.control}>{control}</div>}
     </div>
@@ -845,6 +850,33 @@ function PathValue({ path }: { path: string }) {
       <span className={styles.pathHead}>{head.map((p, i) => <span key={i}>{p}<wbr /></span>)}</span>
       <span className={styles.pathTail}>{parts[parts.length - 1]}</span>
     </code>
+  );
+}
+
+/** A path field that, at rest, keeps the file's end in view and elides the
+ *  middle of the folders instead; focus shows (and edits) the whole value. */
+function PathInput({ value, placeholder, onChange }: { value: string; placeholder?: string; onChange: (v: string) => void }) {
+  const [focused, setFocused] = useState(false);
+  const cut = value.search(/[/\\][^/\\]*$/);
+  const elide = !focused && cut > 0;
+  return (
+    <span className={styles.pathInput} title={value || undefined}>
+      <input
+        className={`${styles.input} ${styles.inputMono} ${elide ? styles.pathInputHidden : ""}`}
+        value={value}
+        spellCheck={false}
+        placeholder={placeholder}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      {elide && (
+        <span className={styles.pathInputShown} aria-hidden>
+          <span className={styles.pathInputHead}>{value.slice(0, cut)}</span>
+          <span className={styles.pathInputTail}>{value.slice(cut)}</span>
+        </span>
+      )}
+    </span>
   );
 }
 

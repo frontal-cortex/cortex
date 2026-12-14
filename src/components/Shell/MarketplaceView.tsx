@@ -691,12 +691,11 @@ function Gallery({ images, name }: { images: string[]; name: string }) {
   };
   return (
     <div className={styles.gallery} tabIndex={0} onKeyDown={onKey} role="group" aria-label={`${name} screenshots`}>
-      {/* The picture alone: nothing laid over it, so no control ever hides
-          a column of the example it is showing. Whole, never cropped, on a
-          mat labelled as a preview, so its buttons don't read as this
-          page's own. */}
+      {/* Captioned as a preview, so its buttons don't read as this page's
+          own; the shot fills a fixed 16:10 frame from its top and fades
+          out at the foot (Enlarge shows it whole). */}
+      <span className={styles.galleryLabel}>Preview</span>
       <div className={styles.galleryMain}>
-        <span className={styles.galleryLabel}>Preview</span>
         <img
           className={styles.galleryImage}
           src={images[cur]}

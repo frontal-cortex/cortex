@@ -647,8 +647,8 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
                 className={`${styles.resultRow} ${n.path === selectedPath ? styles.resultCurrent : ""}`}
                 onClick={() => onSelect(n.path)}
                 // Where the note lives, by its folder's own name (the full
-                // path is the row's tooltip): quiet, on the title's line,
-                // so the excerpt below keeps both its lines.
+                // path is the row's tooltip): quiet, after a short title,
+                // under a long one, so the title is never cut for it.
                 trailing={folderLabel(n.path) ? <span className={styles.resultFolder}>{folderLabel(n.path).split(" / ").pop()}</span> : undefined}
               >
                 {n.snippet && (

@@ -358,8 +358,8 @@ export function TimelineView({ table, spec, source, onStartChange }: Props) {
               onClick={open}
               tabIndex={-1}
             >
-              {inside && <span className={styles.barText}>{clip.start && <ChevronLeftIcon size={11} />}{span}</span>}
-              {clip.end && <span className={styles.barMore} aria-hidden><ChevronRightIcon size={12} /></span>}
+              {inside && <span className={styles.barText}>{clip.start && <span className={styles.barBefore} title={`Starts ${it.start}`}><ChevronLeftIcon size={13} /></span>}{span}</span>}
+              {clip.end && <span className={styles.barMore} title={`Runs on to ${it.end}`}><ChevronRightIcon size={13} /></span>}
             </button>
           )}
           {it.start && !inside && (

@@ -38,9 +38,16 @@ export function niceTicks(min: number, max: number, target = 4, baseline: Baseli
 /** How wide one bar may get: past this a bar reads as a block, not a mark. */
 export const BAND_MAX = 40;
 
-/** The least top a count axis has: two tasks on a 0–2 axis are two bars at
- *  full height, which reads as "maxed out", not "a quiet start". */
-export const COUNT_AXIS_MIN = 4;
+/** The ticks of a count axis from zero. A small count (a top under five)
+ *  runs one past its peak in steps of one — one task a week on 0 · 1 · 2,
+ *  so the bar stands at half height: not "maxed out" on a 0–1 axis, and
+ *  not a quarter of an empty 0–4 plot either. Larger counts take niceTicks'
+ *  whole steps. */
+export function countTicks(min: number, max: number): number[] {
+  if (min < 0 || max >= 5) return niceTicks(min, max, 4, "zero", true);
+  const top = Math.floor(Math.max(0, max)) + 1;
+  return Array.from({ length: top + 1 }, (_, i) => i);
+}
 
 export interface PlotLayout {
   /** The plot's width: all of `avail`. */

@@ -292,11 +292,6 @@ export function ImportModal({ onClose, onChanged, onOpenNote }: Props) {
                   {plan && <span className={styles.tag}>{plan.exists ? "existing" : "new"}</span>}
                 </span>
               </label>
-              {collections.length > 0 && !collection.trim() && (
-                <p className={`${styles.hint} ${styles.fieldHint}`}>
-                  Existing: {collections.slice(0, 4).join(", ")}{collections.length > 4 ? ` and ${collections.length - 4} more` : ""}
-                </p>
-              )}
               {plan && (
                 <label className={styles.field}>
                   <span className={styles.fieldLabel}>Title from</span>

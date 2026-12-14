@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { deltaOf, deltaSense, isChangeLabel, statUnits, unitSide } from "./statTiles.ts";
+import { changeLabel, deltaOf, deltaSense, isChangeLabel, phoneTileColumns, statUnits, unitSide } from "./statTiles.ts";
 
 test("a comparison is a change; the entry can say which way is good", () => {
   assert.ok(isChangeLabel("vs last month"));
@@ -44,4 +44,23 @@ test("units come from the entry, the schema, or the tiles a formula adds up", ()
   assert.equal(units.get("Net"), "€");
   assert.equal(units.get("Saved"), undefined);
   assert.equal(units.get("Weight"), "kg");
+});
+
+test("a comparison tile names the measure it compares", () => {
+  const entries = [
+    { label: "Spent", agg: "sum", field: "amount" },
+    { label: "Last month", agg: "sum", field: "amount", hidden: "true" },
+    { label: "vs last month", expr: "if(last_month > 0, (spent - last_month) / last_month * 100, 0)" },
+  ];
+  assert.equal(changeLabel(entries[2], "vs last month", entries), "Spent vs last month");
+  assert.equal(changeLabel(entries[0], "Spent", entries), "Spent", "not a comparison");
+  assert.equal(changeLabel({ label: "vs goal", expr: "goal - 3" }, "vs goal", entries), "vs goal", "names no tile on show");
+});
+
+test("a phone's tiles go two to a row, or three when there are three", () => {
+  assert.equal(phoneTileColumns(350, 6), 2);
+  assert.equal(phoneTileColumns(350, 3), 3);
+  assert.equal(phoneTileColumns(350, 1), null);
+  assert.equal(phoneTileColumns(600, 6), null);
+  assert.equal(phoneTileColumns(0, 6), null);
 });

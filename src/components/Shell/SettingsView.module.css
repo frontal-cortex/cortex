@@ -1,8 +1,9 @@
 /* Settings — a full-window page, not a popup. Sits over the body (sidebar,
    editor, terminal stay mounted underneath so nothing loses state). Two
    columns: a nav with search on the left, one section at a time on the right.
-   Every row names its key in .cortex/settings.yaml, so the page doubles as
-   the file's documentation. */
+   Every row knows its key in .cortex/settings.yaml and shows it on hover,
+   focus or a matching search, so the page doubles as the file's
+   documentation without a chip on every line. */
 
 .page {
   position: absolute;
@@ -178,6 +179,7 @@
   align-items: baseline;
   flex-wrap: wrap;
   gap: var(--space-2);
+  min-width: 0;
 }
 .status {
   display: inline-flex;
@@ -267,7 +269,7 @@
    a list, a roster) puts it under the label, across the whole row. */
 .row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 280px;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
   gap: var(--space-2) var(--space-6);
   align-items: start;
   padding: var(--space-3) 0;
@@ -294,22 +296,26 @@
   color: var(--text-secondary);
   line-height: 1.45;
 }
+/* The key, after the label: hidden until the row is hovered or focused (or a
+   search matches it). It takes the rest of the label line from a zero basis,
+   so it never wraps to a line of its own; it elides instead. Its space is
+   held while hidden, so revealing it moves nothing. */
 .key {
-  display: inline-flex;
-  align-self: flex-start;
+  flex: 1 1 0;
+  min-width: 0;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   color: var(--text-tertiary);
-  background: var(--bg-hover);
-  border-radius: var(--radius-sm);
-  padding: 1px 5px;
-  margin-top: 2px;
   white-space: nowrap;
-  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity var(--motion-fast);
 }
-.keyOverridden { color: var(--accent); background: var(--accent-light); }
+.row:is(:hover, :focus-within) .key,
+.keyShown { visibility: visible; opacity: 1; }
+.keyOverridden { color: var(--accent); }
 
 /* The control track: controls end on the column's right edge, so values,
    switches and buttons form one line down the page. */
@@ -345,6 +351,32 @@
 }
 .input:focus { border-color: var(--border-focus); outline: none; }
 .inputMono { font-family: var(--font-mono); font-size: 12px; }
+
+/* PathInput at rest: the value drawn over the field with the folders
+   elided and the file's name whole; the field's own text is hidden under
+   it (still there for selection and focus). */
+.pathInput {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+.pathInputHidden { color: transparent; }
+.pathInputShown {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 9px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  pointer-events: none;
+}
+.pathInputHead { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pathInputTail { flex-shrink: 0; }
 .inputNarrow { width: 96px; text-align: right; }
 
 /* A value you read, not edit: plain text with no box, so it is plainly not
@@ -689,5 +721,12 @@
 :root[data-viewport="phone"] .fileLink,
 :root[data-viewport="phone"] .more > summary { min-height: var(--tap-target); }
 :root[data-viewport="phone"] .fileLink { align-content: center; row-gap: 2px; }
+/* The phone has no hover to reveal a key by, and no room for one. */
+:root[data-viewport="phone"] .key { display: none; }
+/* Fields at the same touch height as the selects beside them. */
+:root[data-viewport="phone"] :is(.input, .memberInput) { min-height: var(--tap-target); }
+/* The picker above already names the section; its blurb stays. Search
+   results list several sections, so their titles stay there. */
+:root[data-viewport="phone"] .sectionSingle .sectionTitle { display: none; }
 /* The phone's page inset, as on every other screen. */
 :root[data-viewport="phone"] .content { padding: var(--space-4) var(--page-inset) var(--space-6); }

@@ -141,9 +141,13 @@ export function ChartSettingsPanel({ value, fields, onChange }: {
           options={[{ value: "", label: "no" }, { value: "true", label: "yes" }]}
           onPick={(v) => onChange("stack", v)} />
       )}
-      <SelectRow label="Legend" value={value.legend === "false" ? "false" : ""}
-        options={[{ value: "", label: "shown" }, { value: "false", label: "hidden" }]}
-        onPick={(v) => onChange("legend", v)} />
+      {/* A ring always names its slices (MiniChart), so only lines and bars
+          may hide their key. */}
+      {!round && (
+        <SelectRow label="Legend" value={value.legend === "false" ? "false" : ""}
+          options={[{ value: "", label: "shown" }, { value: "false", label: "hidden" }]}
+          onPick={(v) => onChange("legend", v)} />
+      )}
       <SelectRow label="Height" value={value.height || "medium"}
         options={CHART_HEIGHTS.map((h) => ({ value: h, label: h }))}
         onPick={(v) => onChange("height", v === "medium" ? "" : v)} />

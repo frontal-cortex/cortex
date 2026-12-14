@@ -8,10 +8,10 @@
   /* The label column: what the titles need (--label-fit, set from them), no
      more than the room allows (--label-cap, narrowed in a small column). */
   --label-cap: 200px;
-  /* Week rules and weekend bands strong enough to read in a dark theme,
-     still well under the bars. */
+  /* Week rules strong enough to read in a dark theme; weekend bands a step
+     under them, so the bars lead and the grid stays behind. */
   --grid-line: var(--border);
-  --weekend: color-mix(in srgb, var(--text-primary) 3.5%, transparent);
+  --weekend: color-mix(in srgb, var(--text-primary) 2%, transparent);
   outline: none;
   border-radius: var(--radius-md);
   container-type: inline-size;
@@ -205,7 +205,7 @@
   min-width: 0;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.barText > svg { flex: none; margin-left: -4px; }
+.barBefore { display: inline-flex; flex: none; margin-left: -5px; }
 /* A bar running on past the right edge: a chevron cap pinned to that edge,
    faded in from the bar, so the bar does not seem to end at the frame. */
 .barMore {
@@ -311,9 +311,11 @@
   font-size: var(--text-xs); color: var(--text-tertiary);
 }
 .legendName { font-weight: 600; color: var(--text-secondary); }
-.legendItem { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.legendItem { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+/* A bar in small: big enough that its fill reads as one, not as an outline
+   round an empty middle. */
 .legendSwatch {
-  width: 14px; height: 8px; border-radius: 3px;
+  width: 16px; height: 12px; border-radius: 3px;
   background: var(--bar-bg, color-mix(in srgb, var(--accent) 24%, var(--bg-panel)));
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bar-fg, var(--accent)) 35%, transparent);
 }

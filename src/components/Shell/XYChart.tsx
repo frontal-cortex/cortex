@@ -4,8 +4,9 @@
 //   - the plot fills its container, and its y axis is numbered up to the
 //     first round value past the data, under a caption naming the measure;
 //   - every bar carries its total on top, at most BAND_MAX wide and centred
-//     in its slot, and an empty bucket shows as a faint stub on the zero
-//     line; a count's axis runs to at least COUNT_AXIS_MIN;
+//     in its slot; an empty bucket is an empty slot (no stub that reads as a
+//     rendering artefact); a small count's axis runs one past its peak in
+//     whole steps (countTicks);
 //   - a date-bucketed bar chart runs on to the current period and over at
 //     least a few of them (eight weeks, six months…), its empty buckets as
 //     zero, so a sparse series reads as a stretch of time, not two blocks;
@@ -18,7 +19,7 @@
 
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChartResult } from "../../lib/commands";
-import { allIntegers, COUNT_AXIS_MIN, compactNumber, fullNumber, localDay, measureLabel, niceTicks, orderSeries, plotLayout, sortXs, timeAxis, toggleSelection, xLabel } from "../../lib/chartMath";
+import { allIntegers, countTicks, compactNumber, fullNumber, localDay, measureLabel, niceTicks, orderSeries, plotLayout, sortXs, timeAxis, toggleSelection, xLabel } from "../../lib/chartMath";
 import { displayName } from "../../lib/displayName";
 import { EmptyState } from "./EmptyState";
 import { ChartIcon } from "./icons";
@@ -52,10 +53,13 @@ function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] 
 
 interface Tip { x: number; y: number; title: string; lines: { name: string; value: number; color: string; share?: number; on?: boolean }[]; total?: number }
 
-export function XYChart({ chart, measure }: {
+export function XYChart({ chart, measure, colorFor }: {
   chart: ChartResult;
   /** What y measures ("Count", "Total amount"); by default from the y field. */
   measure?: string;
+  /** A series' own colour — a select option's, so a series split by area
+   *  is coloured as the area's pills and timeline bars are. */
+  colorFor?: (name: string) => string | undefined;
 }) {
   const [wrapRef, width] = useWidth<HTMLDivElement>();
   const [selected, setSelected] = useState<string[]>([]);
@@ -70,7 +74,7 @@ export function XYChart({ chart, measure }: {
   );
   // One series is the first chart hue, not the accent: the accent marks what
   // can be pressed, and bars in it read as one family with the buttons.
-  const colorOf = useMemo(() => new Map(all.map((s, i) => [s.name, seriesColor(i)])), [all]);
+  const colorOf = useMemo(() => new Map(all.map((s, i) => [s.name, (multi && colorFor?.(s.name)) || seriesColor(i)])), [all, multi, colorFor]);
   const shown = selected.length ? all.filter((s) => selected.includes(s.name)) : all;
 
   const isBar = chart.chartType === "bar";
@@ -100,10 +104,9 @@ export function XYChart({ chart, measure }: {
   const span = peaks.length ? peaks : [0];
   // A count of things has a whole-number axis: never 0 · 0.3 · 0.5 tasks.
   const whole = allIntegers(all.flatMap((s) => s.points.map((p) => p.y)));
-  // …and a sparse count sits low on an axis to at least four, not as two
-  // full-height bars on a 0–1 axis that read as "maxed out".
+  // …and a small count runs one step past its peak (countTicks).
   const peak = Math.max(...span);
-  const ticks = niceTicks(Math.min(...span), whole && baseline === "zero" ? Math.max(COUNT_AXIS_MIN, peak) : peak, 4, baseline, whole);
+  const ticks = whole && baseline === "zero" ? countTicks(Math.min(...span), peak) : niceTicks(Math.min(...span), peak, 4, baseline, whole);
   const lo = ticks[0], hi = ticks[ticks.length - 1];
   const allZero = peaks.every((v) => v === 0);
 
@@ -175,12 +178,6 @@ export function XYChart({ chart, measure }: {
               onClick={(e) => { if (multi) pick(s.name, e); }} />
           );
         }))}
-
-        {/* An empty bucket is measured and zero, not missing: a faint stub on
-            the baseline where its bar would stand. */}
-        {isBar && xs.map((x, i) => shown.every((s) => val(s.name, x) === 0) && (
-          <rect key={`z${x}`} x={xMid(i) - (bw * perSlot) / 2} y={yAt(Math.max(lo, 0)) - 2} width={bw * perSlot} height={2} rx={1} className={styles.stub} />
-        ))}
 
         {barTotals && xs.map((x, i) => {
           const t = columnTotal(x);

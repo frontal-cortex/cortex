@@ -30,12 +30,15 @@
   box-shadow: inset 0 0 0 1.5px var(--focus-ring-color);
 }
 
+/* Row actions take no width until the row is hovered or focused: at rest
+   the name runs to the count (or the edge); on hover the actions take the
+   count's place. */
 .row:hover .rowActions,
-.row:focus-within .rowActions { opacity: 1; }
-.row:hover .count,
-.row:focus-within .count { opacity: 0; }
+.row:focus-within .rowActions { display: flex; }
+.row:hover .rowActions + .count,
+.row:focus-within .rowActions + .count { display: none; }
 .row:hover .starBtn,
-.row:focus-visible .starBtn { opacity: 1; }
+.row:focus-visible .starBtn { display: inline-flex; }
 
 .rowIcon {
   display: inline-flex;
@@ -120,11 +123,9 @@
 }
 
 .rowActions {
-  display: flex;
+  display: none;
   align-items: center;
   gap: 1px;
-  opacity: 0;
-  transition: opacity 0.1s;
   flex-shrink: 0;
 }
 
@@ -193,7 +194,7 @@
 
 /* ── Favorite star ──────────────────────────────────────────────────────── */
 .starBtn {
-  display: inline-flex;
+  display: none;
   align-items: center;
   justify-content: center;
   background: none;
@@ -201,13 +202,12 @@
   cursor: pointer;
   color: var(--text-tertiary);
   padding: 0 2px;
-  opacity: 0;
   flex-shrink: 0;
   line-height: 1;
-  transition: opacity 0.1s, color 0.1s;
+  transition: color 0.1s;
 }
 
-.starBtnActive { opacity: 1; color: var(--git-dirty); }
+.starBtnActive { display: inline-flex; color: var(--git-dirty); }
 .starBtn:hover { color: var(--git-dirty); }
 
 /* ── Context menu ───────────────────────────────────────────────────────── */

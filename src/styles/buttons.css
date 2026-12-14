@@ -11,9 +11,10 @@
                     (Save, Import, + New). At most one per surface.
      btn-secondary  an outline on --border: an alternative action beside a
                     primary, or a toolbar control (Filter, Chart settings).
-     btn-tonal      the accent as a wash with accent text and an accent
-                    hairline: a tool that sits beside the data (dashboard
-                    quick actions, Install on a marketplace card).
+     btn-tonal      the accent outline: an accent hairline and accent text
+                    over the faintest accent wash — a tool that sits beside
+                    the data (dashboard quick actions on every screen size,
+                    Install on a marketplace card).
      btn-ghost      text only until hovered: the way out (Cancel, Close) and
                     low-weight inline actions (+ New row).
 
@@ -21,11 +22,13 @@
    action), `btn-icon` a square of the same height for an icon alone. On a
    phone every size is --tap-target tall. One radius (--btn-radius).
 
-   Disabled (`:disabled` or `aria-disabled="true"`) is the same for every
-   variant: a recessed neutral fill (--bg-hover), no border, the tertiary
-   label and a not-allowed cursor. No enabled variant is a grey fill without
-   an edge, so a disabled primary can't pass for a secondary (an outline) or
-   a ghost (no fill) — it reads as "not yet", not as a quieter button.
+   Disabled (`:disabled` or `aria-disabled="true"`): a recessed neutral fill
+   (--bg-hover), no border, the tertiary label and a not-allowed cursor. No
+   enabled variant is a grey fill without an edge, so it can't pass for a
+   secondary (an outline) or a ghost (no fill). A primary waiting on input
+   (Capture before anything is typed, Import before a file is chosen) keeps
+   its accent fill at --disabled-opacity instead: still the dialog's main
+   action, plainly not lit yet, and never mistaken for a grey secondary.
 
    A component keeps layout (width, flex, margins) in its own module and
    takes the look from here; Modal.tsx's `modal.primary/secondary/ghost`
@@ -39,12 +42,13 @@
        <button class="seg-item" aria-pressed="false">Month</button>
      </div>
 
-     .seg          the track: a recessed pill, items side by side
+     .seg          the track: a bordered box on the page colour, items
+                   side by side
      .seg-item     one option; an icon before the label is fine
      active        `aria-pressed="true"` (toggle buttons), `aria-selected=
                    "true"` (role="tab"), `aria-checked="true"` (role=
-                   "radio") or the class `is-active` — a raised tile with a
-                   hairline ring and the primary label
+                   "radio") or the class `is-active` — the --bg-active
+                   fill and the primary label, never the accent
      .seg-sm       optional: the toolbar's 24px size
 
    28px tall (--btn-height, so --tap-target on a phone), the same on every
@@ -112,15 +116,16 @@
   --btn-fg: var(--text-primary);
 }
 .btn-secondary:hover:not(:disabled):not([aria-disabled="true"]) { border-color: var(--border-focus); }
-/* The accent text is pulled toward the body text so it clears 4.5:1 on the
-   wash in every theme (the raw accent on its own light tint does not on the
-   dark palettes). An accent hairline makes it a control, not a tag chip,
-   on the pale light-theme wash. */
+/* An outline first: the wash is faint enough that a 44px phone button reads
+   as the same outlined control as a 28px desktop one, not a filled slab.
+   The accent text is pulled toward the body text so it clears 4.5:1 in
+   every theme (the raw accent on its own tint does not on the dark
+   palettes). */
 .btn-tonal {
-  --btn-bg: var(--accent-light);
-  --btn-border: color-mix(in srgb, var(--accent) 30%, transparent);
+  --btn-bg: color-mix(in srgb, var(--accent) 8%, transparent);
+  --btn-border: color-mix(in srgb, var(--accent) 45%, transparent);
   --btn-fg: color-mix(in srgb, var(--accent) 72%, var(--text-primary));
-  --btn-hover-bg: color-mix(in srgb, var(--accent) 24%, var(--bg-app));
+  --btn-hover-bg: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 .btn-ghost {
   --btn-fg: var(--text-secondary);
@@ -139,6 +144,13 @@
   opacity: 1;
   cursor: not-allowed;
 }
+.btn-primary:disabled,
+.btn-primary[aria-disabled="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--text-inverse);
+  opacity: var(--disabled-opacity);
+}
 
 /* ── Segmented control (API in the header) ───────────────────────────────── */
 .seg {
@@ -148,8 +160,9 @@
   gap: 2px;
   height: var(--seg-height);
   padding: 2px;
-  border-radius: 999px;
-  background: var(--bg-hover);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-app);
   font-family: var(--font-sans);
   vertical-align: middle;
 }
@@ -163,7 +176,7 @@
   gap: var(--btn-gap);
   padding: 0 12px;
   border: none;
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   background: none;
   color: var(--text-secondary);
   font: inherit;
@@ -173,21 +186,20 @@
   white-space: nowrap;
   cursor: pointer;
   user-select: none;
-  transition: background var(--motion-fast), color var(--motion-fast), box-shadow var(--motion-fast);
+  transition: background var(--motion-fast), color var(--motion-fast);
 }
 .seg-sm .seg-item { padding: 0 10px; font-size: var(--text-xs); }
 .seg-item > svg { flex: none; }
-.seg-item:hover { color: var(--text-primary); }
+.seg-item:hover { background: var(--bg-hover); color: var(--text-primary); }
 .seg-item:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
-/* The chosen part is lifted out of the track: the panel colour, a hairline
-   ring (the dark themes' shadows don't show, the ring does) and the primary
-   label — clearly on, without an accent that reads as a filter. */
+/* The chosen part: the active fill and the primary label — the calendar's
+   Month / Week / Day, and clearly on without an accent that reads as a
+   filter or an action. */
 .seg-item[aria-pressed="true"],
 .seg-item[aria-selected="true"],
 .seg-item[aria-checked="true"],
 .seg-item.is-active {
-  background: var(--bg-panel);
+  background: var(--bg-active);
   color: var(--text-primary);
-  box-shadow: 0 0 0 1px var(--border-focus), var(--shadow-sm);
 }
 .seg-item:disabled { color: var(--text-disabled); opacity: 1; cursor: not-allowed; }

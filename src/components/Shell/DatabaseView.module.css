@@ -327,7 +327,8 @@
   align-items: center;
   gap: 6px;
   max-width: 100%;
-  min-height: var(--tap-target);
+  /* The toolbar's chip height beside a desktop's rows; a thumb's on a phone. */
+  min-height: 30px;
   /* A control, not the page's heading: an outlined surface at the size of
      the rows it switches. */
   padding: 0 var(--space-2) 0 var(--space-2);
@@ -410,4 +411,7 @@
 
 /* The bar holds the picker, then "+ New" and the block's menu: no rule under
    tabs that are not there. */
-:root[data-viewport="phone"] .tabBar { border-bottom: none; gap: var(--space-1); }
+.compact .tabBar { border-bottom: none; gap: var(--space-1); }
+:root[data-viewport="phone"] .pickerBtn { min-height: var(--tap-target); }
+.compact .pickerMenu .addItem { min-height: 0; font-size: var(--text-sm); }
+:root[data-viewport="phone"] .pickerMenu .addItem { min-height: var(--tap-target); font-size: var(--text-base); }

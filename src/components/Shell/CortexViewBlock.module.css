@@ -405,6 +405,16 @@
   left: 28px;
 }
 
+/* The header's rule under the pinned tick and title is drawn inside those
+   cells (an inset shadow on the row's last pixel, where the other cells'
+   border falls): their own border went missing under the sticky paint, so
+   the line started at the third column. */
+.table th:first-child,
+.table th:nth-child(2) {
+  border-bottom: 0;
+  box-shadow: inset 0 -1px 0 var(--border);
+}
+
 /* The title is the one column without a width, so a table narrower than
    its page gives the spare room to the names, not to an empty strip after
    the last column. It keeps at least 220px all the same: a strut, since
@@ -555,21 +565,11 @@
 .colRel { width: 150px; }
 .colText { width: 170px; }
 
+/* An empty cell shows a muted dash, in every row: a blank one beside a "0"
+   read as a row that failed to draw. */
 .cellEmpty {
   color: var(--text-tertiary);
   opacity: 0.55;
-}
-
-/* A table leaves an empty cell blank — a dash in every empty cell draws a row
-   of dashes — and shows the dash on the row under the pointer or cursor,
-   where it says "click to fill". */
-.table .cellEmpty {
-  color: transparent;
-}
-
-.table tr:hover .cellEmpty,
-.table tr.rowActive .cellEmpty {
-  color: var(--text-tertiary);
 }
 
 /* Data with a voice: a negative figure or a due day gone by warns, a zero
@@ -757,6 +757,57 @@
 .tableScrolled .table td:nth-child(2) {
   box-shadow: inset -1px 0 0 var(--border), 6px 0 8px -6px rgba(0, 0, 0, 0.28);
 }
+.tableScrolled .table th:nth-child(2) {
+  box-shadow: inset 0 -1px 0 var(--border), inset -1px 0 0 var(--border), 6px 0 8px -6px rgba(0, 0, 0, 0.28);
+}
+
+/* A table holds what its column needs to say it scrolls: an arrow at the
+   header's right end, over the fade, while there is more that way. */
+.tableFrame {
+  position: relative;
+}
+.scrollMore {
+  position: absolute;
+  top: 3px;
+  right: 0;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--bg-panel);
+  color: var(--text-secondary);
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+}
+.scrollMore:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+:root[data-viewport="phone"] .scrollMore {
+  display: none;
+}
+
+/* A table in another note (a dashboard, a row's page) is its rows at rest:
+   the add-property "+" and the "N hidden" count wait for the pointer or
+   focus. Where nothing hovers they stay. */
+@media (hover: hover) {
+  .tableQuiet .addPropCol > *,
+  .tableQuiet .moreCols {
+    opacity: 0;
+    transition: opacity var(--motion-fast) ease;
+  }
+  .tableQuiet:hover .addPropCol > *,
+  .tableQuiet:hover .moreCols,
+  .tableQuiet:focus-within .addPropCol > *,
+  .tableQuiet:focus-within .moreCols {
+    opacity: 1;
+  }
+}
 
 .rowActions {
   display: flex;
@@ -785,6 +836,7 @@
 .tableGutter .table th.selectCol,
 .tableGutter .table td.selectCol {
   border-color: transparent;
+  box-shadow: none;
 }
 
 .tableGutter .groupRow td {
@@ -960,6 +1012,9 @@
   max-width: 260px;
   min-height: 60px;
   flex: 1 1 200px;
+  /* Lanes sit on the sidebar tone so white cards lift by tone, not shadow. */
+  padding: var(--space-2);
+  background: var(--bg-sidebar);
   border-radius: var(--radius-md);
   outline: 2px dashed transparent;
   outline-offset: 2px;
@@ -1011,7 +1066,6 @@
   background: var(--bg-panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  box-shadow: var(--shadow-sm);
   padding: var(--space-2) var(--space-3) var(--space-3);
   cursor: grab;
   transition: border-color var(--motion-fast) ease;
@@ -1126,6 +1180,39 @@
   max-width: 200px;
 }
 
+/* "2 empty groups": quieter than a lane's heading, on its line, and a
+   disclosure — the chips under it show once it is opened, and while a card
+   is being dragged (they are where it can go). */
+.boardFoldedToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 24px;
+  padding: 0 var(--space-1);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-tertiary);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.boardFoldedToggle:hover {
+  color: var(--text-secondary);
+  background: var(--bg-hover);
+}
+.boardFoldedList {
+  display: none;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.boardFoldedOpen .boardFoldedList,
+:root[data-dragging] .boardFoldedList {
+  display: flex;
+}
+
 .boardFoldedChip {
   display: flex;
   align-items: center;
@@ -1136,10 +1223,10 @@
   text-align: left;
   color: var(--text-secondary);
   background: none;
-  /* At rest a quiet outline in the focus border's tone (the plain hairline
-     all but vanished on a light page); while a card is dragged they turn
-     dashed and grow into drop targets. */
-  border: 1px solid var(--border-focus);
+  /* At rest a soft outline, between the hairline (which all but vanished on
+     a light page) and the focus border (which outweighed the cards); while
+     a card is dragged they turn dashed and grow into drop targets. */
+  border: 1px solid color-mix(in srgb, var(--border-focus) 45%, var(--border));
   border-radius: var(--radius-md);
   padding: 5px 8px;
   cursor: pointer;
@@ -2333,6 +2420,10 @@
   color: var(--text-primary);
   font-weight: 600;
 }
+/* "2 empty groups" says its count in words, in the quieter tone. */
+.laneEmpty:not(.laneOn) {
+  color: var(--text-tertiary);
+}
 .laneOn .laneCount {
   color: color-mix(in srgb, var(--accent) 65%, var(--text-primary));
 }
@@ -2515,6 +2606,13 @@
 :root[data-viewport="phone"] .roundWrap {
   grid-template-columns: 1fr;
 }
+/* Under the ring the key runs in as many columns as fit, so six slices are
+   two short columns rather than a list taller than the ring. */
+.roundStacked .legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  column-gap: var(--space-3);
+}
 
 /* ── Grouped sections: per-group summaries ─────────────────────────────────── */
 .groupSummaryRow td {
@@ -2687,15 +2785,20 @@
 .statDown {
   color: var(--danger-text, var(--danger));
 }
+/* Nothing yet ("0 Milestones this month"): the quiet tone of data, not a
+   warning's. */
+.statZero {
+  color: var(--text-tertiary);
+}
 /* A lone tile on the last row keeps its column's width: stretched across
    the row it read as a different kind of tile. */
 .statLone {
   flex-grow: 0;
 }
-/* A label is one line in sentence case, as written; one too long for its
-   tile ends in an ellipsis and is whole in the tooltip. Pinned to the
-   tile's foot, so every label in a row sits on one line whatever the value
-   above it is (a ring, a number, a number with a unit). */
+/* A label in sentence case, as written, on up to two lines — "Logged this
+   month" cut to "Logged thi…" lost the period it counts — then an ellipsis,
+   whole in the tooltip. Under the value box, which is one height for a ring
+   and a number alike, so every value in a row shares a line. */
 .statLabel {
   margin-top: auto;
   font-size: var(--text-xs);
@@ -2703,8 +2806,11 @@
   color: var(--text-secondary);
   line-height: 1.35;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: break-word;
 }
 /* One tile to a row: the value and its label on one line, a list of
    figures rather than a stack of tall boxes. */

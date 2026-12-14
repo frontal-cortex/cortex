@@ -18,8 +18,7 @@ import { useElementWidth } from "./useElementWidth";
 import { useViewport } from "../../hooks/useViewport";
 import { Dropdown } from "./Dropdown";
 import { openRow } from "../../lib/rows";
-import { dayGridLayout, yearLayout, weekLevel, majorDay, dayLevel, monthColumns, visibleDays, markFill, STREAK_W, WEEK_W } from "../../lib/trackerLayout";
-import { tagText } from "../../lib/colors";
+import { dayGridLayout, yearLayout, yearFirstWeek, weekLevel, majorDay, dayLevel, monthColumns, visibleDays, markFill, STREAK_W, WEEK_W } from "../../lib/trackerLayout";
 import { commands, TrackerResult, TrackerItem, TrackerCell } from "../../lib/commands";
 import { specFromView, viewFromSpec } from "../../lib/database";
 import { ChevronLeftIcon, ChevronRightIcon, CheckIcon, TrackerIcon } from "./icons";
@@ -78,9 +77,9 @@ function rangeLabel(r: TrackerResult): string {
   }
 }
 
-/** A running streak is news ("3-day streak", in the habit's colour); none
- *  says so in the same words, quietly — the best so far, or "No streak" —
- *  never a bare count that reads as a different measure. */
+/** A running streak is news ("3-day streak", after a dot of the habit's
+ *  colour); none says so in the same words, quietly — the best so far, or
+ *  "No streak" — never a bare count that reads as a different measure. */
 function streakLabel(it: TrackerItem): string {
   const unit = it.streakUnit === "weeks" ? "week" : "day";
   if (it.currentStreak > 0) return `${it.currentStreak}-${unit} streak`;
@@ -92,20 +91,24 @@ function toggleable(cell: TrackerCell): boolean {
   return cell !== "future";
 }
 
-/** A row's colours: its marks filled from the chart series, its streak text
- *  in the readable tag tone (both fall back to the accent). */
+/** A row's colour: its marks (and its streak's dot) filled from the chart
+ *  series of its category; a habit with none is neutral. */
 const itemColor = (it: TrackerItem) => {
   const fill = markFill(it.color);
-  return fill ? { "--mark": fill, "--mark-text": tagText(it.color!) } as React.CSSProperties : undefined;
+  return fill ? { "--mark": fill } as React.CSSProperties : undefined;
 };
 
 interface Props {
   spec: string;
   source: string;
-  /** Persist a range into the view (the tab or the block spec). The range
-   *  picker only changes what is shown: a view called "This week" stays a week
-   *  the next time it opens, unless Keep makes the other range its own. */
+  /** Persist a range into the view (the tab or the block spec). A range
+   *  shown for a while (the picker, the year's Log today) only changes what
+   *  is shown: a view called "This week" stays a week the next time it opens,
+   *  unless Keep makes the other range its own. */
   onRangeChange?: (range: TrackerRange) => void;
+  /** Offer a range picker: for a lone tracker block, with no view tabs that
+   *  already say which range is shown (a views block's tabs do). */
+  rangeMenu?: boolean;
   /** Persist a chosen log collection when the view has none yet. */
   onLogChange?: (log: string) => void;
   /** Files were written — parents that keep their own data can refresh. */
@@ -125,7 +128,7 @@ interface Props {
 /** Number keys reach the n-th row up to nine. */
 const keyOf = (row: number, from = 0) => (row + from < 9 ? row + from + 1 : null);
 
-export function TrackerView({ spec, source, onRangeChange, onLogChange, onChanged, compact, keyFrom, onCount, autoFocus }: Props) {
+export function TrackerView({ spec, source, onRangeChange, rangeMenu, onLogChange, onChanged, compact, keyFrom, onCount, autoFocus }: Props) {
   const view = useMemo(() => viewFromSpec(spec, "tracker"), [spec]);
   const specRange = (view.range as TrackerRange | undefined) ?? "week";
   const log = view.log as string | undefined;
@@ -275,23 +278,29 @@ export function TrackerView({ spec, source, onRangeChange, onLogChange, onChange
             )}
             <span className={styles.meter}><span className={`${styles.meterFill} ${meterPct >= 100 ? styles.meterFull : ""}`} style={{ width: `${meterPct}%` }} /></span>
           </div>
-          {/* One range control per tracker. A range picked here is shown, not
-              saved: the view keeps its own (the heading above it says which)
-              until Keep makes the new one its own, and Back returns to it. */}
-          <div className={styles.rangeBox}>
-            {range !== specRange && (
-              <span className={styles.override}>
-                {keepRange && <button className={styles.overrideBtn} onClick={keepRange} title={`Open this view on ${range} from now on`}>Keep {rangeName(range)}</button>}
-                <button className={styles.overrideBtn} onClick={() => pickRange(specRange)} title="Back to the range this view is saved with">Back to {rangeName(specRange)}</button>
-              </span>
-            )}
-            <Dropdown
-              className={styles.rangePick}
-              value={range}
-              options={RANGES.map((r) => ({ value: r.id, label: r.label, hint: r.id === specRange && range !== specRange ? "saved" : undefined }))}
-              onChange={(v) => pickRange(v as TrackerRange)}
-            />
-          </div>
+          {/* The range is the view's: a views block's tabs say which, so only
+              a lone block offers a picker, as quiet text. A range shown for a
+              while says so, beside both ways out: Keep makes it the view's
+              own, Back returns to the saved one. */}
+          {(rangeMenu || range !== specRange) && (
+            <div className={styles.rangeBox}>
+              {range !== specRange && (
+                <span className={styles.override}>
+                  <span className={styles.overrideNote}>Showing {rangeName(range)} for now</span>
+                  {keepRange && <button className={styles.overrideBtn} onClick={keepRange} title={`Open this view on ${rangeName(range)} from now on`}>Keep</button>}
+                  <button className={styles.overrideBtn} onClick={() => pickRange(specRange)} title="Back to the range this view is saved with">Back to {rangeName(specRange)}</button>
+                </span>
+              )}
+              {rangeMenu && (
+                <Dropdown
+                  className={styles.rangePick}
+                  value={range}
+                  options={RANGES.map((r) => ({ value: r.id, label: r.label, hint: r.id === specRange && range !== specRange ? "saved" : undefined }))}
+                  onChange={(v) => pickRange(v as TrackerRange)}
+                />
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -357,7 +366,9 @@ function TodayList({ r, todayIdx, focus, busy, keyFrom, onToggle, onFocus, onOpe
                 they line up down the list. */}
             <span className={styles.todayMeta}>
               {it.streakUnit === "weeks" && <span className={styles.weekly}>{it.weekDone}/{it.target} this week</span>}
-              <span className={`${styles.todayStreak} ${it.currentStreak > 0 ? styles.streak : ""}`}>{streak}</span>
+              <span className={`${styles.todayStreak} ${it.currentStreak > 0 ? styles.streak : ""}`}>
+                {it.currentStreak > 0 && <span className={styles.streakDot} aria-hidden />}{streak}
+              </span>
               <span className={styles.rowKey}>{key && <Kbd>{key}</Kbd>}</span>
             </span>
           </li>
@@ -434,6 +445,8 @@ function DayGrid({ r, range, focus, busy, onToggle, onFocus, onOpen }: {
   // A month's Done row is a dot per day with something ticked: nothing to
   // show until something is, so it waits rather than ringing an empty day.
   const footer = !month || r.days.some((d) => d.done > 0);
+  const scoredDays = r.days.filter((d) => d.date <= r.today && d.done > 0);
+  const dots = month && footer ? { all: scoredDays.some((d) => d.perfect), some: scoredDays.some((d) => !d.perfect) } : undefined;
   return (
     <>
       <div className={styles.gridFrame} style={vars}>
@@ -502,7 +515,7 @@ function DayGrid({ r, range, focus, busy, onToggle, onFocus, onOpen }: {
                 {L.streakCol && (
                   <td className={styles.tdStat}>
                     {it.currentStreak > 0
-                      ? <span className={styles.streak}>{it.currentStreak}{it.streakUnit === "weeks" ? "w" : "d"}</span>
+                      ? <span className={styles.streak}><span className={styles.streakDot} aria-hidden />{it.currentStreak}{it.streakUnit === "weeks" ? "w" : "d"}</span>
                       : <span className={styles.streakBest}>{it.longestStreak > 0 ? `best ${it.longestStreak}` : "0"}</span>}
                   </td>
                 )}
@@ -521,11 +534,13 @@ function DayGrid({ r, range, focus, busy, onToggle, onFocus, onOpen }: {
                 {band(styles.tdFoot)}
                 {r.days.map((d) => {
                   const scored = d.date <= r.today && d.expected > 0;
+                  const isToday = d.date === r.today;
                   // No weekend band down here: the bands belong to the habits' rows.
+                  // Today's dot wears the today ring, an empty one until something is ticked.
                   return (
                     <td key={d.date} className={styles.tdFoot}>
                       {scored && (month
-                        ? d.done > 0 && <span className={styles.scoreDot} data-level={d.perfect ? 2 : 1} title={`${d.date}: ${d.done} of ${d.expected}`} />
+                        ? (d.done > 0 || isToday) && <span className={styles.scoreDot} data-level={d.perfect ? 2 : d.done > 0 ? 1 : 0} data-today={isToday ? "" : undefined} title={`${d.date}: ${d.done} of ${d.expected}`} />
                         : <span className={`${styles.dayScore} ${d.perfect ? styles.dayPerfect : ""}`} title={`${d.done} of ${d.expected}`}>{d.done}/{d.expected}</span>)}
                     </td>
                   );
@@ -541,7 +556,7 @@ function DayGrid({ r, range, focus, busy, onToggle, onFocus, onOpen }: {
       {view && !view.atStart && <div className={`${styles.scrollEdge} ${styles.edgeStart}`} aria-hidden />}
       {view && !view.atEnd && <div className={`${styles.scrollEdge} ${styles.edgeEnd}`} aria-hidden />}
       </div>
-      <MarkKey cells={shown}>
+      <MarkKey cells={shown} dots={dots}>
         {view && (
           <span className={styles.keyRange}>
             <span>Showing {dayRange(r.days[view.first].date, r.days[view.last].date)}</span>
@@ -574,7 +589,9 @@ function ordinal(n: number): string {
   return `${n}${s}`;
 }
 
-/** A one-line key to the marks, for the looks the grid is showing. */
+/** A one-line key to the marks, for the looks the grid is showing. Done is
+ *  the grid's own tick on a neutral square: each habit fills it in its own
+ *  colour, which the row says, not the key. */
 const KEY: { cells: TrackerCell[]; cls: string; label: string }[] = [
   { cells: ["done"], cls: "mark_done", label: "Done" },
   { cells: ["pending"], cls: "mark_pending", label: "Today" },
@@ -583,17 +600,29 @@ const KEY: { cells: TrackerCell[]; cls: string; label: string }[] = [
   { cells: ["future"], cls: "mark_future", label: "Upcoming" },
   { cells: ["off"], cls: "mark_off", label: "Not scheduled" },
 ];
-function MarkKey({ cells, children }: { cells: Set<TrackerCell>; children?: React.ReactNode }) {
+function MarkKey({ cells, dots, children }: {
+  cells: Set<TrackerCell>;
+  /** A month's Done row: which of its dots are showing. */
+  dots?: { all: boolean; some: boolean };
+  children?: React.ReactNode;
+}) {
   const entries = KEY.filter((k) => k.cells.some((c) => cells.has(c)));
-  if (entries.length < 2 && !children) return null;
+  const marks = entries.length >= 2;
+  if (!marks && !dots && !children) return null;
   return (
     <div className={styles.markKey}>
       {children}
-      {entries.length >= 2 && entries.map((k) => (
+      {marks && entries.map((k) => (
         <span key={k.label} className={`${styles.keyItem} ${styles[k.cls]}`} aria-hidden>
-          <span className={styles.markDot} />{k.label}
+          <span className={styles.markDot}>{k.cls === "mark_done" && <CheckIcon size={9} />}</span>{k.label}
         </span>
       ))}
+      {dots && (dots.all || dots.some) && (
+        <span className={styles.keyGroup} aria-hidden>
+          {dots.all && <span className={styles.keyItem}><span className={styles.scoreDot} data-level={2} />All done</span>}
+          {dots.some && <span className={styles.keyItem}><span className={styles.scoreDot} data-level={1} />Some done</span>}
+        </span>
+      )}
     </div>
   );
 }
@@ -603,11 +632,21 @@ function MarkKey({ cells, children }: { cells: Set<TrackerCell>; children?: Reac
 /** Columns are weeks (Mon–Sun), rows weekdays — the range starts on a Monday.
  *  One pinned column on the left carries the heatmap's title and weekday
  *  margin, then each habit's name, so every habit's strip lines up under the
- *  same weeks as the heatmap above it (lib/trackerLayout.ts yearLayout). */
-function YearView({ r, title, focus, onOpen, onLogToday }: {
+ *  same weeks as the heatmap above it (lib/trackerLayout.ts yearLayout).
+ *  A young tracker opens on the weeks since its first log (three months at
+ *  least) rather than a year of empty squares; the whole year is a click. */
+function YearView({ r: whole, title, focus, onOpen, onLogToday }: {
   r: TrackerResult; title: string; focus: { row: number; col: number } | null;
   onOpen: (id: string) => void; onLogToday: () => void;
 }) {
+  const [full, setFull] = useState(false);
+  const firstWeek = useMemo(() => yearFirstWeek(whole.days.map((d) => d.done)), [whole.days]);
+  const from = full ? 0 : firstWeek * 7;
+  const r = useMemo(() => from === 0 ? whole : {
+    ...whole,
+    days: whole.days.slice(from),
+    items: whole.items.map((it) => ({ ...it, cells: it.cells.slice(from) })),
+  }, [whole, from]);
   const weeks = Math.ceil(r.days.length / 7);
   const [wrapRef, width, wrapEl] = useElementWidth<HTMLDivElement>();
   const nameChars = Math.max(title.length, ...r.items.map((it) => it.title.length));
@@ -650,7 +689,7 @@ function YearView({ r, title, focus, onOpen, onLogToday }: {
           <div className={styles.yearLine}>
             <span className={styles.yearSide} />
             <div className={styles.heatMonths}>
-              {monthLabels.map((m) => <span key={m.col} style={{ gridColumnStart: m.col + 1 }}>{MON[m.month]}</span>)}
+              {monthLabels.map((m) => <span key={m.col} className={styles.heatMonth} style={{ gridColumnStart: m.col + 1 }}>{MON[m.month]}</span>)}
             </div>
           </div>
           <div className={styles.yearLine}>
@@ -709,17 +748,26 @@ function YearView({ r, title, focus, onOpen, onLogToday }: {
         </div>
       </div>
       </div>
+      {/* What a square is (a day above, a week in a habit's row) and what
+          its shade says, from nothing done to everything asked. */}
       <div className={styles.yearFoot}>
-        <span className={styles.heatLegend} aria-hidden>
-          <span>Less</span>
-          {[0, 1, 2, 3, 4].map((lv) => <span key={lv} className={`${styles.legendCell} ${styles[`heat${lv}`]}`} />)}
-          <span>More</span>
-          <span className={`${styles.legendCell} ${styles.heat0} ${styles.legendToday} ${styles.legendGap}`} />
-          <span>Today</span>
-          <span className={`${styles.legendCell} ${styles.heatFuture} ${styles.legendGap}`} />
-          <span>Upcoming</span>
-          <span className={`${styles.legendCell} ${styles.heatOff} ${styles.legendGap}`} />
-          <span>Not scheduled</span>
+        <span className={styles.yearCaption}>
+          {!empty && <span>Habit rows: a square per week</span>}
+          {firstWeek > 0 && (
+            <button type="button" className={styles.spanBtn} onClick={() => setFull((f) => !f)}>
+              {full ? "Show from the first log" : "Show the whole year"}
+            </button>
+          )}
+        </span>
+        <span className={styles.markKey} aria-hidden>
+          <span className={styles.keyItem}>
+            0%
+            <span className={styles.heatScale}>{[0, 1, 2, 3, 4].map((lv) => <span key={lv} className={`${styles.legendCell} ${styles[`heat${lv}`]}`} />)}</span>
+            100% done
+          </span>
+          <span className={styles.keyItem}><span className={`${styles.legendCell} ${styles.heat0} ${styles.legendToday}`} />Today</span>
+          <span className={styles.keyItem}><span className={`${styles.legendCell} ${styles.heatFuture}`} />Upcoming</span>
+          <span className={styles.keyItem}><span className={`${styles.legendCell} ${styles.heatOff}`} />Not scheduled</span>
         </span>
       </div>
     </div>

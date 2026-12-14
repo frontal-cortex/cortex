@@ -16,7 +16,7 @@ import { FilterBuilder } from "./FilterBuilder";
 import { useSourceFields } from "./useSourceFields";
 import { useScrollFade } from "./useScrollFade";
 import { useViewport } from "../../hooks/useViewport";
-import { CloseIcon, SearchIcon, MoreIcon } from "./icons";
+import { CloseIcon, SearchIcon, GearIcon } from "./icons";
 import styles from "./ViewToolbar.module.css";
 
 function usePopover() {
@@ -55,9 +55,13 @@ interface Props {
   onSearchChange?: (query: string) => void;
   /** So a data view can hand focus here on mod+f. */
   searchRef?: RefObject<HTMLInputElement | null>;
+  /** The view is narrow (a phone, a side peek beside it, a dashboard
+   *  column): Filter, one "View options" and the search as an icon, as a
+   *  phone has them. By default, on a phone. */
+  compact?: boolean;
 }
 
-export function ViewToolbar({ spec, fields, visibleColumns, isBoard, isTable, onSpecChange, search, onSearchChange, searchRef }: Props) {
+export function ViewToolbar({ spec, fields, visibleColumns, isBoard, isTable, onSpecChange, search, onSearchChange, searchRef, compact: compactProp }: Props) {
   const [s, setS] = useState<StructuredSpec | null>(null);
   // The source's property types: a date filter offers "This month", a select its options.
   const { props } = useSourceFields(s?.source);
@@ -74,8 +78,8 @@ export function ViewToolbar({ spec, fields, visibleColumns, isBoard, isTable, on
   const colsPop = usePopover();
   const groupPop = usePopover();
   const bucketPop = usePopover();
-  // A phone keeps Filter and Search out; Sort, Properties and Group wait
-  // behind one "View options" sheet instead of a strip of chips to swipe.
+  // A narrow view keeps Filter and Search out; Sort, Properties and Group
+  // wait behind one "View options" sheet instead of a strip of chips.
   const optionsPop = usePopover();
 
   // The search box: typed text is debounced into the parent's query; clearing
@@ -93,10 +97,11 @@ export function ViewToolbar({ spec, fields, visibleColumns, isBoard, isTable, on
   // waits as an icon until tapped. Should it still overflow, it fades at the
   // end with more rather than cutting a word.
   const { isPhone } = useViewport();
+  const compact = compactProp ?? isPhone;
   const barRef = useRef<HTMLDivElement>(null);
   const fade = useScrollFade(barRef, [s, isPhone]);
   const [searchOpen, setSearchOpen] = useState(false);
-  const searchShown = !isPhone || searchOpen || !!query;
+  const searchShown = !compact || searchOpen || !!query;
   const openSearch = () => {
     setSearchOpen(true);
     requestAnimationFrame(() => searchRef?.current?.focus());
@@ -204,7 +209,7 @@ export function ViewToolbar({ spec, fields, visibleColumns, isBoard, isTable, on
   const optionsCount = s.sort.length + (s.group ? 1 : 0);
 
   return (
-    <div className={styles.bar} ref={barRef} onScroll={fade.onScroll} style={isPhone ? fade.style : undefined}>
+    <div className={`${styles.bar} ${compact ? styles.compact : ""}`} ref={barRef} onScroll={fade.onScroll} style={isPhone ? fade.style : undefined}>
       {/* Filter */}
       <div className={styles.control} ref={filterPop.ref}>
         <button
@@ -234,7 +239,7 @@ export function ViewToolbar({ spec, fields, visibleColumns, isBoard, isTable, on
         )}
       </div>
 
-      {isPhone && (
+      {compact && (
         <div className={styles.control} ref={optionsPop.ref}>
           <button
             className={`${styles.chip} ${optionsCount ? styles.chipActive : ""}`}
@@ -242,7 +247,7 @@ export function ViewToolbar({ spec, fields, visibleColumns, isBoard, isTable, on
             aria-expanded={optionsPop.open}
             onClick={() => optionsPop.setOpen((o) => !o)}
           >
-            <MoreIcon size={14} /> View options{optionsCount ? <span className={styles.chipCount}>{optionsCount}</span> : null}
+            <GearIcon size={13} /> View options{optionsCount ? <span className={styles.chipCount}>{optionsCount}</span> : null}
           </button>
           {optionsPop.open && (
             <div className={`${styles.popover} ${styles.sheet}`} role="dialog" aria-label="View options">
@@ -266,7 +271,7 @@ export function ViewToolbar({ spec, fields, visibleColumns, isBoard, isTable, on
       )}
 
       {/* Sort */}
-      {!isPhone && (
+      {!compact && (
       <div className={styles.control} ref={sortPop.ref}>
         <button
           className={`${styles.chip} ${s.sort.length ? styles.chipActive : ""}`}
@@ -283,7 +288,7 @@ export function ViewToolbar({ spec, fields, visibleColumns, isBoard, isTable, on
       )}
 
       {/* Columns */}
-      {!isPhone && fields.length > 0 && (
+      {!compact && fields.length > 0 && (
         <div className={styles.control} ref={colsPop.ref}>
           <button className={styles.chip} onClick={() => colsPop.setOpen((o) => !o)}>
             Properties
@@ -297,7 +302,7 @@ export function ViewToolbar({ spec, fields, visibleColumns, isBoard, isTable, on
       )}
 
       {/* Group (board, table) */}
-      {!isPhone && hasGroup && (
+      {!compact && hasGroup && (
         <div className={styles.control} ref={groupPop.ref}>
           <button className={`${styles.chip} ${s.group ? styles.chipActive : ""}`}
             onClick={() => groupPop.setOpen((o) => !o)}>
@@ -312,7 +317,7 @@ export function ViewToolbar({ spec, fields, visibleColumns, isBoard, isTable, on
       )}
 
       {/* Bucket — how a date group folds into sections */}
-      {!isPhone && hasBucket && (
+      {!compact && hasBucket && (
         <div className={styles.control} ref={bucketPop.ref}>
           <button className={`${styles.chip} ${bucket ? styles.chipActive : ""}`}
             title="How dates fold into groups"

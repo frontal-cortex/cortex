@@ -1,7 +1,9 @@
 /* The rule and the rows keep to the text column (the page's inset), not the
-   page's full width with its gutters. */
+   page's full width with its gutters. They follow the page's last block at
+   a fixed gap: pinned to the foot of the pane, a short page (a database with
+   a one-row view) ended in a void with the links stranded under it. */
 .root {
-  margin: auto var(--page-inset) 0;
+  margin: var(--space-6) var(--page-inset) 0;
   padding: var(--space-4) 0 var(--space-5);
   border-top: 1px solid var(--border);
 }

@@ -72,3 +72,31 @@ export function autoColor(seed: string): TagColor {
   // Skip gray (index 0) so auto colors are visibly distinct from the fallback.
   return TAG_COLORS[1 + (h % (TAG_COLORS.length - 1))];
 }
+
+/** A chart mark (a slice, a bar) in an option's hue: between its pill's text
+ *  and fill, so it is solid enough to read as a mark in either theme and is
+ *  plainly the same colour as the pill and the timeline bar of that value. */
+export function markColor(color: string | undefined): string {
+  const c = normalize(color);
+  return `color-mix(in oklab, var(--tag-${c}-fg) 62%, var(--tag-${c}-bg))`;
+}
+
+/** Each category of a select field in its option's colour (an option with
+ *  none takes the colour its pill is drawn in, autoColor), so a donut of
+ *  projects by area agrees with the area pills and the timeline beside it.
+ *  Null when that would not tell the categories apart — two of them share a
+ *  colour, or one is not an option at all ("Other", an empty value) — and
+ *  the chart keeps its own palette. */
+export function optionColors(names: string[], options: { name: string; color?: string | null }[]): Map<string, string> | null {
+  if (!options.length || !names.length) return null;
+  const byName = new Map(options.map((o) => [o.name, o.color || autoColor(o.name)]));
+  const out = new Map<string, string>();
+  const used = new Set<string>();
+  for (const n of names) {
+    const c = byName.get(n);
+    if (!c || used.has(normalize(c))) return null;
+    used.add(normalize(c));
+    out.set(n, markColor(c));
+  }
+  return out;
+}

@@ -43,13 +43,13 @@ export function homeDatabases<T extends Entry>(notes: T[]): HomeDatabase<T>[] {
 }
 
 /** "12 rows", "3 databases · 12 rows", "Empty". `short` is for a phone's
- *  half-width card, where the long form is cut off mid-word: "3 DBs · 12 rows". */
+ *  half-width card, where the long form is cut off mid-word: one count,
+ *  spelled out — the rows when there are any, else "3 databases". */
 export function databaseSummary(d: { rows: number; children: number }, style: "long" | "short" = "long"): string {
-  const parts: string[] = [];
-  const db = style === "short" ? "DB" : "database";
-  if (d.children) parts.push(`${d.children} ${db}${d.children === 1 ? "" : "s"}`);
-  if (d.rows || !d.children) parts.push(d.rows ? `${d.rows} row${d.rows === 1 ? "" : "s"}` : "Empty");
-  return parts.join(" · ");
+  const rows = d.rows ? `${d.rows} row${d.rows === 1 ? "" : "s"}` : "";
+  const dbs = d.children ? `${d.children} database${d.children === 1 ? "" : "s"}` : "";
+  if (style === "short") return rows || dbs || "Empty";
+  return [dbs, rows || (dbs ? "" : "Empty")].filter(Boolean).join(" · ");
 }
 
 /** A page that was started and never named — nothing to jump back to. */

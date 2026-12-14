@@ -2,8 +2,10 @@
   /* Surfaces. One cool neutral grey family to go with the blue accent (a warm
      beige chrome under a blue accent read as two themes at once). The sidebar
      is a faint tint of the page so the two read as separate planes without a
-     heavy rule; hover and active step down from it. */
-  --bg-app:       #ffffff;
+     heavy rule; hover and active step down from it. The app ground is a hair
+     off white and panels and cards are white, so a card lifts off it by its
+     own tone rather than by a resting shadow. */
+  --bg-app:       #fbfbfa;
   --bg-sidebar:   #f6f7f9;
   --bg-hover:     #eef0f3;
   --bg-active:    #e3e6eb;
@@ -75,8 +77,9 @@
 
   /* Elevation. Overlays sit on a scrim that recedes the page (a dimming
      wash plus a blur) and float on one shadow. On white a wash of the page
-     colour hardly dimmed at all, so the light scrim is a wash of the ink. */
-  --scrim:          rgba(20, 22, 26, 0.24);
+     colour hardly dimmed at all, so the light scrim is a wash of the ink,
+     strong enough that a dialog reads as in front, not beside. */
+  --scrim:          rgba(20, 22, 26, 0.32);
   --scrim-blur:     3px;
   --shadow-sm:      0 1px 2px rgba(20, 22, 26, 0.06), 0 1px 3px rgba(20, 22, 26, 0.05);
   --shadow-md:      0 4px 14px rgba(20, 22, 26, 0.08), 0 1px 3px rgba(20, 22, 26, 0.06);
@@ -351,9 +354,25 @@
      on Gruvbox's tan every pill came out the same olive, and priority, area
      and status could not be told apart. Holds 4.5:1 on its fill in every
      bundled Omarchy theme; brown, the darkest hue, takes less of itself. */
-  --tag-hue-brown:  var(--palette-brown, var(--palette-orange, var(--palette-yellow)));
-  --tag-hue-orange: var(--palette-orange, var(--palette-yellow));
-  --tag-hue-pink:   color-mix(in oklab, var(--palette-magenta) 65%, var(--palette-red));
+  --tag-src-brown:  var(--palette-brown, var(--palette-orange, var(--palette-yellow)));
+  --tag-src-orange: var(--palette-orange, var(--palette-yellow));
+  --tag-src-yellow: var(--palette-yellow);
+  --tag-src-green:  var(--palette-green);
+  --tag-src-blue:   var(--palette-blue);
+  --tag-src-purple: var(--palette-magenta);
+  --tag-src-pink:   color-mix(in oklab, var(--palette-magenta) 65%, var(--palette-red));
+  --tag-src-red:    var(--palette-red);
+  /* The hue each pill is drawn from: the palette's colour, or (where the
+     engine can, see the hue @supports block below) that colour turned
+     toward its own name's hue so no two pills share one. */
+  --tag-hue-brown:  var(--tag-src-brown);
+  --tag-hue-orange: var(--tag-src-orange);
+  --tag-hue-yellow: var(--tag-src-yellow);
+  --tag-hue-green:  var(--tag-src-green);
+  --tag-hue-blue:   var(--tag-src-blue);
+  --tag-hue-purple: var(--tag-src-purple);
+  --tag-hue-pink:   var(--tag-src-pink);
+  --tag-hue-red:    var(--tag-src-red);
   --tag-bg-hue:       30%;
   --tag-fg-hue:       45%;
   --tag-fg-hue-brown: 35%;
@@ -364,29 +383,34 @@
   --tag-brown-fg:  color-mix(in oklab, var(--tag-hue-brown) var(--tag-fg-hue-brown), var(--tag-fg-toward));
   --tag-orange-bg: color-mix(in oklab, var(--tag-hue-orange) var(--tag-bg-hue), var(--palette-background));
   --tag-orange-fg: color-mix(in oklab, var(--tag-hue-orange) var(--tag-fg-hue), var(--tag-fg-toward));
-  --tag-yellow-bg: color-mix(in oklab, var(--palette-yellow) var(--tag-bg-hue), var(--palette-background));
-  --tag-yellow-fg: color-mix(in oklab, var(--palette-yellow) var(--tag-fg-hue), var(--tag-fg-toward));
-  --tag-green-bg:  color-mix(in oklab, var(--palette-green) var(--tag-bg-hue), var(--palette-background));
-  --tag-green-fg:  color-mix(in oklab, var(--palette-green) var(--tag-fg-hue), var(--tag-fg-toward));
-  --tag-blue-bg:   color-mix(in oklab, var(--palette-blue) var(--tag-bg-hue), var(--palette-background));
-  --tag-blue-fg:   color-mix(in oklab, var(--palette-blue) var(--tag-fg-hue), var(--tag-fg-toward));
-  --tag-purple-bg: color-mix(in oklab, var(--palette-magenta) var(--tag-bg-hue), var(--palette-background));
-  --tag-purple-fg: color-mix(in oklab, var(--palette-magenta) var(--tag-fg-hue), var(--tag-fg-toward));
+  --tag-yellow-bg: color-mix(in oklab, var(--tag-hue-yellow) var(--tag-bg-hue), var(--palette-background));
+  --tag-yellow-fg: color-mix(in oklab, var(--tag-hue-yellow) var(--tag-fg-hue), var(--tag-fg-toward));
+  --tag-green-bg:  color-mix(in oklab, var(--tag-hue-green) var(--tag-bg-hue), var(--palette-background));
+  --tag-green-fg:  color-mix(in oklab, var(--tag-hue-green) var(--tag-fg-hue), var(--tag-fg-toward));
+  --tag-blue-bg:   color-mix(in oklab, var(--tag-hue-blue) var(--tag-bg-hue), var(--palette-background));
+  --tag-blue-fg:   color-mix(in oklab, var(--tag-hue-blue) var(--tag-fg-hue), var(--tag-fg-toward));
+  --tag-purple-bg: color-mix(in oklab, var(--tag-hue-purple) var(--tag-bg-hue), var(--palette-background));
+  --tag-purple-fg: color-mix(in oklab, var(--tag-hue-purple) var(--tag-fg-hue), var(--tag-fg-toward));
   --tag-pink-bg:   color-mix(in oklab, var(--tag-hue-pink) var(--tag-bg-hue), var(--palette-background));
   --tag-pink-fg:   color-mix(in oklab, var(--tag-hue-pink) var(--tag-fg-hue), var(--tag-fg-toward));
-  --tag-red-bg:    color-mix(in oklab, var(--palette-red) var(--tag-bg-hue), var(--palette-background));
-  --tag-red-fg:    color-mix(in oklab, var(--palette-red) var(--tag-fg-hue), var(--tag-fg-toward));
+  --tag-red-bg:    color-mix(in oklab, var(--tag-hue-red) var(--tag-bg-hue), var(--palette-background));
+  --tag-red-fg:    color-mix(in oklab, var(--tag-hue-red) var(--tag-fg-hue), var(--tag-fg-toward));
   /* The fill's chroma, where the engine can set it (see the @supports block
      below): muted palettes (Gruvbox's blue is a grey-teal) still get a fill
      that reads as its hue, and vivid ones are kept from shouting. */
   --tag-c-min: 0.045;
   --tag-c-max: 0.08;
+  /* The derived chart ramp's lightness band, and which way its lighter
+     series step (up on a dark page, down on a light one). */
+  --chart-l-min: 0.68;
+  --chart-l-max: 0.80;
+  --chart-lift:  1;
 
-  /* Chart series: the theme's own colours at full strength (a tag's are a
-     wash or a pastel of them, which makes a dozen look alike), then blends
-     of neighbours for the rest. The first series is drawn most, and most
-     Omarchy themes publish their blue as the accent: it leans a third of the
-     way to the palette's cyan, so a bar never reads as a button. */
+  /* Chart series, where the engine cannot do hue maths: the theme's own
+     colours at full strength, then blends of neighbours for the rest. A
+     palette's terminal colours are not spread for charting, though (Gruvbox's
+     blue and cyan are both teal, its green and yellow both olive), so the hue
+     @supports block below replaces these with a ramp that is. */
   --chart-1:  color-mix(in oklab, var(--palette-blue) 65%, var(--palette-cyan, var(--palette-green)));
   --chart-2:  var(--palette-orange, var(--palette-yellow));
   --chart-3:  var(--palette-green);
@@ -419,12 +443,61 @@
   :root[data-palette] {
     --tag-brown-bg:  oklch(from color-mix(in oklab, var(--tag-hue-brown) var(--tag-bg-hue), var(--palette-background)) l clamp(var(--tag-c-min), c * 2, var(--tag-c-max)) h);
     --tag-orange-bg: oklch(from color-mix(in oklab, var(--tag-hue-orange) var(--tag-bg-hue), var(--palette-background)) l clamp(var(--tag-c-min), c * 2, var(--tag-c-max)) h);
-    --tag-yellow-bg: oklch(from color-mix(in oklab, var(--palette-yellow) var(--tag-bg-hue), var(--palette-background)) l clamp(var(--tag-c-min), c * 2, var(--tag-c-max)) h);
-    --tag-green-bg:  oklch(from color-mix(in oklab, var(--palette-green) var(--tag-bg-hue), var(--palette-background)) l clamp(var(--tag-c-min), c * 2, var(--tag-c-max)) h);
-    --tag-blue-bg:   oklch(from color-mix(in oklab, var(--palette-blue) var(--tag-bg-hue), var(--palette-background)) l clamp(var(--tag-c-min), c * 2, var(--tag-c-max)) h);
-    --tag-purple-bg: oklch(from color-mix(in oklab, var(--palette-magenta) var(--tag-bg-hue), var(--palette-background)) l clamp(var(--tag-c-min), c * 2, var(--tag-c-max)) h);
+    --tag-yellow-bg: oklch(from color-mix(in oklab, var(--tag-hue-yellow) var(--tag-bg-hue), var(--palette-background)) l clamp(var(--tag-c-min), c * 2, var(--tag-c-max)) h);
+    --tag-green-bg:  oklch(from color-mix(in oklab, var(--tag-hue-green) var(--tag-bg-hue), var(--palette-background)) l clamp(var(--tag-c-min), c * 2, var(--tag-c-max)) h);
+    --tag-blue-bg:   oklch(from color-mix(in oklab, var(--tag-hue-blue) var(--tag-bg-hue), var(--palette-background)) l clamp(var(--tag-c-min), c * 2, var(--tag-c-max)) h);
+    --tag-purple-bg: oklch(from color-mix(in oklab, var(--tag-hue-purple) var(--tag-bg-hue), var(--palette-background)) l clamp(var(--tag-c-min), c * 2, var(--tag-c-max)) h);
     --tag-pink-bg:   oklch(from color-mix(in oklab, var(--tag-hue-pink) var(--tag-bg-hue), var(--palette-background)) l clamp(var(--tag-c-min), c * 2, var(--tag-c-max)) h);
-    --tag-red-bg:    oklch(from color-mix(in oklab, var(--palette-red) var(--tag-bg-hue), var(--palette-background)) l clamp(var(--tag-c-min), c * 2, var(--tag-c-max)) h);
+    --tag-red-bg:    oklch(from color-mix(in oklab, var(--tag-hue-red) var(--tag-bg-hue), var(--palette-background)) l clamp(var(--tag-c-min), c * 2, var(--tag-c-max)) h);
+  }
+}
+
+/* Categorical colour on a palette, where hue maths is understood. Every
+   series and pill has a home hue — the stock ramp's, spread round the wheel
+   so each differs from the next — and the palette's colour of that name is
+   turned toward it, keeping at most a few degrees of its own lean, so two
+   names can no longer land on one hue (Gruvbox's teal blue and teal cyan,
+   olive green and olive lime, and its magenta, pink and red). Lightness and
+   chroma are the palette's, held in a band so a muted theme still tells a
+   dozen series apart and a vivid one does not shout; on every bundled
+   Omarchy theme the closest pair of series is then no closer (in oklab)
+   than the stock light ramp's closest pair. The hue form is
+   `calc(HOME + clamp(-6, mod(h + 180 - HOME, 360) - 180, 6))`: the signed
+   distance from home, wrapped round 360° and capped. */
+@supports (color: oklch(from red l c calc(mod(h + 30, 360)))) {
+  :root[data-palette] {
+    --chart-1:  oklch(from var(--palette-blue) clamp(var(--chart-l-min), l, var(--chart-l-max)) clamp(0.1, c, 0.16) calc(250 + clamp(-6, mod(h - 70, 360) - 180, 6)));
+    --chart-2:  oklch(from var(--palette-orange, var(--palette-yellow)) clamp(var(--chart-l-min), l, var(--chart-l-max)) clamp(0.1, c, 0.16) calc(58 + clamp(-6, mod(h + 122, 360) - 180, 6)));
+    --chart-3:  oklch(from var(--palette-green) clamp(var(--chart-l-min), l, var(--chart-l-max)) clamp(0.1, c, 0.16) calc(150 + clamp(-6, mod(h + 30, 360) - 180, 6)));
+    --chart-4:  oklch(from var(--palette-red) clamp(var(--chart-l-min), l, var(--chart-l-max)) clamp(0.1, c, 0.16) calc(22 + clamp(-6, mod(h + 158, 360) - 180, 6)));
+    --chart-5:  oklch(from var(--palette-magenta) clamp(var(--chart-l-min), l, var(--chart-l-max)) clamp(0.1, c, 0.16) calc(310 + clamp(-6, mod(h - 130, 360) - 180, 6)));
+    --chart-6:  oklch(from var(--palette-yellow) calc(clamp(var(--chart-l-min), l, var(--chart-l-max)) + 0.06 * var(--chart-lift)) clamp(0.1, c, 0.16) calc(94 + clamp(-6, mod(h + 86, 360) - 180, 6)));
+    --chart-7:  oklch(from var(--palette-cyan, var(--palette-blue)) calc(clamp(var(--chart-l-min), l, var(--chart-l-max)) + 0.04 * var(--chart-lift)) clamp(0.1, c, 0.16) calc(190 + clamp(-6, mod(h - 10, 360) - 180, 6)));
+    --chart-8:  oklch(from var(--palette-magenta) calc(clamp(var(--chart-l-min), l, var(--chart-l-max)) + 0.05 * var(--chart-lift)) clamp(0.1, c, 0.16) calc(345 + clamp(-6, mod(h - 165, 360) - 180, 6)));
+    --chart-9:  oklch(from var(--palette-brown, var(--palette-orange, var(--palette-yellow))) clamp(var(--chart-l-min), l, var(--chart-l-max)) clamp(0.045, c, 0.065) calc(58 + clamp(-6, mod(h + 122, 360) - 180, 6)));
+    --chart-10: oklch(from var(--palette-blue) calc(clamp(var(--chart-l-min), l, var(--chart-l-max)) + 0.04 * var(--chart-lift)) clamp(0.02, c, 0.035) calc(250 + clamp(-6, mod(h - 70, 360) - 180, 6)));
+    --chart-11: oklch(from var(--palette-green) calc(clamp(var(--chart-l-min), l, var(--chart-l-max)) + 0.06 * var(--chart-lift)) clamp(0.1, c, 0.16) calc(122 + clamp(-6, mod(h + 58, 360) - 180, 6)));
+    --chart-12: oklch(from var(--palette-blue) calc(clamp(var(--chart-l-min), l, var(--chart-l-max)) - 0.03 * var(--chart-lift)) clamp(0.1, c, 0.16) calc(280 + clamp(-6, mod(h - 100, 360) - 180, 6)));
+
+    /* Pills: the same turn, a little looser (they also differ in name and
+       fill), with a floor on chroma so a monochrome theme's pills are not
+       nine greys. Fill and text are then mixed as above, and still hold
+       4.5:1 on every bundled theme. */
+    --tag-hue-brown:  oklch(from var(--tag-src-brown)  l max(0.07, c) calc(57 + clamp(-8, mod(h + 123, 360) - 180, 8)));
+    --tag-hue-orange: oklch(from var(--tag-src-orange) l max(0.07, c) calc(62 + clamp(-8, mod(h + 118, 360) - 180, 8)));
+    --tag-hue-yellow: oklch(from var(--tag-src-yellow) l max(0.07, c) calc(92 + clamp(-8, mod(h + 88, 360) - 180, 8)));
+    --tag-hue-green:  oklch(from var(--tag-src-green)  l max(0.07, c) calc(154 + clamp(-8, mod(h + 26, 360) - 180, 8)));
+    --tag-hue-blue:   oklch(from var(--tag-src-blue)   l max(0.07, c) calc(240 + clamp(-8, mod(h - 60, 360) - 180, 8)));
+    --tag-hue-purple: oklch(from var(--tag-src-purple) l max(0.07, c) calc(300 + clamp(-8, mod(h - 120, 360) - 180, 8)));
+    --tag-hue-pink:   oklch(from var(--tag-src-pink)   l max(0.07, c) calc(344 + clamp(-8, mod(h - 164, 360) - 180, 8)));
+    --tag-hue-red:    oklch(from var(--tag-src-red)    l max(0.07, c) calc(20 + clamp(-8, mod(h + 160, 360) - 180, 8)));
+
+    /* Muted text tiers differ in colour as well as lightness: a tinted
+       foreground (Gruvbox's tan) left secondary and tertiary one warm tone a
+       notch apart. Each keeps its lightness — and so its contrast — and
+       sheds chroma toward grey, the tertiary more. */
+    --text-secondary: oklch(from color-mix(in srgb-linear, var(--palette-foreground) 72%, var(--palette-background)) l calc(c * 0.6) h);
+    --text-tertiary:  oklch(from color-mix(in srgb-linear, var(--palette-foreground) 60%, var(--palette-background)) l calc(c * 0.3) h);
   }
 }
 
@@ -441,6 +514,9 @@
   --tag-fg-toward:    #000;
   --tag-c-min:        0.03;
   --tag-c-max:        0.055;
+  --chart-l-min:      0.52;
+  --chart-l-max:      0.64;
+  --chart-lift:       -1;
   --code-background:  color-mix(in srgb, var(--palette-background) 95%, var(--palette-foreground));
   --text-secondary: color-mix(in srgb, var(--palette-foreground) 92%, var(--palette-background));
   --text-tertiary:  color-mix(in srgb, var(--palette-foreground) 84%, var(--palette-background));
