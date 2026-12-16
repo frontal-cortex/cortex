@@ -32,6 +32,11 @@ self.addEventListener("activate", (e) => {
       .then(() => self.clients.claim()),
   );
 });
+self.addEventListener("notificationclick", (e) => {
+  if (e.notification.tag !== "cortex-due") return;
+  e.notification.close();
+  e.waitUntil(self.clients.openWindow("/?today"));
+});
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;

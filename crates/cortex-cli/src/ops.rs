@@ -586,7 +586,11 @@ impl Vault {
         } else {
             format!("{dest}.md")
         };
-        Ok(rename::rename_note(&self.root, &self.db()?, &old_path, &new_path, title)?)
+        use cortex_app::ctx::{AppCtx, AppDirs, APP_IDENTIFIER};
+        let ctx = AppCtx::new(AppDirs::for_identifier(APP_IDENTIFIER));
+        let report = rename::rename_note(&self.root, &self.db()?, &old_path, &new_path, title)?;
+        cortex_app::personal::moves::record(&ctx, &self.root, &old_path, &new_path)?;
+        Ok(report)
     }
 
     // ── Collections ─────────────────────────────────────────────────────────
@@ -891,7 +895,9 @@ impl Vault {
 
     pub fn apply(&self, name: &str) -> Result<String> {
         let b = branch_name(name);
-        git::apply_agent_branch(&self.repo()?, &b)?;
+        use cortex_app::ctx::{AppCtx, AppDirs, APP_IDENTIFIER};
+        let ctx = AppCtx::new(AppDirs::for_identifier(APP_IDENTIFIER));
+        cortex_app::personal::moves::apply(&ctx, &self.repo()?, &b)?;
         Ok(b)
     }
 

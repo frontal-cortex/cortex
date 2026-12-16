@@ -15,13 +15,17 @@ export function CommitDiffModal({ hash, branch, onClose, onApply, onDiscard }: P
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    let active = true;
+    setDiff(null);
+    setError(null);
     const load = branch ? commands.agentBranchDiff(branch.name) : commands.gitDiff(hash!);
-    load.then(setDiff).catch((e) => setError(String(e)));
-  }, [hash, branch]);
+    load.then(value => { if (active) setDiff(value); }).catch((e) => { if (active) setError(String(e)); });
+    return () => { active = false; };
+  }, [hash, branch?.name]);
 
   const act = async (fn: () => void) => {
     setBusy(true);
-    try { await fn(); onClose(); } finally { setBusy(false); }
+    try { await fn(); onClose(); } catch (e) { setError(String(e)); } finally { setBusy(false); }
   };
 
   useEffect(() => {
@@ -61,6 +65,9 @@ export function CommitDiffModal({ hash, branch, onClose, onApply, onDiscard }: P
           )}
         </div>
 
+        {branch?.name.startsWith("agent/cortex-ai-") && diff?.patch.includes("deleted file mode") && (
+          <p>Check inbound links before applying. Excluded files, templates and external references are outside the move preview.</p>
+        )}
         {branch && (
           <div className={styles.footer}>
             <button className={styles.discardBtn} onClick={() => act(onDiscard)} disabled={busy}>Discard</button>

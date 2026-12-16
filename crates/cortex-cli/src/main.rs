@@ -34,6 +34,40 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// Run the latest organizer slot once, for use by a system scheduler
+    Schedule {
+        #[arg(long,default_value="02:00",value_parser=serve::parse_time)] at:chrono::NaiveTime,
+        /// Allow already approved desktop rules, once per slot
+        #[arg(long)] apply_approved:bool,
+    },
+    /// Export the local owner's briefing and organizer preferences, or clear them
+    Preferences {
+        #[arg(long, conflicts_with_all=["backup","restore"])] reset:bool,
+        /// Save private owner data to a new file outside the vault
+        #[arg(long, conflicts_with="restore")] backup: Option<PathBuf>,
+        /// Import a trusted owner backup into an empty profile with reminders off
+        #[arg(long)] restore: Option<PathBuf>,
+    },
+    /// Read scoped capture suggestions, related notes, connections, maintenance or change history
+    Organize {
+        #[arg(value_parser = ["inbox","loops","related","connections","maintenance","history"])]
+        job: String,
+        #[arg(long, default_value_t = 0)] offset: usize,
+        #[arg(long, default_value = "")] path: String,
+        #[arg(long, default_value = "")] query: String,
+        #[arg(long)] vectors: bool,
+        /// Use the configured local neural embedding service on port 11435
+        #[arg(long)] neural: bool,
+        #[arg(long)] at: Option<chrono::NaiveDate>,
+    },
+    /// Read today's commitments and a week-to-date review without changing the vault
+    Brief {
+        #[arg(long, value_name = "YYYY-MM-DD")]
+        at: Option<chrono::NaiveDate>,
+        /// Show the weekly review instead of the due queue (JSON includes both)
+        #[arg(long)]
+        weekly: bool,
+    },
     /// Create a new vault and print its path — from the bundled starter (offline), or from a template
     Init {
         /// Directory to create; must be empty or absent (default: current directory)
@@ -276,6 +310,14 @@ enum Cmd {
     Mcp,
     /// Serve the vault to your own devices as an installed web app, over Tailscale (docs/SERVE.md)
     Serve {
+        /// Run read-only organizer jobs without a connected browser
+        #[arg(long,value_parser=serve::parse_time)] organize_at:Option<chrono::NaiveTime>,
+        /// Run read-only briefings on this host even without a browser (local HH:MM)
+        #[arg(long, value_parser = serve::parse_time)]
+        brief_at: Option<chrono::NaiveTime>,
+        /// Weekly review day for the host schedule
+        #[arg(long, default_value = "sun")]
+        review_day: chrono::Weekday,
         /// Port on 127.0.0.1 (default: the saved setting, else 4870)
         #[arg(long)]
         port: Option<u16>,
@@ -468,6 +510,55 @@ fn run() -> Result<()> {
     let v = Vault::open(cli.vault)?;
 
     match cli.cmd {
+        Cmd::Schedule {at,apply_approved}=>out.emit(&cortex_app::commands::organize::schedule::once(&v.root,at,apply_approved)?),
+        Cmd::Preferences {reset,backup,restore}=>{
+            use cortex_app::ctx::{AppCtx,AppDirs,APP_IDENTIFIER};
+            let ctx=AppCtx::new(AppDirs::for_identifier(APP_IDENTIFIER));
+            if let Some(file)=backup {
+                cortex_app::personal::backup::save(&ctx,&v.root,&file)?;
+                out.emit(&serde_json::json!({"saved":true}))
+            } else if let Some(file)=restore {
+                cortex_app::personal::backup::restore(&ctx,&v.root,&file)?;
+                out.emit(&serde_json::json!({"restored":true,"briefing":"disabled"}))
+            } else {
+                out.emit(&cortex_app::personal::owner(&ctx,&v.root,reset)?)
+            }
+        }
+        Cmd::Organize { job, offset, path, query, vectors, neural, at } => {
+            use cortex_core::intelligence::{organizer, retrieval, proposals};
+            let q = retrieval::Query { path, text: query, vectors, neural, at, ..Default::default() };
+            let retrieve=|run:fn(&std::path::Path,&retrieval::Query)->cortex_core::error::Result<Vec<retrieval::Finding>>|{
+                match run(&v.root,&q){
+                    Err(e) if neural=>{eprintln!("Neural retrieval failed ({e}). Using offline matches.");run(&v.root,&retrieval::Query{neural:false,..q.clone()})},
+                    result=>result
+                }
+            };
+            match job.as_str() {
+                "loops" => out.emit(&organizer::loops(&v.root)?),
+                "inbox" => out.emit(&organizer::inbox(&v.root, offset, 25)?),
+                "related" => out.emit(&retrieve(retrieval::related)?),
+                "connections" => out.emit(&retrieve(retrieval::connections)?),
+                "maintenance" => out.emit(&retrieval::maintain(&v.root, &q)?),
+                _ => out.emit(&proposals::history(&cortex_core::git::open(&v.root)?)?),
+            }
+        }
+        Cmd::Brief { at, weekly } => {
+            let b = cortex_core::intelligence::brief(&v.root, at.unwrap_or_else(|| chrono::Local::now().date_naive()))?;
+            if out.json { return out.emit(&b); }
+            println!("Briefing · {}", b.date);
+            let groups = if weekly {
+                vec![("Completed", &b.completed), ("Remaining", &b.remaining), ("Follow-ups", &b.followups), ("Uncategorized captures", &b.captures)]
+            } else { vec![("Due", &b.queue)] };
+            for (label, items) in groups {
+                println!("{label} ({})", items.len());
+                for i in items {
+                    println!("  {} {}  {}  [{}]", i.reason, i.date.map(|d|d.to_string()).unwrap_or_default(), i.title, i.path);
+                }
+            }
+            if weekly { for path in &b.reviews { println!("Weekly Review · {path}"); } }
+            if b.skipped > 0 { eprintln!("Skipped {} unreadable entries", b.skipped); }
+            Ok(())
+        }
         Cmd::Init { .. } => unreachable!("handled above"),
         Cmd::Ls { dir, note_type, tag } => {
             out.notes(&v.list(dir.as_deref(), note_type.as_deref(), tag.as_deref()))
@@ -819,8 +910,8 @@ fn run() -> Result<()> {
         Cmd::Packs { action } => packs(&v, &out, action),
         Cmd::Import { action } => import(&v, &out, action),
         Cmd::Mcp => tokio::runtime::Runtime::new()?.block_on(mcp::serve(v)),
-        Cmd::Serve { port, dist, token, allow, terminal } => tokio::runtime::Runtime::new()?
-            .block_on(serve::serve(v, serve::ServeArgs { port, dist, token, allow, terminal })),
+        Cmd::Serve { port, dist, token, allow, terminal, organize_at, brief_at, review_day } => tokio::runtime::Runtime::new()?
+            .block_on(serve::serve(v, serve::ServeArgs { port, dist, token, allow, terminal, organize_at, brief_at, review_day })),
     }
 }
 

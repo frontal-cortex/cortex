@@ -1,0 +1,126 @@
+.panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-panel);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.panel :is(h3, h4, p) {
+  margin: 0;
+  line-height: 1.55;
+}
+.panel :is(h3, h4, strong, summary) {
+  color: var(--text-primary);
+}
+.panel h4 {
+  margin-top: 12px;
+}
+.panel article {
+  border-top: 1px solid var(--border);
+  padding: 14px 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.panel blockquote {
+  margin: 0;
+  padding: 5px 12px;
+  border-left: 2px solid var(--accent);
+  white-space: pre-wrap;
+  line-height: 1.6;
+}
+.panel summary {
+  cursor: pointer;
+  padding: 7px 0;
+}
+.panel details[open] {
+  padding-bottom: 10px;
+}
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.bar h3 {
+  margin-right: auto;
+}
+.form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  gap: 12px;
+  margin: 6px 0;
+}
+.panel label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.panel :is(input:not([type="checkbox"]), select, textarea, button) {
+  background: var(--bg-app);
+  color: inherit;
+  font: inherit;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 7px 10px;
+  max-width: 100%;
+  min-width: 0;
+}
+.panel :is(select, input:not([type="checkbox"])) {
+  flex: 1 1 125px;
+}
+.panel textarea {
+  width: 100%;
+  resize: vertical;
+}
+.panel button {
+  cursor: pointer;
+  justify-self: start;
+  overflow-wrap: anywhere;
+  text-align: left;
+  background: transparent;
+}
+.panel :is(button:hover, button[aria-pressed="true"], button.primary) {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--text-primary);
+  border-color: var(--accent);
+}
+.panel button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.panel :is(button, select, input, summary, textarea):focus-visible {
+  outline: 2px solid var(--accent);
+}
+.panel [role="alert"] {
+  color: var(--text-primary);
+  border-left: 3px solid var(--accent);
+  padding-left: 10px;
+}
+@media (max-width: 600px) {
+  .panel {
+    padding: 12px;
+  }
+  .panel button {
+    min-height: 40px;
+  }
+}
+.actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: 8px;
+}
+.prompt {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}

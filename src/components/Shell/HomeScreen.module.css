@@ -10,96 +10,17 @@
   --surface: var(--bg-app);
 }
 
-/* Wide enough for three action cards to carry their keys beside the hint. */
 .inner {
-  width: 100%;
-  max-width: 1000px;
-  padding: clamp(var(--space-6), 7vh, 72px) var(--page-inset) var(--space-6);
+  width: min(100%, 840px);
+  padding: clamp(24px,6vh,68px) clamp(20px,5vw,52px) 48px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 36px;
+  gap: 24px;
 }
-
-/* ── Header ─────────────────────────────────────────────────────────────── */
-.header { display: flex; flex-direction: column; gap: var(--space-1); }
-
-.eyebrow {
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--text-tertiary);
-}
-
-/* The greeting is a page title: the page font and weight, as every note's
-   title is, rather than a second heading voice in the UI sans. */
-.title {
-  margin: 0;
-  font-family: var(--font-prose);
-  font-size: var(--text-2xl);
-  font-weight: 700;
-  font-variant-numeric: lining-nums;
-  letter-spacing: -0.02em;
-  line-height: 1.2;
-  color: var(--text-primary);
-}
-
-/* ── Actions ────────────────────────────────────────────────────────────── */
-/* Today, Capture, New note: the three a thumb should never have to hunt for. */
-.actions {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-3);
-}
-
-/* Each card is a container, so its keycaps can step aside when the card is
-   too narrow for them and the hint together. */
-.action {
-  container-type: inline-size;
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-height: 64px;
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  /* A breath of the accent: these make things, the cards below go places. */
-  background: color-mix(in srgb, var(--accent) 4%, var(--bg-panel));
-  color: var(--text-primary);
-  text-align: left;
-  cursor: pointer;
-  transition: background var(--motion-fast), border-color var(--motion-fast);
-}
-.action:hover { background: color-mix(in srgb, var(--accent) 8%, var(--bg-panel)); border-color: var(--border-focus); }
-
-.actionIcon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 34px;
-  height: 34px;
-  border-radius: var(--radius-md);
-  background: var(--accent-light);
-  color: var(--accent);
-}
-
-.actionText { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.actionLabel { font-size: var(--text-sm); font-weight: 600; }
-/* Short enough to fit beside the keys; if a narrow card still has too
-   little room, it wraps rather than trailing off. */
-.actionHint {
-  font-size: var(--text-xs);
-  color: var(--text-tertiary);
-  line-height: 1.35;
-}
-
-/* The keys are a lesson for the card you are about to press, not a row of
-   Ctrl on every card at rest. */
-.actionKeys { align-self: center; opacity: 0; transition: opacity var(--motion-fast); }
-.action:hover .actionKeys, .action:focus-visible .actionKeys { opacity: 1; }
-@container (max-width: 250px) {
-  .actionKeys { display: none !important; }
-}
-
+.inner > * { flex: 0 0 auto; }
+.inner > [hidden] {display:none;}
+.inner > :last-child {margin-bottom:40px;}
 /* ── Sections ───────────────────────────────────────────────────────────── */
 .section { display: flex; flex-direction: column; gap: var(--space-3); }
 
@@ -108,11 +29,9 @@
   align-items: center;
   gap: var(--space-2);
   margin: 0;
-  font-size: var(--text-xs);
+  font-size: 16px;
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
 }
 
 .sectionCount {
@@ -162,7 +81,7 @@
   flex-shrink: 0;
   width: 20px;
   height: 20px;
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
 }
 .noteCard:hover .noteIcon { color: var(--text-secondary); }
 
@@ -212,7 +131,7 @@
   flex-shrink: 0;
   width: 32px;
   height: 32px;
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
 }
 .dbEmoji { font-size: 24px; line-height: 1; }
 
@@ -227,7 +146,7 @@
 }
 .dbMeta {
   font-size: var(--text-xs);
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
   font-variant-numeric: lining-nums tabular-nums;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -237,28 +156,8 @@
 /* ── Phone ──────────────────────────────────────────────────────────────── */
 :root[data-viewport="phone"] .inner {
   padding-top: var(--space-5);
-  gap: var(--space-6);
+  gap: 18px;
 }
-:root[data-viewport="phone"] .title { font-size: var(--text-xl); }
-/* One compact row of three buttons, icon over label: no hints, no keys, no
-   wrapping 2 + 1, and a third of a 320px screen still holds "New note"
-   inside its border. */
-:root[data-viewport="phone"] .actions { gap: var(--space-2); }
-:root[data-viewport="phone"] .action {
-  flex-direction: column;
-  justify-content: center;
-  gap: var(--space-1);
-  min-height: 72px;
-  padding: var(--space-2) var(--space-1);
-}
-:root[data-viewport="phone"] .actionIcon { width: 28px; height: 28px; }
-:root[data-viewport="phone"] .actionText { flex: none; max-width: 100%; text-align: center; }
-:root[data-viewport="phone"] .actionLabel {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-:root[data-viewport="phone"] .actionHint { display: none; }
 :root[data-viewport="phone"] .noteGrid { grid-template-columns: minmax(0, 1fr); gap: 0; margin-inline: calc(-1 * var(--space-4)); }
 :root[data-viewport="phone"] .noteCard { min-height: var(--tap-target); padding-block: var(--space-1); }
 /* Four recent notes on a phone, so the databases start above the fold. */

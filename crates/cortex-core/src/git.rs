@@ -68,51 +68,117 @@ pub struct CommitDiff {
     pub patch: String,
 }
 
-/// Return the commits that changed a specific file, newest first. Only versions
-/// where the file *exists* afterward are returned (so every entry is
-/// restorable). This is the equivalent of `git log -- <path>`.
-pub fn get_note_history(repo: &Repository, path: &str, limit: usize) -> Result<Vec<CommitEntry>> {
-    let mut revwalk = repo.revwalk()?;
-    if revwalk.push_head().is_err() {
-        return Ok(vec![]);
-    }
-    revwalk.set_sorting(Sort::TIME)?;
-
-    let target = std::path::Path::new(path);
-    let mut out = Vec::new();
-
-    for oid in revwalk {
-        let Ok(oid) = oid else { continue };
-        let Ok(commit) = repo.find_commit(oid) else { continue };
-        let Ok(tree) = commit.tree() else { continue };
-
-        let cur = tree.get_path(target).ok().map(|e| e.id());
-        // Compare against the first parent's version of the same path.
-        let parent = if commit.parent_count() > 0 {
-            commit
-                .parent(0)
-                .ok()
-                .and_then(|p| p.tree().ok())
-                .and_then(|t| t.get_path(target).ok().map(|e| e.id()))
-        } else {
-            None
+/// Propagate paths to every merge parent. Topological order visits a common
+/// ancestor only after both sides have supplied their paths.
+fn walk_note(
+    repo: &Repository,
+    path: &str,
+    mut visit: impl FnMut(&git2::Commit, git2::Oid) -> bool,
+) -> Result<()> {
+    use std::{collections::HashMap, path::PathBuf};
+    let Ok(head) = repo.head().and_then(|h| h.peel_to_commit()) else {
+        return Ok(());
+    };
+    let mut walk = repo.revwalk()?;
+    walk.push(head.id())?;
+    walk.set_sorting(Sort::TOPOLOGICAL | Sort::TIME)?;
+    let mut paths = HashMap::from([(head.id(), PathBuf::from(path))]);
+    for oid in walk {
+        if paths.is_empty() {
+            break;
+        }
+        let oid = oid?;
+        let Some(target) = paths.remove(&oid) else {
+            continue;
         };
-
-        // Include only commits where the file changed AND still exists (a
-        // deletion would have `cur == None` — not a restorable version).
-        if cur != parent && cur.is_some() {
-            out.push(CommitEntry {
-                hash: commit.id().to_string(),
-                message: commit.summary().unwrap_or("").to_string(),
-                author: commit.author().name().unwrap_or("").to_string(),
-                timestamp: commit.time().seconds() as u64,
-            });
-            if out.len() >= limit {
-                break;
+        let commit = repo.find_commit(oid)?;
+        let tree = commit.tree()?;
+        let Ok(current) = tree.get_path(&target) else {
+            continue;
+        };
+        let mut changed = true;
+        for (index, parent) in commit.parents().enumerate() {
+            let previous = parent.tree()?;
+            if let Ok(entry) = previous.get_path(&target) {
+                if index == 0 {
+                    changed = entry.id() != current.id();
+                }
+                paths.entry(parent.id()).or_insert_with(|| target.clone());
+                continue;
+            }
+            // Only pay for rename detection when this path first appears.
+            let mut diff = repo.diff_tree_to_tree(Some(&previous), Some(&tree), None)?;
+            diff.find_similar(Some(git2::DiffFindOptions::new().renames(true)))?;
+            let old = diff
+                .deltas()
+                .find(|d| {
+                    d.status() == git2::Delta::Renamed && d.new_file().path() == Some(&target)
+                })
+                .and_then(|d| d.old_file().path().map(Path::to_owned));
+            if let Some(old) = old {
+                paths.entry(parent.id()).or_insert(old);
+            } else if let Some((old, new)) = commit
+                .summary()
+                .and_then(|s| s.strip_prefix("Rename "))
+                .and_then(|s| s.split_once(" → "))
+            {
+                // Cortex may retitle a short note at the same time.
+                if (new == target.to_string_lossy()
+                    || new.starts_with(&format!("{} (", target.display())))
+                    && previous.get_path(Path::new(old)).is_ok()
+                    && tree.get_path(Path::new(old)).is_err()
+                {
+                    paths.entry(parent.id()).or_insert_with(|| old.into());
+                }
             }
         }
+        if changed && !visit(&commit, current.id()) {
+            break;
+        }
     }
+    Ok(())
+}
 
+#[test]
+fn merged_history_keeps_an_intermediate_remote_draft_across_a_rename() -> Result<()> {
+    let t = tempfile::tempdir()?;
+    let repo = open_or_init(t.path())?;
+    let sig = signature(&repo)?;
+    let commit =
+        |path: &str, text: &str, parents: &[&git2::Commit], message: &str| -> Result<git2::Oid> {
+            let mut b = repo.treebuilder(None)?;
+            b.insert(path, repo.blob(text.as_bytes())?, 0o100644)?;
+            let tree = repo.find_tree(b.write()?)?;
+            Ok(repo.commit(None, &sig, &sig, message, &tree, parents)?)
+        };
+    let base = repo.find_commit(commit("a.md", "base", &[], "base")?)?;
+    let local = repo.find_commit(commit("b.md", "base", &[&base], "rename")?)?;
+    let added = repo.find_commit(commit("a.md", "a paragraph", &[&base], "remote edit")?)?;
+    let removed = repo.find_commit(commit("a.md", "base", &[&added], "remote removal")?)?;
+    let merge = commit("b.md", "base", &[&local, &removed], "sync")?;
+    repo.reference("refs/heads/sync", merge, true, "test")?;
+    repo.set_head("refs/heads/sync")?;
+    let entries = get_note_history(&repo, "b.md", 100)?;
+    assert_eq!(entries.len(), 4);
+    assert_eq!(entries.iter().filter(|v| v.message == "base").count(), 1);
+    assert_eq!(
+        get_note_at(&repo, "b.md", &added.id().to_string())?,
+        "a paragraph"
+    );
+    Ok(())
+}
+
+pub fn get_note_history(repo: &Repository, path: &str, limit: usize) -> Result<Vec<CommitEntry>> {
+    let mut out = Vec::new();
+    walk_note(repo, path, |commit, _| {
+        out.push(CommitEntry {
+            hash: commit.id().to_string(),
+            message: commit.summary().unwrap_or("").to_string(),
+            author: commit.author().name().unwrap_or("").to_string(),
+            timestamp: commit.time().seconds() as u64,
+        });
+        out.len() < limit
+    })?;
     Ok(out)
 }
 
@@ -239,10 +305,21 @@ pub fn get_note_at(repo: &Repository, path: &str, hash: &str) -> Result<String> 
     let oid = git2::Oid::from_str(hash).map_err(AppError::Git)?;
     let commit = repo.find_commit(oid)?;
     let tree = commit.tree()?;
-    let entry = tree
-        .get_path(std::path::Path::new(path))
-        .map_err(|_| AppError::Other(format!("File not found in {hash}: {path}")))?;
-    let blob = repo.find_blob(entry.id())?;
+    // A previous occupant of today's filename can exist in the old commit.
+    // Prefer the blob identified by the move history in that case.
+    let mut blob_id = None;
+    walk_note(repo, path, |at, id| {
+        if at.id() == oid {
+            blob_id = Some(id);
+            false
+        } else {
+            true
+        }
+    })?;
+    let blob_id = blob_id.or_else(|| tree.get_path(Path::new(path)).ok().map(|entry| entry.id()));
+    let blob = repo.find_blob(
+        blob_id.ok_or_else(|| AppError::Other(format!("File not found in {hash}: {path}")))?,
+    )?;
     Ok(String::from_utf8_lossy(blob.content()).to_string())
 }
 
@@ -289,6 +366,9 @@ fn render_patch(diff: &git2::Diff<'_>) -> Result<String> {
 /// What a proposal would change: the diff from its merge-base with HEAD to
 /// its tip — i.e. exactly what applying it adds, whatever HEAD did since.
 pub fn get_branch_diff(repo: &Repository, branch_name: &str) -> Result<CommitDiff> {
+    if branch_name.starts_with(crate::intelligence::proposals::PREFIX) {
+        crate::intelligence::proposals::review(repo, branch_name)?;
+    }
     let tip = find_agent_branch(repo, branch_name)?;
     let head = repo.head()?.peel_to_commit()?;
     let base = repo.find_commit(repo.merge_base(head.id(), tip.id())?)?;
@@ -611,6 +691,9 @@ pub fn propose(repo: &Repository, name: &str, message: &str, paths: &[String], a
 /// it was pushed, on `origin`). A remote-only proposal gets a local branch
 /// first so the merge machinery is the same either way.
 pub fn apply_agent_branch(repo: &Repository, branch_name: &str) -> Result<()> {
+    if branch_name.starts_with(crate::intelligence::proposals::PREFIX) {
+        return crate::intelligence::proposals::apply(repo, branch_name);
+    }
     if repo.find_branch(branch_name, BranchType::Local).is_err() {
         let tip = find_agent_branch(repo, branch_name)?;
         repo.branch(branch_name, &tip, false)?;
@@ -655,6 +738,9 @@ pub fn apply_agent_branch(repo: &Repository, branch_name: &str) -> Result<()> {
 
 /// Drop a proposal without merging — local branch, remote copy, or both.
 pub fn discard_agent_branch(repo: &Repository, branch_name: &str) -> Result<()> {
+    if branch_name.starts_with(crate::intelligence::proposals::PREFIX) {
+        repo.find_branch(branch_name, BranchType::Local)?.delete()?; return Ok(());
+    }
     let local = repo.find_branch(branch_name, BranchType::Local);
     let remote = repo.find_branch(&format!("origin/{branch_name}"), BranchType::Remote).is_ok();
     match local {

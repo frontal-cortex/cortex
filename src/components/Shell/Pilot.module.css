@@ -1,0 +1,104 @@
+.panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-panel);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.panel :is(h3, p, ul, fieldset) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  line-height: 1.5;
+}
+.panel ul {
+  padding-left: 1.2em;
+}
+.panel :is(h3, strong, summary, legend) {
+  color: var(--text-primary);
+}
+.panel summary {
+  cursor: pointer;
+  padding: 6px 0;
+}
+.body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+.bar,
+.question {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.bar h3,
+.question > span {
+  margin-right: auto;
+}
+.question {
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-2);
+}
+.question > span {
+  flex: 1 1 180px;
+  color: var(--text-primary);
+}
+.panel label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 4px 0;
+}
+.panel label.stacked {
+  display: grid;
+  gap: 4px;
+}
+.panel :is(button, input[type="text"]) {
+  font: inherit;
+  color: inherit;
+  max-width: 100%;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: transparent;
+}
+.panel input[type="text"] {
+  width: 100%;
+  background: var(--bg-app);
+}
+.panel button {
+  cursor: pointer;
+}
+.panel :is(button:hover, button[aria-pressed="true"], button.primary) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--text-primary);
+}
+.panel button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.panel :is(button, input, summary):focus-visible {
+  outline: 2px solid var(--accent);
+}
+.panel [role="alert"] {
+  color: var(--text-primary);
+}
+@media (max-width: 600px) {
+  .panel {
+    padding: var(--space-3);
+  }
+  .panel :is(button, input[type="text"]) {
+    min-height: 40px;
+  }
+}

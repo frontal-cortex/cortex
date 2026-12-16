@@ -1,3 +1,4 @@
+import { confirmAction } from "../../lib/confirmAction";
 import {
   useState, useEffect, useRef, useMemo, useCallback, forwardRef, useImperativeHandle,
   KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode,
@@ -166,8 +167,8 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
 
   const handleDeleteFolder = useCallback(async (path: string) => {
     const name = path.replace(/\/$/, "").split("/").pop() ?? path;
-    if (!window.confirm(`Delete folder "${name}" and all notes inside? This cannot be undone.`)) return;
-    await commands.deleteFolder(path);
+    if (!await confirmAction(`Move all notes in "${name}" to Trash and remove the folder? Each note can be restored separately.`)) return;
+    try { await commands.deleteFolder(path); } catch (e) { window.alert(String(e)); }
     onRefresh();
   }, [onRefresh]);
 
@@ -273,7 +274,7 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
 
 
   const handleDeleteCollection = useCallback(async (name: string) => {
-    if (!window.confirm(`Move the collection "${name}" to the trash? Its rows, page and row templates go in one by one and can each be restored.`)) return;
+    if (!await confirmAction(`Move the collection "${name}" to the trash? Its rows, page and row templates go in one by one and can each be restored.`)) return;
     try { await commands.trashCollection(name); onRefresh(); } catch (e) { window.alert(String(e)); }
   }, [onRefresh]);
   const handleRenameCollection = useCallback(async (name: string) => {
@@ -1037,7 +1038,8 @@ function ProposalsSection({ agentBranches, onDiscardBranch, onReviewBranch }: {
 }) {
   if (agentBranches.length === 0) return null;
   return (
-    <div className={styles.gitSection}>
+    <details className={styles.gitSection}>
+      <summary>{agentBranches.length} suggested {agentBranches.length===1?"change":"changes"}</summary>
       {agentBranches.map((b) => (
         <div key={b.name} className={styles.agentBranch} title={`${b.name}${b.remote ? " (on origin)" : ""} · ${b.commit_count} commit${b.commit_count === 1 ? "" : "s"}`}>
           <span className={styles.agentDot}>●</span>
@@ -1046,7 +1048,7 @@ function ProposalsSection({ agentBranches, onDiscardBranch, onReviewBranch }: {
           <button className={styles.discardBtn} onClick={() => onDiscardBranch(b.name)} title="Discard proposal"><CloseIcon size={12} /></button>
         </div>
       ))}
-    </div>
+    </details>
   );
 }
 

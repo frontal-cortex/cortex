@@ -27,6 +27,8 @@ fn is_tiling_desktop() -> bool {
 fn desktop_only() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         commands::updates::update_config,
+        commands::background_reminders,
+        commands::save_personal_json,
         commands::clipboard::read_clipboard,
         commands::serve::serve_status,
         commands::serve::serve_set,
@@ -36,7 +38,16 @@ fn desktop_only() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sy
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--cortex-reminders")) {
+        if commands::run().is_err() {
+            eprintln!("Cortex could not check local reminders.");
+            std::process::exit(1);
+        }
+        return;
+    }
     let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_shell::init());

@@ -394,6 +394,10 @@ async fn invoke(State(inner): State<Shared>, UrlPath(cmd): UrlPath<String>, head
     if let Err(message) = check_paths(&args) {
         return error(StatusCode::BAD_REQUEST, message);
     }
+    if matches!(cmd.as_str(), "apply_agent_branch" | "discard_agent_branch") &&
+        args["branchName"].as_str().is_some_and(|name|name.starts_with("agent/cortex-ai-")) {
+        return error(StatusCode::FORBIDDEN, "Review organizer changes on the desktop.");
+    }
     // An edit made from a served device is committed with that person as the
     // author, when their Tailscale login is a member's email in
     // `.cortex/members.yaml`. Otherwise the commit is this machine's, as always.
@@ -402,6 +406,7 @@ async fn invoke(State(inner): State<Shared>, UrlPath(cmd): UrlPath<String>, head
             let message = args.get("message").and_then(|m| m.as_str()).unwrap_or("Update notes").to_string();
             let ctx = inner.ctx.clone();
             let done = tokio::task::spawn_blocking(move || -> Result<()> {
+                let _guard = ctx.organizer.lock().unwrap();
                 let root = ctx.vault_path()?;
                 let repo = git2::Repository::open(&root).map_err(AppError::Git)?;
                 cortex_core::git::stage_all_and_commit_as(&repo, &message, Some((&name, &email)))
@@ -416,7 +421,20 @@ async fn invoke(State(inner): State<Shared>, UrlPath(cmd): UrlPath<String>, head
     }
     let ctx = inner.ctx.clone();
     let name = cmd.clone();
-    let run = move || dispatch::dispatch(&ctx, &name, args);
+    let author = (cmd == "finish_commitment")
+        .then(|| identity.login.as_deref().and_then(|login| member_for(&inner.ctx, login)))
+        .flatten();
+    let principal = match identity.login {
+        Some(login) if inner.host_login.as_deref().is_some_and(|host|host.eq_ignore_ascii_case(&login)) => "owner".to_string(),
+        Some(login) => format!("login:{}",login.to_ascii_lowercase()),
+        None if name=="sync_personal" => return error(StatusCode::FORBIDDEN, "Personal sync requires a signed-in identity."),
+        None if name=="recent_completions" || name=="finish_commitment" => return error(StatusCode::FORBIDDEN, "Completing a task requires a signed-in identity."),
+        None => "paired".to_string(),
+    };
+    let run = move || {
+        let author = author.as_ref().map(|(name, email)| (name.as_str(), email.as_str()));
+        dispatch::dispatch_as(&ctx, &name, args, &principal, author)
+    };
     let result = match info.mode {
         Mode::Sync => {
             let _one_at_a_time = inner.serial.lock().await;

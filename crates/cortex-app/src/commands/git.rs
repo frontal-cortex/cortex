@@ -2,7 +2,7 @@
 use crate::ctx::AppCtx;
 use cortex_core::error::{AppError, Result};
 use cortex_core::git::{self, AgentBranch, CommitDiff, CommitEntry, VaultStatus};
-use cortex_core::note::{self, Note};
+
 
 fn open_repo(ctx: &AppCtx) -> Result<git2::Repository> {
     let guard = ctx.vault.0.lock().unwrap();
@@ -84,25 +84,6 @@ pub fn note_at(ctx: &AppCtx, path: String, hash: String) -> Result<String> {
     git::get_note_at(&repo, &path, &hash)
 }
 
-/// Restore a note to a previous version by writing the historical content back
-/// to the working file. Non-destructive: the current version stays in history,
-/// and this just creates a new working-tree state the user can commit.
-pub fn restore_note(ctx: &AppCtx, path: String, hash: String) -> Result<Note> {
-    let content = {
-        let repo = open_repo(ctx)?;
-        git::get_note_at(&repo, &path, &hash)?
-    };
-
-    let root = ctx.vault.0.lock().unwrap().clone().ok_or(AppError::NoVault)?;
-    let abs = root.join(&path);
-    std::fs::write(&abs, &content)?;
-
-    if let Some(db) = ctx.db.0.lock().unwrap().as_ref() {
-        let _ = cortex_core::index::index_file(&root, &abs, db);
-    }
-
-    note::parse_note(&path, &content)
-}
 pub fn list_agent_branches(ctx: &AppCtx) -> Result<Vec<AgentBranch>> {
     let repo = open_repo(ctx)?;
     git::list_agent_branches(&repo)
@@ -115,7 +96,10 @@ pub fn agent_branch_diff(ctx: &AppCtx, branch_name: String) -> Result<CommitDiff
 }
 pub fn apply_agent_branch(ctx: &AppCtx, branch_name: String) -> Result<()> {
     let repo = open_repo(ctx)?;
-    git::apply_agent_branch(&repo, &branch_name)
+    if branch_name.starts_with(cortex_core::intelligence::proposals::PREFIX) {
+        super::organize::require_propose(ctx)?;
+    }
+    crate::personal::moves::apply(ctx, &repo, &branch_name)
 }
 pub fn discard_agent_branch(ctx: &AppCtx, branch_name: String) -> Result<()> {
     let repo = open_repo(ctx)?;

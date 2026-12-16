@@ -29,3 +29,18 @@ export async function exportToFile(
     await commands.exportToFile(kind, target, dest);
   }
 }
+
+export async function exportPersonal(kind: "decisions" | "pilot", text: string) {
+  if (isDesktop()) {
+    const { invoke } = await import("./transport");
+    return invoke<boolean>("save_personal_json", { kind, text });
+  }
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  link.download = kind === "decisions" ? "decisions.json" : "cortex-30-day-check.json";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  return true;
+}

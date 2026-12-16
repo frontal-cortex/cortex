@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { commands, CommitEntry, Note } from "../../lib/commands";
+import { flushForHistory } from "../../hooks/useNotes";
+import { confirmAction } from "../../lib/confirmAction";
 import { lineDiff } from "../../lib/lineDiff";
 import { CheckIcon, ClockIcon } from "./icons";
 import { Modal, ModalHeader, modal } from "./Modal";
@@ -20,36 +22,67 @@ export function NoteHistoryModal({ path, current, onClose, onRestored }: Props) 
   const [selected, setSelected] = useState<string | null>(null);
   const [versionBody, setVersionBody] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [revision, setRevision] = useState("");
   const [restoring, setRestoring] = useState(false);
 
   useEffect(() => {
-    commands.noteHistory(path, HISTORY_LIMIT)
-      .then((v) => {
+    let stale = false;
+    setRevision("");
+    setVersions(null);
+    setSelected(null);
+    void flushForHistory(path)
+      .then(() => Promise.all([commands.noteHistory(path, HISTORY_LIMIT), commands.restoreRevision(path)]))
+      .then(([v, revision]) => {
+        if (stale) return;
+        setRevision(revision);
         setVersions(v);
-        if (v.length > 0) setSelected(v[0].hash);
+        if (v.length) setSelected(v[0].hash);
       })
-      .catch((e) => setError(String(e)));
+      .catch((e) => {
+        if (!stale) setError(String(e));
+      });
+    return () => {
+      stale = true;
+    };
   }, [path]);
 
   useEffect(() => {
     if (!selected) return;
+    let stale = false;
     setVersionBody(null);
-    commands.noteAt(path, selected)
-      .then(setVersionBody)
-      .catch((e) => setError(String(e)));
+    commands
+      .noteAt(path, selected)
+      .then((body) => {
+        if (!stale) setVersionBody(body);
+      })
+      .catch((e) => {
+        if (!stale) setError(String(e));
+      });
+    return () => {
+      stale = true;
+    };
   }, [path, selected]);
 
   useEffect(() => {
-    const h = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const h = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
   }, [onClose]);
 
   const handleRestore = async () => {
-    if (!selected) return;
+    if (!selected || !revision || versionBody === null) return;
+    if (
+      !(await confirmAction(
+        "Restore this version? Cortex will commit any uncommitted changes in this note first, even with auto-commit off. You can recover them in Version history.",
+      ))
+    )
+      return;
     setRestoring(true);
     try {
-      const restored = await commands.restoreNote(path, selected);
+      await flushForHistory(path);
+      const restored = await commands.restoreNote(path, selected, revision);
       onRestored(restored);
       onClose();
     } catch (e) {
@@ -68,10 +101,18 @@ export function NoteHistoryModal({ path, current, onClose, onRestored }: Props) 
   // quieter than the note's own text unless it changed.
   const fmEnd = diff && diff[0]?.text === "---" ? diff.findIndex((l, i) => i > 0 && l.text === "---") : -1;
   const selectedIndex = versions?.findIndex((v) => v.hash === selected) ?? -1;
-  const savedLabel = selectedIndex >= 0 ? `the version saved ${relTime(versions![selectedIndex].timestamp)}` : "this version";
+  const savedLabel =
+    selectedIndex >= 0 ? `the version saved ${relTime(versions![selectedIndex].timestamp)}` : "this version";
 
   return (
-    <Modal label="Version history" onClose={onClose} width={960} placement="center" layer={2000} className={styles.panel}>
+    <Modal
+      label="Version history"
+      onClose={onClose}
+      width={960}
+      placement="center"
+      layer={2000}
+      className={styles.panel}
+    >
       <ModalHeader icon={<ClockIcon size={15} />} title="Version history" meta={path} onClose={onClose} />
 
       <div className={styles.body}>
@@ -87,10 +128,15 @@ export function NoteHistoryModal({ path, current, onClose, onRestored }: Props) 
             <button
               key={v.hash}
               className={`${styles.versionRow} ${v.hash === selected ? styles.versionRowActive : ""}`}
-              onClick={() => setSelected(v.hash)}
+              onClick={() => {
+                if (v.hash !== selected) setVersionBody(null);
+                setSelected(v.hash);
+              }}
+              disabled={restoring}
             >
               <span className={styles.versionMsg}>
-                {i === 0 ? "Latest · " : ""}{v.message || "(no message)"}
+                {i === 0 ? "Latest · " : ""}
+                {v.message || "(no message)"}
               </span>
               <span className={styles.versionMeta}>
                 {v.author} · {relTime(v.timestamp)}
@@ -106,16 +152,26 @@ export function NoteHistoryModal({ path, current, onClose, onRestored }: Props) 
           {selected && (
             <div className={styles.detailBar}>
               <span className={styles.diffLegend}>
-                {unchanged
-                  ? <>No changes since {savedLabel}.</>
-                  : <>From <strong>{savedLabel}</strong> to the <strong>current note</strong></>}
+                {unchanged ? (
+                  <>No changes since {savedLabel}.</>
+                ) : (
+                  <>
+                    From <strong>{savedLabel}</strong> to the <strong>current note</strong>
+                  </>
+                )}
               </span>
               {/* Nothing to restore: a quiet statement of fact, not a
                   disabled primary that still reads as the page's action. */}
               {unchanged ? (
-                <span className={styles.current}><CheckIcon size={12} /> Current version</span>
+                <span className={styles.current}>
+                  <CheckIcon size={12} /> Current version
+                </span>
               ) : (
-                <button className={modal.primary} onClick={handleRestore} disabled={restoring}>
+                <button
+                  className={modal.primary}
+                  onClick={handleRestore}
+                  disabled={restoring || !revision || versionBody === null}
+                >
                   {restoring ? "Restoring…" : "Restore this version"}
                 </button>
               )}
@@ -130,14 +186,18 @@ export function NoteHistoryModal({ path, current, onClose, onRestored }: Props) 
                   <span
                     key={i}
                     className={
-                      l.type === "add" ? styles.added :
-                      l.type === "del" ? styles.removed :
-                      i <= fmEnd ? styles.meta :
-                      styles.context
+                      l.type === "add"
+                        ? styles.added
+                        : l.type === "del"
+                          ? styles.removed
+                          : i <= fmEnd
+                            ? styles.meta
+                            : styles.context
                     }
                   >
                     {l.type === "add" ? "+ " : l.type === "del" ? "- " : "  "}
-                    {l.text}{"\n"}
+                    {l.text}
+                    {"\n"}
                   </span>
                 ))}
               </pre>
@@ -190,5 +250,9 @@ function relTime(s: number) {
   if (d < 60) return "just now";
   if (d < 3600) return `${Math.floor(d / 60)}m ago`;
   if (d < 86400) return `${Math.floor(d / 3600)}h ago`;
-  return new Date(s * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  return new Date(s * 1000).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
 }

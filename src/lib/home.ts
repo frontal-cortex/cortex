@@ -82,3 +82,28 @@ export function greeting(hour: number): string {
   if (hour < 18) return "Good afternoon";
   return "Good evening";
 }
+
+import type { BriefItem, exposure } from "./brief";
+
+/** Keep today's first deadline or the user's explicit focus. Reserve space
+ * for late work before tomorrow's tasks. Expand either group in place. */
+export function homeAgenda(shown: ReturnType<typeof exposure>, today: string, focus?: string) {
+  const late = [...shown.overdue].sort((a,b) => a.priority-b.priority);
+  const due = shown.imminent.filter(i=>i.date===today);
+  const tomorrow = shown.imminent.slice(due.length);
+  const pinned=shown.cards.find(i=>(i.thread??i.id)===focus);
+  const first = pinned ?? due[0] ?? late[0] ?? tomorrow[0] ?? shown.cards[0];
+  const rest = (items:BriefItem[])=>items.filter(i=>i!==first);
+  const todayRows=rest(due);
+  const lateRows=rest(late);
+  const upcoming=rest(tomorrow);
+  const roomForLate=late.includes(first)?0:1;
+  const lateCount=Math.min(roomForLate,lateRows.length);
+  const dueCount=Math.min(2-lateCount,todayRows.length);
+  const nextCount=Math.max(0,2-dueCount-lateCount);
+  return {first,groups:[
+    {label:"due today",items:todayRows,count:dueCount},
+    {label:"overdue",items:lateRows,count:lateCount},
+    {label:"due tomorrow",items:upcoming,count:nextCount},
+  ]};
+}

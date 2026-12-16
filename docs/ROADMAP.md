@@ -1,5 +1,7 @@
 # Cortex Roadmap — toward Notion parity, the local-first way
 
+See the [Organizer guide](organizer.md) and [proactive Cortex implementation plan](intelligence.md) for capture, briefings, knowledge discovery and agent autonomy.
+
 This document tracks the features we want to build to make Cortex a credible
 Notion alternative **without ever betraying the project's ethos**. It is plain
 text, committed to the repo, and versioned like everything else — the plan is as

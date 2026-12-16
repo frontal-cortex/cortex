@@ -61,6 +61,7 @@ export default function App() {
         </>
       ) : (
         <Shell
+          key={vault.vault.path}
           vault={vault.vault}
           status={vault.status}
           agentBranches={vault.agentBranches}

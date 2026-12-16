@@ -47,6 +47,15 @@ pub struct CommandInfo {
 }
 
 pub const COMMANDS: &[CommandInfo] = &[
+    CommandInfo { name: "append_capture", mode: Mode::Sync, exposure: Exposure::Both },
+    CommandInfo { name: "sync_personal", mode: Mode::Blocking, exposure: Exposure::Both },
+    CommandInfo { name: "organize_read", mode: Mode::Blocking, exposure: Exposure::Both },
+    CommandInfo { name: "recent_completions", mode: Mode::Blocking, exposure: Exposure::Both },
+    CommandInfo { name: "finish_commitment", mode: Mode::Blocking, exposure: Exposure::Both },
+    CommandInfo { name: "organize_review", mode: Mode::Blocking, exposure: Exposure::Desktop },
+    CommandInfo { name: "organize_local", mode: Mode::Blocking, exposure: Exposure::Desktop },
+    CommandInfo { name: "read_brief", mode: Mode::Blocking, exposure: Exposure::Both },
+    CommandInfo { name: "save_weekly_summary", mode: Mode::Blocking, exposure: Exposure::Both },
     CommandInfo { name: "detect_agents", mode: Mode::Sync, exposure: Exposure::Both },
     CommandInfo { name: "list_comments", mode: Mode::Sync, exposure: Exposure::Both },
     CommandInfo { name: "add_comment", mode: Mode::Sync, exposure: Exposure::Both },
@@ -87,6 +96,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { name: "note_history", mode: Mode::Sync, exposure: Exposure::Both },
     CommandInfo { name: "note_authorship", mode: Mode::Sync, exposure: Exposure::Both },
     CommandInfo { name: "note_at", mode: Mode::Sync, exposure: Exposure::Both },
+    CommandInfo { name: "restore_revision", mode: Mode::Sync, exposure: Exposure::Both },
     CommandInfo { name: "restore_note", mode: Mode::Sync, exposure: Exposure::Both },
     CommandInfo { name: "list_agent_branches", mode: Mode::Sync, exposure: Exposure::Both },
     CommandInfo { name: "agent_branch_diff", mode: Mode::Sync, exposure: Exposure::Both },
@@ -197,8 +207,27 @@ fn json<T: serde::Serialize>(result: Result<T>) -> Result<Value> {
 /// Run `name` with `args`. `None` means the table has no such command; the
 /// caller decides what exposure it allows before calling.
 pub fn dispatch(ctx: &Arc<AppCtx>, name: &str, args: Value) -> Option<Result<Value>> {
+    dispatch_as(ctx,name,args,"owner",None)
+}
+pub(crate) fn dispatch_as(ctx:&Arc<AppCtx>,name:&str,args:Value,principal:&str,author:Option<(&str,&str)>)->Option<Result<Value>> {
     let _ = &args;
-    Some(match name {
+    let mutates_notes = matches!(name,
+        "append_capture" | "write_note" | "create_note" | "create_note_from_template" | "delete_note" |
+        "rename_note" | "move_note" | "duplicate_note" | "restore_note" | "restore_trashed" |
+        "set_cell" | "add_row" | "add_row_from_template" | "ensure_row" | "duplicate_row" |
+        "delete_row" | "delete_folder" | "save_weekly_summary" | "finish_commitment");
+    let _job = (mutates_notes || matches!(name, "recent_completions" | "organize_review" | "apply_agent_branch" | "discard_agent_branch" |
+        "git_sync" | "git_commit" | "open_vault" | "close_vault")).then(||ctx.organizer.lock().unwrap());
+    let result = match name {
+        "append_capture" => parse(name, args).and_then(|a| json(crate::commands::capture::append(ctx,a))),
+        "sync_personal" => parse(name,args).and_then(|a|crate::personal::sync(ctx,principal,a)),
+        "organize_read" => parse(name, args).and_then(|a| crate::commands::organize::read(ctx, a)),
+        "recent_completions" => parse(name,args).and_then(|a|crate::commands::finish::recent(ctx,principal,a)),
+        "finish_commitment" => parse(name, args).and_then(|a| json(crate::commands::finish::finish(ctx, principal, author, a))),
+        "organize_review" => parse(name, args).and_then(|a| crate::commands::organize::review(ctx, a)),
+        "organize_local" => parse(name, args).and_then(|a| crate::commands::organize::local(ctx, a)),
+        "read_brief" => parse(name, args).and_then(|a| json(crate::commands::brief::read(ctx,a))),
+        "save_weekly_summary" => parse(name, args).and_then(|a| json(crate::commands::brief::save(ctx,a))),
         "detect_agents" => json(Ok(crate::agents::detect_agents())),
         "list_comments" => (|| {
             #[derive(serde::Deserialize)]
@@ -425,12 +454,17 @@ pub fn dispatch(ctx: &Arc<AppCtx>, name: &str, args: Value) -> Option<Result<Val
             let a: Args = parse("note_at", args)?;
             json(crate::commands::git::note_at(ctx, a.path, a.hash))
         })(),
+        "restore_revision" => (|| {
+            #[derive(serde::Deserialize)]
+            struct Args { path: String }
+            let a: Args = parse("restore_revision", args)?;
+            json(crate::commands::restore::revision(ctx, &a.path))
+        })(),
         "restore_note" => (|| {
             #[derive(serde::Deserialize)]
-            #[serde(rename_all = "camelCase")]
-            struct Args { path: String, hash: String, }
+            struct Args { path: String, hash: String, revision: String }
             let a: Args = parse("restore_note", args)?;
-            json(crate::commands::git::restore_note(ctx, a.path, a.hash))
+            json(crate::commands::restore::restore(ctx, &a.path, &a.hash, &a.revision,author))
         })(),
         "list_agent_branches" => json(crate::commands::git::list_agent_branches(ctx)),
         "agent_branch_diff" => (|| {
@@ -953,5 +987,11 @@ pub fn dispatch(ctx: &Arc<AppCtx>, name: &str, args: Value) -> Option<Result<Val
             json(crate::commands::import::import_notion_upload(ctx, a.upload, a.into, a.dry_run))
         })(),
         _ => return None,
-    })
+    };
+    // The watcher deliberately filters the app's own writes. Notify every
+    // connected viewer after successful mutations, without sending note data.
+    if result.is_ok() && mutates_notes {
+        ctx.emit("brief://changed", ());
+    }
+    Some(result)
 }

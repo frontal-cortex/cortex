@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { VaultStatus } from "../../lib/commands";
-import { SearchIcon, GraphIcon, SyncIcon, TodayIcon, ChevronLeftIcon, ChevronRightIcon, PanelLeftIcon, TerminalIcon, MonkIcon, CommentIcon, SparkleIcon, MoreIcon } from "./icons";
+import { HomeIcon, SearchIcon, GraphIcon, SyncIcon, TodayIcon, ChevronLeftIcon, ChevronRightIcon, PanelLeftIcon, TerminalIcon, MonkIcon, CommentIcon, SparkleIcon, MoreIcon } from "./icons";
 import { capabilities } from "../../lib/host";
 import { shortcutFor, type ShortcutId } from "../../lib/keymap";
 import styles from "./TopBar.module.css";
@@ -22,6 +22,7 @@ interface Props {
   onSync: () => void;
   onOpenGraph: () => void;
   onOpenSwitcher: () => void;
+  onHome: () => void;
   onToday: () => void;
   /** A line into today's note without leaving the page you are on. */
   onQuickCapture: () => void;
@@ -45,7 +46,7 @@ interface Props {
 
 export function TopBar({
   vaultName, breadcrumb, pageTitle, status, syncing, hasRemote, canBack, canForward, onBack, onForward,
-  onSync, onOpenGraph, onOpenSwitcher, onToday, onQuickCapture,
+  onSync, onOpenGraph, onOpenSwitcher, onHome, onToday, onQuickCapture,
   leftOpen, rightOpen, onToggleLeft, onToggleRight, onToggleMonk,
   commentsOpen, unresolvedComments, hasNote, onToggleComments, appPage = false, onDone,
 }: Props) {
@@ -64,6 +65,9 @@ export function TopBar({
       <div className={styles.nav}>
         <button className={`${styles.action} ${leftOpen ? styles.actionOn : ""}`} onClick={onToggleLeft} title={`Toggle sidebar (${shortcutFor("toggle-sidebar")})`}>
           <PanelLeftIcon size={15} />
+        </button>
+        <button className={`${styles.action} ${styles.phoneHidden}`} onClick={onHome} aria-label="Home" title="Home and daily briefing">
+          <HomeIcon size={15} />
         </button>
         {/* A phone has no room for a back button with nowhere to go. */}
         <button className={`${styles.action} ${canBack ? "" : styles.phoneHidden}`} onClick={onBack} disabled={!canBack} title={`Back (${shortcutFor("back")})`}>
@@ -134,6 +138,7 @@ export function TopBar({
             the page (comments, sync, the graph) waits behind "…". */}
         <PhoneMore
           items={[
+            { label: "Home", icon: <HomeIcon size={15} />, run: onHome },
             { label: "Today's note", icon: <TodayIcon size={15} />, run: onToday },
             { label: "Quick capture", icon: <SparkleIcon size={15} />, run: onQuickCapture },
             ...(hasNote ? [{

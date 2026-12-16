@@ -1,11 +1,4 @@
-// What greets you when no note is open.
-//
-// It used to say "No note open — select a note from the sidebar, or press
-// Ctrl+N", which on a phone is a blank page, an invisible sidebar and a key
-// that isn't there. This is the same moment answered with somewhere to go: a
-// start page — the day, the three things you do most, what you were last
-// working on, the things you pinned, and every database as a card.
-import { ReactNode, useMemo } from "react";
+import { ReactNode, useMemo, useState, useContext, useRef, useCallback, useEffect } from "react";
 import { NoteEntry } from "../../lib/commands";
 import { relativeTime } from "../../lib/fileTree";
 import { homeDatabases, databaseSummary, jumpBackIn, greeting } from "../../lib/home";
@@ -13,12 +6,17 @@ import { folderLabel, noteName } from "../../lib/results";
 import { shortcutFor } from "../../lib/keymap";
 import { formatDate } from "../../lib/displayDate";
 import { useViewport } from "../../hooks/useViewport";
-import { TodayIcon, FilePlusIcon, DatabaseIcon, StarFilledIcon, FileIcon, SparkleIcon } from "./icons";
-import { Keys } from "./Kbd";
+import { TodayIcon, FilePlusIcon, DatabaseIcon, StarFilledIcon, FileIcon, PlusIcon } from "./icons";
+import { HomeNav, More, type Page } from "./HomeNav";
+import { OrganizerContext } from "../../hooks/useOrganizer";
+import { ChevronLeftIcon } from "./icons";
+import start from "./Start.module.css";
 import styles from "./HomeScreen.module.css";
 
 interface Props {
-  vaultName: string;
+  briefing: ReactNode;
+  organizer: ReactNode;
+  pilot: ReactNode;
   notes: NoteEntry[];
   favorites: string[];
   recent: string[];
@@ -42,19 +40,31 @@ function Section({ label, count, children }: { label: string; count?: number; ch
   );
 }
 
-/** Where a note lives, said the same way on every card: its folder, `notes`
- *  for the notes folder itself, `vault` for a file at the top. */
-function placeOf(path: string): string {
-  if (!path.includes("/")) return "vault";
-  return folderLabel(path) || path.split("/")[0];
-}
-
-export function HomeScreen({ vaultName, notes, favorites, recent, onOpen, onToday, onNew, onCapture }: Props) {
+export function HomeScreen({ briefing, organizer, pilot, notes, favorites, recent, onOpen, onToday, onNew, onCapture }: Props) {
   const byPath = useMemo(() => new Map(notes.map((n) => [n.path, n])), [notes]);
   const databases = useMemo(() => homeDatabases(notes), [notes]);
   const pinned = favorites.map((p) => byPath.get(p)).filter((n): n is NoteEntry => !!n);
   const latest = useMemo(() => jumpBackIn(notes, recent, favorites), [notes, recent, favorites]);
 
+  const m=useContext(OrganizerContext);
+  const [page,setPage]=useState<Page>("Home");
+  const container=useRef<HTMLDivElement>(null);
+  const go=useCallback((next:Page)=>{
+    setPage(next);
+    if(next==="Organizer")m?.setExpanded(true);
+    requestAnimationFrame(()=>{
+      container.current?.scrollTo(0,0);
+      if(!container.current?.contains(document.activeElement)) container.current?.querySelector<HTMLElement>("h1")?.focus({preventScroll:true});
+    });
+  },[m?.setExpanded]);
+  useEffect(()=>{
+    const home=()=>go("Home");
+    window.addEventListener("cortex:home",home);
+    return ()=>window.removeEventListener("cortex:home",home);
+  },[go]);
+  const home=page==="Home";
+  const first=latest[0]??pinned[0];
+  const resume=first?{title:noteName(first),open:()=>onOpen(first.path)}:undefined;
   const now = new Date();
   const date = formatDate(now, "long");
   const { isPhone } = useViewport();
@@ -65,27 +75,43 @@ export function HomeScreen({ vaultName, notes, favorites, recent, onOpen, onToda
       <span className={styles.noteText}>
         <span className={styles.noteTitle}>{noteName(note)}</span>
         <span className={styles.noteMeta}>
-          {[placeOf(note.path), note.modified ? relativeTime(note.modified) : ""].filter(Boolean).join(" · ")}
+          {[folderLabel(note.path), note.modified ? relativeTime(note.modified) : ""].filter(Boolean).join(" · ")}
         </span>
       </span>
     </button>
   );
 
+  const write=<div className={start.actions}>
+    <button className={start.write} title={shortcutFor("quick-capture")} onClick={onCapture}><PlusIcon size={18}/> Write something down…</button>
+    <button title={shortcutFor("today")} onClick={onToday}><TodayIcon size={16}/> Today’s note</button>
+    <button title={shortcutFor("new-note")} onClick={onNew}><FilePlusIcon size={16}/> New note</button>
+  </div>;
+  const noteTitle=(path:string)=>{const entry=byPath.get(path);return entry?noteName(entry):undefined};
   return (
-    <div className={styles.home}>
+    <HomeNav.Provider value={{page,go,resume,start:onNew,write,noteTitle}}>
+    <div ref={container} className={styles.home}>
       <div className={styles.inner}>
-        <header className={styles.header}>
-          <p className={styles.eyebrow}>{date} · {vaultName}</p>
-          <h1 className={styles.title}>{greeting(now.getHours())}</h1>
+        <header className={start.header}>
+          <div>
+            {home ? <p>{date}</p> : <button className={start.back} onClick={()=>go("Home")}><ChevronLeftIcon/> Home</button>}
+            <h1 tabIndex={-1}>{home?greeting(now.getHours()):page==="View all"?"Manage tasks":page==="Today"?"Task review":page==="Schedule"?"Briefing settings":page}</h1>
+          </div>
+          <More label="More on Home" text="More">
+            <button onClick={()=>go("All tasks")}>All tasks</button>
+            <button onClick={()=>go("Today")}>Task review</button>
+            <button onClick={()=>go("Weekly review")}>Weekly review</button>
+            <button onClick={()=>go("Decisions")}>Decisions</button>
+            <button onClick={()=>go("Organizer")}>Organizer</button>
+            <hr/>
+            <button onClick={()=>go("Schedule")}>Briefing settings</button>
+            <button onClick={()=>go("30-day check")}>30-day check</button>
+          </More>
         </header>
-
-        <div className={styles.actions}>
-          <Action icon={<TodayIcon size={18} />} label="Today" hint="Your daily note" keys={shortcutFor("today")} onClick={onToday} />
-          <Action icon={<SparkleIcon size={18} />} label="Capture" hint="A line to today" keys={shortcutFor("quick-capture")} onClick={onCapture} />
-          <Action icon={<FilePlusIcon size={18} />} label="New note" hint="A blank page" keys={shortcutFor("new-note")} onClick={onNew} />
-        </div>
-
-        <Section label="Jump back in">
+        {briefing}
+        {page==="Organizer" && organizer}
+        {pilot}
+        {home && <>
+        <Section label="Recent notes">
           {latest.length ? [<div key="g" className={`${styles.noteGrid} ${styles.recentGrid}`}>{latest.map((n) => noteCard(n, <FileIcon size={15} />))}</div>] : []}
         </Section>
 
@@ -110,22 +136,9 @@ export function HomeScreen({ vaultName, notes, favorites, recent, onOpen, onToda
             </div>,
           ] : []}
         </Section>
+        </>}
       </div>
     </div>
-  );
-}
-
-function Action({ icon, label, hint, keys, onClick }: {
-  icon: ReactNode; label: string; hint: string; keys: string; onClick: () => void;
-}) {
-  return (
-    <button className={styles.action} onClick={onClick}>
-      <span className={styles.actionIcon}>{icon}</span>
-      <span className={styles.actionText}>
-        <span className={styles.actionLabel}>{label}</span>
-        <span className={styles.actionHint}>{hint}</span>
-      </span>
-      <Keys combo={keys} className={styles.actionKeys} />
-    </button>
+    </HomeNav.Provider>
   );
 }
