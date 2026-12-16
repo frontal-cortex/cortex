@@ -1,3 +1,4 @@
+mod google;
 mod commands;
 mod host;
 
@@ -26,6 +27,7 @@ fn is_tiling_desktop() -> bool {
 /// through `host::route`.
 fn desktop_only() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
+        google::google_assistant,
         commands::updates::update_config,
         commands::background_reminders,
         commands::save_personal_json,

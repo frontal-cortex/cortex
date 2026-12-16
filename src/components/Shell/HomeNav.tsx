@@ -2,7 +2,7 @@ import { createContext, useEffect, useRef, type ReactNode } from "react";
 import styles from "./Start.module.css";
 import { ChevronDownIcon, MoreIcon } from "./icons";
 
-export type Page = "Home" | "All tasks" | "Today" | "View all" | "Hidden" | "Weekly review" | "Schedule" | "Decisions" | "Organizer" | "30-day check";
+export type Page = "Home" | "All tasks" | "Today" | "View all" | "Hidden" | "Weekly review" | "Schedule" | "Decisions" | "Organizer" | "30-day check" | "Google";
 export const HomeNav = createContext<{
   page: Page;
   go: (page:Page)=>void;

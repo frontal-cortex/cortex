@@ -15,6 +15,7 @@ import styles from "./HomeScreen.module.css";
 
 interface Props {
   briefing: ReactNode;
+  google?: ReactNode;
   organizer: ReactNode;
   pilot: ReactNode;
   notes: NoteEntry[];
@@ -40,7 +41,7 @@ function Section({ label, count, children }: { label: string; count?: number; ch
   );
 }
 
-export function HomeScreen({ briefing, organizer, pilot, notes, favorites, recent, onOpen, onToday, onNew, onCapture }: Props) {
+export function HomeScreen({ google, briefing, organizer, pilot, notes, favorites, recent, onOpen, onToday, onNew, onCapture }: Props) {
   const byPath = useMemo(() => new Map(notes.map((n) => [n.path, n])), [notes]);
   const databases = useMemo(() => homeDatabases(notes), [notes]);
   const pinned = favorites.map((p) => byPath.get(p)).filter((n): n is NoteEntry => !!n);
@@ -102,12 +103,14 @@ export function HomeScreen({ briefing, organizer, pilot, notes, favorites, recen
             <button onClick={()=>go("Weekly review")}>Weekly review</button>
             <button onClick={()=>go("Decisions")}>Decisions</button>
             <button onClick={()=>go("Organizer")}>Organizer</button>
+            {google && <button onClick={()=>go("Google")}>Gmail & Calendar</button>}
             <hr/>
             <button onClick={()=>go("Schedule")}>Briefing settings</button>
             <button onClick={()=>go("30-day check")}>30-day check</button>
           </More>
         </header>
         {briefing}
+        {google}
         {page==="Organizer" && organizer}
         {pilot}
         {home && <>

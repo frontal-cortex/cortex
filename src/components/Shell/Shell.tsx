@@ -1,6 +1,8 @@
+import { GooglePanel } from "./GooglePanel";
+import { useGoogle } from "../../hooks/useGoogle";
 import { confirmAction } from "../../lib/confirmAction";
 import { useState, useCallback, useEffect, useRef, CSSProperties, PointerEvent as ReactPointerEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
-import { listen } from "../../lib/transport";
+import { isDesktop, listen } from "../../lib/transport";
 import { commands, NoteEntry, VaultInfo, VaultStatus, AgentBranch, SyncOutcome, VaultChanged, Settings } from "../../lib/commands";
 import { parseWikiLink } from "../../lib/wikiLink";
 import { findShortcut, applyKeymapOverrides, shortcutFor, ShortcutId } from "../../lib/keymap";
@@ -185,6 +187,7 @@ export function Shell({
     currentPath: selectedPath, canBack, canForward,
     navigate: navTo, back, forward,
   } = useNavHistory();
+  const google = useGoogle(vault.path);
   const briefing = useBrief(vault.path, !selectedPath && !showGraph && !showSettings && !showMarketplace && !openTag);
   const passage = useRef<BriefItem | undefined>(undefined);
   const selectedPathRefForFocus = useRef(selectedPath);
@@ -968,6 +971,7 @@ export function Shell({
 
         {!selectedPath ? (
           <HomeScreen
+            google={isDesktop() ? <GooglePanel model={google} tasks={briefing.brief?.queue ?? []} /> : null}
             briefing={<Briefing model={briefing} reload={refresh} open={(path, item) => {
               passage.current = item;
               openNote(path);

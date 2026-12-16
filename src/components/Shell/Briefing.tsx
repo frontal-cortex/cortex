@@ -324,7 +324,7 @@ export function Briefing({ model, open, reload }: Props) {
         {(error||message||model.reminders.warning||!!brief?.skipped) && <div role="alert" className={start.feedback}>
           {error||message||model.reminders.warning||"Some notes couldn’t be read."} <button onClick={()=>setView("Schedule")}>Check briefing</button>
         </div>}
-      </> : view==="Organizer"||view==="30-day check"||view==="Decisions" ? null : !p.enabled ?
+      </> : view==="Google"||view==="Organizer"||view==="30-day check"||view==="Decisions" ? null : !p.enabled ?
       <section className={styles.panel}><h2>Daily tasks</h2><p>Show deadlines and follow-ups from your notes on Home.</p>
         <button className={styles.primary} onClick={()=>patch({enabled:true,paused:false})}>Show tasks</button>
       </section> : (
