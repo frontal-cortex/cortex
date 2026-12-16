@@ -106,7 +106,7 @@ pub fn agenda(api: &dyn Api, now: DateTime<Utc>) -> Result<Vec<Event>, String> {
     }
 }
 
-fn secondary(calendar: &str) -> Result<(), String> {
+pub(super) fn secondary(calendar: &str) -> Result<(), String> {
     let name = calendar
         .strip_suffix("@group.calendar.google.com")
         .unwrap_or_default();

@@ -26,6 +26,7 @@ trait Api {
     ) -> Res<Value>;
 }
 #[derive(Default, Serialize, Deserialize, Clone, Copy)]
+#[serde(default)]
 struct Permissions {
     mail: bool,
     agenda: bool,
@@ -137,6 +138,7 @@ pub enum Job {
         due: NaiveDate,
     },
     CreateCalendar,
+    ReleaseCalendar,
     Plan {
         title: String,
         start: String,
@@ -330,6 +332,10 @@ fn process(store: &Store, accounts: &mut Accounts, id: &str, job: Job) -> Res<()
             a.email =
                 auth::connect(store, false, "", "", &grant.scopes(), Some(id), |_| false)?.email;
             a.grant = grant;
+            if a.connected <= 0 {
+                a.connected = now.timestamp();
+                a.auto = false;
+            }
             if access != "refresh" {
                 a.auto = false;
             }
@@ -374,6 +380,7 @@ fn process(store: &Store, accounts: &mut Accounts, id: &str, job: Job) -> Res<()
                 a.mail_quota.record(&a.mail.warning, now.timestamp());
             }
             if a.auto
+                && a.agenda_quota.retry_at <= now.timestamp()
                 && a.grant.write
                 && a.agenda_error.is_empty()
                 && now.timestamp() - a.agenda_sync < 180
@@ -476,7 +483,7 @@ fn process(store: &Store, accounts: &mut Accounts, id: &str, job: Job) -> Res<()
 
 #[test]
 fn profile_upgrade_preserves_drafts_and_grants_without_guessing_writes() {
-    let data = json!({"email":"a@example.org","grant":{"mail":true,"modify":false,"agenda":false,"write":false},"mail":{"threads":{"t":{
+    let data = json!({"email":"a@example.org","grant":{"mail":true},"mail":{"threads":{"t":{
     "thread":"t","id":"id","at":1,"sender":"s","subject":"title","outgoing":false,"inbox":true,"partial":false,
     "decision":"done","correction":"","draft":"keep","hint":{"kind":"reply","urgent":false,"reason":"","evidence":"hello"}
     }}}});

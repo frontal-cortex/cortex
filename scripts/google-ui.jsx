@@ -1,3 +1,4 @@
+import { useGoogle } from "../src/hooks/useGoogle";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { GooglePanel } from "../src/components/Shell/GooglePanel";
@@ -122,6 +123,47 @@ async function test() {
   render();
   assert.match(el.textContent, /Connect a Google account/);
   console.log("Passed DOM interactions");
+  // Exercise the real hook with an in-flight native command, including an
+  // out-of-order response after Pause. No transport reaches a real account.
+  const sent = [];
+  let release, controller;
+  window.__TAURI_INTERNALS__ = {
+    invoke: async (name, { job, vault }) => {
+      assert.equal(name, "google_assistant");
+      assert.equal(vault, "test-vault");
+      sent.push(job.kind);
+      if (job.kind === "sync")
+        await new Promise((resolve) => {
+          release = resolve;
+        });
+      return { paused: job.kind === "pause", accounts: [account] };
+    },
+  };
+  function Harness() {
+    controller = useGoogle("test-vault");
+    return null;
+  }
+  flushSync(() => root.render(<Harness />));
+  await tick();
+  const run = (kind) => controller.call({ kind }, "123");
+  const first = run("sync");
+  const review = run("review");
+  assert.deepEqual(sent, ["status", "sync"]);
+  release();
+  assert.ok(await first);
+  assert.ok(await review);
+  assert.equal(sent.at(-1), "review");
+  const late = run("sync");
+  const blocked = run("review");
+  assert.ok(await run("pause"));
+  release();
+  await late;
+  assert.equal(await blocked, false);
+  await tick();
+  assert.equal(controller.paused, true);
+  assert.deepEqual(sent, ["status", "sync", "review", "sync", "pause"]);
+  root.unmount();
+  console.log("Passed sync queue, late responses and pause cancellation");
 }
 test().catch((e) => {
   console.error(e);

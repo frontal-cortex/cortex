@@ -14,6 +14,7 @@ export function useGoogle(vault: string) {
   const waiting = useRef(false);
   const edits = useRef(new Map<string, { message: string; text: string }>()).current;
   const retry = useRef(false);
+  const retried = useRef(false);
   const due = useRef(new Map<string, number>());
   const call = useCallback(
     async (job: Job, account?: string) => {
@@ -45,6 +46,7 @@ export function useGoogle(vault: string) {
         setError("A Google operation is running. Please retry when it finishes.");
         return false;
       }
+      const started = epoch.current;
       active.current = true;
       let done: (() => void) | undefined;
       if (job.kind === "sync")
@@ -61,10 +63,12 @@ export function useGoogle(vault: string) {
         }
         if (["connect", "consent", "resume", "filter", "rescan"].includes(job.kind)) due.current.clear();
         retry.current = false;
+        retried.current = false;
         if (job.kind === "disconnect" || job.kind === "filter" || job.kind === "recover_cache") {
           for (const k of edits.keys()) if (!account || k.startsWith(account + "/")) edits.delete(k);
         }
-        setView(next);
+        // A late response can predate a concurrent successful Pause.
+        if (started === epoch.current) setView(next);
         return true;
       } catch (e) {
         if (job.kind === "status") retry.current = true;
@@ -75,7 +79,7 @@ export function useGoogle(vault: string) {
             const fresh = await send({ kind: "status" });
             for (const k of edits.keys())
               if (!fresh.accounts.some((x) => k.startsWith(x.id + "/"))) edits.delete(k);
-            setView(fresh);
+            if (started === epoch.current) setView(fresh);
           } catch {}
         return false;
       } finally {
@@ -92,7 +96,10 @@ export function useGoogle(vault: string) {
   useEffect(() => {
     void latest.current({ kind: "status" });
     const retryTimer = setInterval(() => {
-      if (retry.current && !active.current) void latest.current({ kind: "status" });
+      if (retry.current && !retried.current && !active.current) {
+        retried.current = true;
+        void latest.current({ kind: "status" });
+      }
     }, 60000);
     return () => {
       epoch.current++;

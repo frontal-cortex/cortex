@@ -149,6 +149,11 @@ function Settings({ a, run }: { a: Account; run: Run }) {
               Enable private plans
             </button>
           )}
+          {a.grant.write && a.calendar && (
+            <button onClick={() => run({ kind: "release_calendar" }, "Check for a missing calendar?")}>
+              Recover missing calendar
+            </button>
+          )}
           {a.grant.write && !a.calendar && (
             <button
               onClick={() =>
@@ -369,7 +374,7 @@ function Thread({
           : a.rules[m.sender] && !m.outgoing
             ? "Your sender rule"
             : m.hint.reason}
-        {m.partial ? " · Snippet only" : ""}
+        {m.partial ? " · Partial message" : ""}
       </p>
       {m.hint.evidence && <blockquote>{m.hint.evidence}</blockquote>}
       <div>
@@ -554,9 +559,17 @@ function Workspace({ a, g, tasks }: { a: Account; g: Google; tasks: BriefItem[] 
   // Google and journal writes are confirmed in the native command.
   const run: Run = async (job, ask) => {
     const native =
-      ["task", "plan", "create_calendar", "retry", "undo", "change", "automation", "disconnect"].includes(
-        job.kind,
-      ) ||
+      [
+        "task",
+        "plan",
+        "create_calendar",
+        "release_calendar",
+        "retry",
+        "undo",
+        "change",
+        "automation",
+        "disconnect",
+      ].includes(job.kind) ||
       (job.kind === "consent" && ["calendar", "modify"].includes(String(job.access)));
     return native || !ask || (await confirmAction(ask)) ? g.call(job, a.id) : false;
   };
@@ -584,7 +597,7 @@ function Workspace({ a, g, tasks }: { a: Account; g: Google; tasks: BriefItem[] 
         <p role="alert">{a.skipped} unreadable or oversized threads skipped. Check Gmail or rescan.</p>
       )}
       {a.warning && <p role="alert">{a.warning}</p>}
-      {a.agenda_error && <p role="alert">{a.agenda_error}</p>}
+      {a.agenda_error && a.agenda_error !== a.warning && <p role="alert">{a.agenda_error}</p>}
       {a.auto_note && <p>{a.auto_note}</p>}
       <nav>
         {["Review", "Agenda", "Activity", "Account"].map((t) => (
@@ -615,7 +628,14 @@ function Workspace({ a, g, tasks }: { a: Account; g: Google; tasks: BriefItem[] 
               ))
             )}
             {a.history
-              .filter((c) => c.kind === "event" && c.revision && !c.undone && Date.parse(c.end) > Date.now())
+              .filter(
+                (c) =>
+                  c.kind === "event" &&
+                  c.revision &&
+                  !c.retired &&
+                  !c.undone &&
+                  Date.parse(c.end) > Date.now(),
+              )
               .map((c) => (
                 <p key={c.key}>
                   Planned here · {when(c.start)} · {c.title} (last saved)
@@ -639,7 +659,9 @@ function Workspace({ a, g, tasks }: { a: Account; g: Google; tasks: BriefItem[] 
                   {c.thread && (
                     <p>{a.threads.find((m) => m.thread === c.thread)?.subject || "Gmail thread"}</p>
                   )}
-                  {c.undone ? (
+                  {c.retired ? (
+                    "Previous calendar · check Google for its final state"
+                  ) : c.undone ? (
                     c.revision ? (
                       "Undone"
                     ) : (
@@ -713,7 +735,9 @@ function Workspace({ a, g, tasks }: { a: Account; g: Google; tasks: BriefItem[] 
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
-                <span>{list.length} threads</span>
+                <span>
+                  {list.length} {list.length === 1 ? "thread" : "threads"}
+                </span>
                 <button onClick={() => run({ kind: "sync" })}>Sync now</button>
                 <button onClick={() => run({ kind: "rescan" })}>Rescan</button>
               </div>

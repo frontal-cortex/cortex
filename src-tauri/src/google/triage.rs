@@ -173,7 +173,7 @@ pub fn classify(
         r"mandar|mándame|revisar|revisa|firmar|firma|aprobar|pagar|completar|compartir)\b"
     ));
     // A disclaimer or quoted cancellation does not erase the next request.
-    let actionable = request || deadline || promise;
+    let actionable = request || deadline || promise || question;
     if !actionable
         && has(pattern!(
             r"\b(no (action|reply|response) (is )?(needed|required)|no need to (respond|reply)|",
@@ -226,7 +226,10 @@ pub fn classify(
     }
 
     let due = when(&content, sent, plan);
-    if plan && !invoice && !promise && due.is_some_and(|date| date < today) {
+    let work = deadline
+        || has(pattern!(r"\b(action required|acción requerida)\b"))
+        || (task && (request || due.is_some()));
+    if plan && !invoice && !promise && !work && !request && due.is_some_and(|date| date < today) {
         result.reason = "The proposed date has passed".into();
         return result;
     }
@@ -246,13 +249,10 @@ pub fn classify(
         return result;
     } else if invoice {
         ("action", "Review the invoice and verify its payment status")
+    } else if work {
+        ("action", "The sender requests work or mentions a deadline")
     } else if plan {
         ("meeting", "Check the proposed plan against your calendar")
-    } else if deadline
-        || has(pattern!(r"\b(action required|acción requerida)\b"))
-        || (task && (request || due.is_some()))
-    {
-        ("action", "The sender requests work or mentions a deadline")
     } else if request || question {
         ("reply", "The sender appears to expect a response")
     } else {
@@ -520,6 +520,35 @@ fn footer_and_cancellations_do_not_hide_requests() {
             matches!(h.kind.as_str(), "reply" | "action" | "meeting"),
             "{text}: {}",
             h.kind
+        );
+    }
+}
+
+#[test]
+fn overdue_deliverables_and_cancellation_questions_survive() {
+    let monday = NaiveDate::from_ymd_opt(2026, 12, 14).unwrap();
+    let saturday = NaiveDate::from_ymd_opt(2026, 12, 19).unwrap();
+    for text in [
+        "Could you send the meeting slides by Friday?",
+        "Please send the contract by Friday for the meeting",
+        "¿Puedes enviar la propuesta para el viernes para la reunión?",
+    ] {
+        for sent in [true, false] {
+            let h = classify("", text, sent, monday, saturday);
+            assert_eq!(h.kind, if sent { "waiting" } else { "action" }, "{text}");
+            assert!(h.urgent, "{text}");
+        }
+    }
+    for text in [
+        "The meeting was cancelled. What time works for you tomorrow?",
+        "Se canceló la reunión. ¿Qué hora te viene bien mañana?",
+        "Invoice paid. What time works tomorrow?",
+        "What time works tomorrow? Unsubscribe",
+    ] {
+        let h = classify("", text, false, monday, monday);
+        assert!(
+            !matches!(h.kind.as_str(), "information" | "digest"),
+            "{text}"
         );
     }
 }

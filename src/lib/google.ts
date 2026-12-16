@@ -69,6 +69,7 @@ export interface Account {
     revision: string;
     undone: boolean;
     undo_pending: boolean;
+    retired: boolean;
     automatic: boolean;
     title: string;
     thread: string;

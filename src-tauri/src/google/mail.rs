@@ -158,6 +158,66 @@ fn participants(thread: &Value) -> String {
         .join("\n")
         .to_lowercase()
 }
+fn message_text(m: &Value) -> (String, bool) {
+    let body = plain(&m["payload"]);
+    let partial = body.is_none();
+    let snippet = value(m, "snippet")
+        .replace("&#39;", "'")
+        .replace("&#x27;", "'")
+        .replace("&apos;", "'")
+        .replace("&quot;", "\"")
+        .replace("&nbsp;", " ")
+        .replace("&gt;", ">")
+        .replace("&lt;", "<")
+        .replace("&amp;", "&");
+    let text = body.as_deref().unwrap_or(&snippet);
+    let trimmed = text
+        .lines()
+        .take_while(|line| {
+            let s = line.trim();
+            !(s.starts_with('>')
+                || s == "--"
+                || s.ends_with("wrote:")
+                || s.ends_with("escribió:")
+                || s.starts_with("-----Original Message"))
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let content = trimmed.chars().take(10000).collect::<String>();
+
+    let partial = partial || text.lines().count() > trimmed.lines().count();
+    (content, partial)
+}
+
+// A quick acknowledgement may arrive before the first scan. Inspect the
+// preceding inbound run, stopping at our reply or a previously reviewed ID.
+fn earlier_request(t: &Value, latest: &str, old: Option<&Mail>, today: NaiveDate) -> bool {
+    let mut rows = t["messages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|v| !["DRAFT", "SPAM", "TRASH"].iter().any(|l| label(v, l)))
+        .collect::<Vec<_>>();
+    rows.sort_by_key(|v| value(v, "internalDate").parse::<i64>().unwrap_or(0));
+    rows.into_iter()
+        .rev()
+        .filter(|v| v["id"] != latest)
+        .take(4)
+        .take_while(|v| {
+            !label(v, "SENT") && !old.is_some_and(|o| v["id"] == o.id && o.decision == "done")
+        })
+        .any(|v| {
+            let sent = value(v, "internalDate")
+                .parse::<i64>()
+                .ok()
+                .and_then(DateTime::from_timestamp_millis)
+                .map(|t| t.with_timezone(&Local).date_naive())
+                .unwrap_or(today);
+            let hint =
+                triage::classify(header(v, "Subject"), &message_text(v).0, false, sent, today);
+            !matches!(hint.kind.as_str(), "information" | "digest")
+        })
+}
 pub(super) fn parse(
     thread: &Value,
     old: Option<&Mail>,
@@ -209,31 +269,7 @@ pub(super) fn parse(
         .with_timezone(&Local)
         .date_naive();
     let subject = clean(header(m, "Subject"), 220);
-    let body = plain(&m["payload"]);
-    let partial = body.is_none();
-    let snippet = value(m, "snippet")
-        .replace("&#39;", "'")
-        .replace("&#x27;", "'")
-        .replace("&apos;", "'")
-        .replace("&quot;", "\"")
-        .replace("&nbsp;", " ")
-        .replace("&gt;", ">")
-        .replace("&lt;", "<")
-        .replace("&amp;", "&");
-    let text = body.as_deref().unwrap_or(&snippet);
-    let trimmed = text
-        .lines()
-        .take_while(|line| {
-            let s = line.trim();
-            !(s.starts_with('>')
-                || s == "--"
-                || s.ends_with("wrote:")
-                || s.ends_with("escribió:")
-                || s.starts_with("-----Original Message"))
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    let content = trimmed.chars().take(10000).collect::<String>();
+    let (content, partial) = message_text(m);
     let mut hint = triage::classify(&subject, &content, outgoing, sent, today);
     // Cache future transitions at parse time. They contain only the same short
     // evidence, never the source body. Waiting can mature without a new email.
@@ -267,6 +303,12 @@ pub(super) fn parse(
         hint.draft = None;
         later = None;
         hint.reason = "Mailing list".into()
+    }
+    if !outgoing && hint.kind == "information" && earlier_request(thread, id, old, today) {
+        hint.kind = "action".into();
+        hint.reason = "An earlier message may still need a response. Check the full thread.".into();
+        hint.evidence.clear();
+        hint.draft = None;
     }
     let same = old.filter(|o| o.id == id);
     Ok(Some(Mail {
@@ -647,6 +689,16 @@ mod tests {
         assert!(parse(&t, None, &["hidden@domain.org".into()], day(14))
             .unwrap()
             .is_none());
+    }
+    #[test]
+    fn acknowledgement_in_same_batch_keeps_earlier_request_visible() {
+        let mut t = thread("2", "Thanks.", false);
+        let mut prior = thread("1", "Please sign by Friday.", false)["messages"][0].clone();
+        prior["internalDate"] = json!("1");
+        t["messages"].as_array_mut().unwrap().push(prior);
+        let m = parse(&t, None, &[], day(14)).unwrap().unwrap();
+        assert_eq!(m.hint.kind, "action");
+        assert!(m.hint.draft.is_none());
     }
     #[test]
     fn retained_reminders_and_drafts_outlive_old_mail() {

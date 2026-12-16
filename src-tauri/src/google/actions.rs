@@ -17,6 +17,7 @@ pub(super) struct Change {
     undone: bool,
     automatic: bool,
     undo_pending: bool,
+    retired: bool,
 }
 fn digest(s: &str) -> String {
     hex::encode(Sha256::digest(s.as_bytes()))
@@ -43,7 +44,8 @@ fn slot(start: &str, minutes: i64, now: DateTime<Local>) -> Res<(String, String)
     Ok((from.to_rfc3339(), to.to_rfc3339()))
 }
 fn reviewed_focus(c: &Change) -> bool {
-    if c.kind != "event"
+    if c.retired
+        || c.kind != "event"
         || c.title != "Focus"
         || c.automatic
         || c.revision.is_empty()
@@ -62,6 +64,7 @@ fn reviewed_focus(c: &Change) -> bool {
 }
 pub(super) fn eligible(a: &Account, now: i64) -> bool {
     !a.calendar.is_empty()
+        && a.connected > 0
         && now - a.connected >= 14 * 86400
         && a.history
             .iter()
@@ -94,12 +97,15 @@ pub(super) fn automatic(
     };
     if a.history
         .iter()
-        .any(|c| c.kind == "event" && c.start == start.to_rfc3339())
+        .any(|c| !c.retired && c.kind == "event" && c.start == start.to_rfc3339())
     {
         return Ok(());
     }
     let end = start + Duration::minutes(30);
     if let Err(e) = calendar::check_free(api, &a.calendar, &start.to_rfc3339(), &end.to_rfc3339()) {
+        if e == http::QUOTA {
+            a.agenda_quota.record(&e, now.timestamp());
+        }
         a.auto_note = format!("{} · Focus skipped. {e}", now.date_naive());
         return Ok(());
     }
@@ -173,7 +179,7 @@ fn plan(
 }
 fn write_event(a: &mut Account, api: &dyn Api, index: usize) -> Res<()> {
     let c = &mut a.history[index];
-    if c.kind != "event" || !c.revision.is_empty() || c.undone {
+    if c.retired || c.kind != "event" || !c.revision.is_empty() || c.undone {
         return Err("Already handled.".into());
     }
     c.revision = calendar::insert(api, &a.calendar, &c.key, &c.title, &c.start, &c.end)?;
@@ -202,10 +208,11 @@ pub(super) fn approval(a: Option<&Account>, job: &Job) -> Res<Option<String>> {
       Job::Consent{access} if access=="modify"=>"Authorize Gmail label and archive changes? Google's permission also grants sending. Cortex blocks sending in its client.".into(),
       Job::Consent{access} if access=="calendar"=>"Authorize reading availability and managing app-created calendars?".into(),
       Job::Disconnect=>"Disconnect and erase this local account, drafts and undo history? Google may revoke all access for this account in the same project. Exported tasks and Google changes remain.".into(),
+      Job::ReleaseCalendar=>"Check whether the Cortex calendar is missing and unlink it if Google cannot find it? This disables automatic focus and permanently retires retry and undo for the old calendar. No calendars or events will be deleted.".into(),
       Job::CreateCalendar=>format!("Create a separate Cortex calendar using Google's default sharing settings? {}",if a.creating{"Check Google first. A previous attempt may already have succeeded."}else{""}),
       Job::Change{thread,message,archive,category,inbox}=>{
         let m=source(thread,message)?;
-        let change=if *archive{format!("Archive {} messages (one undo per message)",inbox.len())}else{format!("Label the latest message Cortex/{category}")};
+        let change=if *archive{format!("Archive {} {} (one undo per message)",inbox.len(), if inbox.len()==1{"message"}else{"messages"})}else{format!("Label the latest message Cortex/{category}")};
         format!("{change}? Simultaneous Gmail edits can conflict.\n\n{}\n{}",m.sender,m.subject)
       }
       Job::Task{thread,message,title,due}=>{
@@ -228,6 +235,28 @@ pub(super) fn approval(a: Option<&Account>, job: &Job) -> Res<Option<String>> {
     Ok(Some(format!("{}\n\n{desc}", a.email)))
 }
 
+// Only detach after an explicit confirmation and a missing-resource response.
+// Old receipts stay visible, but can never act against the replacement.
+fn release_missing(a: &mut Account, api: &dyn Api) -> Res<()> {
+    calendar::secondary(&a.calendar)?;
+    let probe = format!("/calendar/v3/calendars/{}?fields=id", a.calendar);
+    match api.request("GET", &probe, None, None) {
+        Ok(_) => return Err("The Cortex calendar still exists. No changes made.".into()),
+        Err(e) if e == "HTTP 404" || e == "HTTP 410" => {}
+        Err(e) => return Err(e),
+    }
+    for c in &mut a.history {
+        if c.kind == "event" {
+            c.retired = true;
+        }
+    }
+    a.auto = false;
+    a.auto_note.clear();
+    a.creating = false;
+    a.calendar.clear();
+    Ok(())
+}
+
 pub(super) fn act(
     store: &Store,
     accounts: &mut Accounts,
@@ -238,6 +267,7 @@ pub(super) fn act(
     let a = accounts.get_mut(id).unwrap();
     let now = Local::now();
     match job {
+        Job::ReleaseCalendar if a.grant.write => release_missing(a, api)?,
         Job::CreateCalendar if a.grant.write && a.calendar.is_empty() => {
             a.creating = true;
             store.save(accounts)?;
@@ -377,7 +407,7 @@ pub(super) fn act(
             let c = a
                 .history
                 .get_mut(index)
-                .filter(|c| c.key == key && !c.undone && !c.revision.is_empty())
+                .filter(|c| c.key == key && !c.retired && !c.undone && !c.revision.is_empty())
                 .ok_or("Cannot undo this change.")?;
             if c.kind == "event" {
                 if calendar::prepare_undo(api, &a.calendar, &c.key, &c.revision)? {
@@ -469,6 +499,55 @@ fn reconcile(a: &mut Account, api: &dyn Api, index: usize) -> Res<bool> {
 mod tests {
     use super::*;
     use std::cell::RefCell;
+    #[test]
+    fn lost_calendar_recovery_preserves_mail_and_never_redirects_old_retries() {
+        struct Probe(Res<Value>);
+        impl Api for Probe {
+            fn request(
+                &self,
+                method: &str,
+                path: &str,
+                _: Option<Value>,
+                _: Option<&str>,
+            ) -> Res<Value> {
+                assert_eq!(method, "GET");
+                assert_eq!(
+                    path,
+                    "/calendar/v3/calendars/lost@group.calendar.google.com?fields=id"
+                );
+                self.0.clone()
+            }
+        }
+        let mut a = Account {
+            calendar: "lost@group.calendar.google.com".into(),
+            auto: true,
+            history: vec![
+                Change {
+                    kind: "event".into(),
+                    ..Default::default()
+                },
+                Change {
+                    kind: "archive".into(),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        for response in [
+            Ok(json!({})),
+            Err(http::QUOTA.into()),
+            Err("HTTP 403".into()),
+        ] {
+            assert!(release_missing(&mut a, &Probe(response)).is_err());
+            assert!(a.auto && !a.history[0].retired);
+        }
+        let missing = Probe(Err("HTTP 404".into()));
+        release_missing(&mut a, &missing).unwrap();
+        assert!(a.calendar.is_empty() && !a.auto);
+        assert!(a.history[0].retired && !a.history[1].retired);
+        a.calendar = "new@group.calendar.google.com".into();
+        assert!(write_event(&mut a, &missing, 0).is_err());
+    }
     struct Gmail(RefCell<Value>);
     impl Api for Gmail {
         fn request(
@@ -574,6 +653,7 @@ mod tests {
         let a = Account::default();
         for job in [
             Job::CreateCalendar,
+            Job::ReleaseCalendar,
             Job::Automation { enable: true },
             Job::Consent {
                 access: "modify".into(),
@@ -605,8 +685,10 @@ mod tests {
                 ..Default::default()
             })
         }
+        assert!(!eligible(&a, 100 * 86400));
+        a.connected = 1;
         assert!(!eligible(&a, 13 * 86400));
-        assert!(eligible(&a, 14 * 86400));
+        assert!(eligible(&a, 14 * 86400 + 1));
         a.history[1].undone = true;
         assert!(!eligible(&a, 15 * 86400));
     }

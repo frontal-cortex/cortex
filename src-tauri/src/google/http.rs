@@ -60,6 +60,9 @@ fn allowed(g: Permissions, cal: &str, method: &str, path: &str, etag: Option<&st
     if base == "/calendar/v3/freeBusy" {
         return method == "POST";
     }
+    if method == "GET" && path == format!("/calendar/v3/calendars/{cal}?fields=id") {
+        return calendar::secondary(cal).is_ok();
+    }
     let events = format!("/calendar/v3/calendars/{cal}/events");
     if method == "POST" {
         return path == format!("{events}?sendUpdates=none");
@@ -229,6 +232,16 @@ fn no_send_trash_or_foreign_calendar() {
         "/calendar/v3/calendars/id@group.calendar.google.com/events/a1234?sendUpdates=none",
         None
     ));
+    let probe = format!("/calendar/v3/calendars/{c}?fields=id");
+    assert!(allowed(p, c, "GET", &probe, None));
+    assert!(!allowed(
+        p,
+        "other@group.calendar.google.com",
+        "GET",
+        &probe,
+        None
+    ));
+    assert!(!allowed(p, c, "DELETE", &probe, None));
     let modify = "/gmail/v1/users/me/messages/a1234/modify";
     assert!(allowed(p, c, "POST", modify, None));
     p.modify = false;
