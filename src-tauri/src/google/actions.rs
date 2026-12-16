@@ -182,7 +182,15 @@ fn write_event(a: &mut Account, api: &dyn Api, index: usize) -> Res<()> {
     if c.retired || c.kind != "event" || !c.revision.is_empty() || c.undone {
         return Err("Already handled.".into());
     }
-    c.revision = calendar::insert(api, &a.calendar, &c.key, &c.title, &c.start, &c.end)?;
+    c.revision = calendar::insert(
+        api,
+        &a.calendar,
+        &c.key,
+        &c.title,
+        &c.start,
+        &c.end,
+        Utc::now,
+    )?;
     Ok(())
 }
 // Native confirmation is required even if a renderer invokes the command directly.
@@ -226,9 +234,9 @@ pub(super) fn approval(a: Option<&Account>, job: &Job) -> Res<Option<String>> {
       Job::Automation{enable:true}=>"Allow one private Focus plan every free weekday at 10:00–10:30 local time while this desktop vault is running?".into(),
       Job::Retry{index,key}|Job::Undo{index,key}=>{
         let c=a.history.get(*index).filter(|c|&c.key==key).ok_or("Unknown change")?;
-        let verb=if matches!(job,Job::Retry{..}){"Check and create if missing"}else{"Undo"};
+        let question=if matches!(job,Job::Retry{..}){"Check this plan and create it only if missing and still in the future?".into()}else{format!("Undo this {} change?",c.kind)};
         let subject=a.mail.threads.get(&c.thread).map_or("",|m|m.subject.as_str());
-        format!("{verb} this {} change?\n\n{} {} {subject}",c.kind,c.title,c.start)
+        format!("{question}\n\n{} {} {subject}",c.title,c.start)
       }
       _=>return Ok(None)
     };
@@ -282,17 +290,10 @@ pub(super) fn act(
             minutes,
         } => plan(store, accounts, id, api, title, start, minutes, false)?,
         Job::Retry { index, key } => {
-            let c = a
-                .history
+            a.history
                 .get(index)
                 .filter(|c| c.key == key)
                 .ok_or("Unknown change")?;
-            if c.start
-                .parse::<DateTime<chrono::FixedOffset>>()
-                .is_ok_and(|s| s.timestamp() <= now.timestamp())
-            {
-                return Err("Time passed. Check Google Calendar.".into());
-            }
             write_event(a, api, index)?;
         }
         Job::Open {

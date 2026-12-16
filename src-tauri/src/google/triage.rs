@@ -170,10 +170,18 @@ pub fn classify(
     ));
     let task = has(pattern!(
         r"\b(send|review|provide|share|sign|approve|pay|submit|complete|check|enviar|envíame|",
-        r"mandar|mándame|revisar|revisa|firmar|firma|aprobar|pagar|completar|compartir)\b"
+        r"mandar|mándame|revisar|revisa|firmar|firma|aprobar|pagar|completar|compartir|",
+        r"reschedule|rebook|reprogramar|reprograma|envía|manda)\b"
+    ));
+    let due = when(&content, sent, plan);
+    let work = deadline
+        || has(pattern!(r"\b(action required|acción requerida)\b"))
+        || (task && (request || due.is_some()));
+    let cancelled = has(pattern!(
+        r"\b(cancelled|canceled|cancelad[ao]|se canceló)\b"
     ));
     // A disclaimer or quoted cancellation does not erase the next request.
-    let actionable = request || deadline || promise || question;
+    let actionable = work || request || promise || question;
     if !actionable
         && has(pattern!(
             r"\b(no (action|reply|response) (is )?(needed|required)|no need to (respond|reply)|",
@@ -181,7 +189,7 @@ pub fn classify(
             r"canceled|cancelad[ao])\b"
         ))
     {
-        if has(pattern!(r"\b(cancelled|canceled|cancelad[ao])\b"))
+        if cancelled
             && has(pattern!(
                 r"\b(please|call|urgently|por favor|llama|urgente|puedes|necesito)\b"
             ))
@@ -225,16 +233,19 @@ pub fn classify(
         return result;
     }
 
-    let due = when(&content, sent, plan);
-    let work = deadline
-        || has(pattern!(r"\b(action required|acción requerida)\b"))
-        || (task && (request || due.is_some()));
-    if plan && !invoice && !promise && !work && !request && due.is_some_and(|date| date < today) {
+    if plan
+        && !invoice
+        && !promise
+        && !work
+        && !request
+        && !(cancelled && question)
+        && due.is_some_and(|date| date < today)
+    {
         result.reason = "The proposed date has passed".into();
         return result;
     }
     let waiting = if outgoing {
-        !promise && (request || question || invoice)
+        !promise && (work || request || question || invoice)
     } else {
         promise && !request && !question
     };
@@ -529,6 +540,9 @@ fn overdue_deliverables_and_cancellation_questions_survive() {
     let monday = NaiveDate::from_ymd_opt(2026, 12, 14).unwrap();
     let saturday = NaiveDate::from_ymd_opt(2026, 12, 19).unwrap();
     for text in [
+        "Meeting cancelled. Send the revised slides by Friday.",
+        "Appointment cancelled. Reschedule by Friday.",
+        "Reunión cancelada. Envía el informe para el viernes.",
         "Could you send the meeting slides by Friday?",
         "Please send the contract by Friday for the meeting",
         "¿Puedes enviar la propuesta para el viernes para la reunión?",
@@ -545,7 +559,7 @@ fn overdue_deliverables_and_cancellation_questions_survive() {
         "Invoice paid. What time works tomorrow?",
         "What time works tomorrow? Unsubscribe",
     ] {
-        let h = classify("", text, false, monday, monday);
+        let h = classify("", text, false, monday, saturday);
         assert!(
             !matches!(h.kind.as_str(), "information" | "digest"),
             "{text}"

@@ -219,6 +219,7 @@ pub fn insert(
     title: &str,
     start: &str,
     end: &str,
+    now: impl Fn() -> DateTime<Utc>,
 ) -> Result<String, String> {
     let path = events_path(calendar, id)?;
     let requested = interval(start, end)?;
@@ -255,6 +256,11 @@ pub fn insert(
         other => return recover(other?),
     }
 
+    // A lost response can be reconciled after the start, but never backfill
+    // a missing event once the original time has passed.
+    if requested.0 <= now() {
+        return Err("Time passed. No matching event found. Check Google Calendar.".into());
+    }
     let event = json!({
         "id":id, "summary":title,
         "start":{"dateTime":start}, "end":{"dateTime":end},
@@ -262,6 +268,9 @@ pub fn insert(
         "extendedProperties":{"private":{"cortexId":id}}
     });
     check_free(api, calendar, start, end)?;
+    if requested.0 <= now() {
+        return Err("The start time passed while checking availability.".into());
+    }
     match api.request(
         "POST",
         &format!("{path}?sendUpdates=none"),
@@ -411,10 +420,16 @@ mod tests {
             "example@example.org",
             "../primary@group.calendar.google.com",
         ] {
-            assert!(insert(&api, calendar, ID, "Focus", START, END).is_err());
+            assert!(insert(&api, calendar, ID, "Focus", START, END, || {
+                DateTime::UNIX_EPOCH
+            })
+            .is_err());
             assert!(undo(&api, calendar, ID, ETAG).is_err());
         }
-        assert!(insert(&api, CAL, "../evt", "Focus", START, END).is_err());
+        assert!(insert(&api, CAL, "../evt", "Focus", START, END, || {
+            DateTime::UNIX_EPOCH
+        })
+        .is_err());
         assert!(check_free(&api, CAL, END, START).is_err());
         assert!(check_free(&api, CAL, "2026-03-29T01:30:00", END).is_err());
     }
@@ -431,7 +446,9 @@ mod tests {
                 let mut reply = free();
                 reply["calendars"][calendar] = entry;
                 let api = Fake::new([Err("HTTP 404".into()), Ok(reply)]);
-                assert!(insert(&api, CAL, ID, "Focus", START, END).is_err());
+                assert!(
+                    insert(&api, CAL, ID, "Focus", START, END, || DateTime::UNIX_EPOCH).is_err()
+                );
                 assert_eq!(api.calls.lock().unwrap().len(), 2);
             }
         }
@@ -442,7 +459,10 @@ mod tests {
         let mut reply = free();
         reply["calendars"]["primary"]["busy"] = json!([{"start":END,"end":"2026-03-29T02:00:00Z"}]);
         let api = Fake::new([Err("HTTP 404".into()), Ok(reply), Ok(own())]);
-        assert_eq!(insert(&api, CAL, ID, "Focus", START, END).unwrap(), ETAG);
+        assert_eq!(
+            insert(&api, CAL, ID, "Focus", START, END, || DateTime::UNIX_EPOCH).unwrap(),
+            ETAG
+        );
         let calls = api.calls.lock().unwrap();
         assert_eq!(
             calls[1],
@@ -461,16 +481,38 @@ mod tests {
     }
 
     #[test]
+    fn elapsed_plan_can_be_recovered_but_never_inserted() {
+        let now = instant(END).unwrap();
+        let found = Fake::new([Ok(own())]);
+        assert_eq!(
+            insert(&found, CAL, ID, "Focus", START, END, || now).unwrap(),
+            ETAG
+        );
+        let missing = Fake::new([Err("HTTP 404".into())]);
+        assert!(insert(&missing, CAL, ID, "Focus", START, END, || now).is_err());
+        for api in [found, missing] {
+            let calls = api.calls.lock().unwrap();
+            assert_eq!(calls.len(), 1);
+            assert_eq!(calls[0][0], "GET");
+        }
+    }
+    #[test]
     fn retries_recover_only_unchanged_owned_events() {
         let api = Fake::new([Ok(own())]);
-        assert_eq!(insert(&api, CAL, ID, "Focus", START, END).unwrap(), ETAG);
+        assert_eq!(
+            insert(&api, CAL, ID, "Focus", START, END, || DateTime::UNIX_EPOCH).unwrap(),
+            ETAG
+        );
         let api = Fake::new([
             Err("HTTP 404".into()),
             Ok(free()),
             Err("HTTP 409".into()),
             Ok(own()),
         ]);
-        assert_eq!(insert(&api, CAL, ID, "Focus", START, END).unwrap(), ETAG);
+        assert_eq!(
+            insert(&api, CAL, ID, "Focus", START, END, || DateTime::UNIX_EPOCH).unwrap(),
+            ETAG
+        );
         for key in [
             "summary",
             "updated",
@@ -481,7 +523,7 @@ mod tests {
             let mut changed = own();
             changed[key] = json!("edited");
             let api = Fake::new([Ok(changed)]);
-            assert!(insert(&api, CAL, ID, "Focus", START, END).is_err());
+            assert!(insert(&api, CAL, ID, "Focus", START, END, || DateTime::UNIX_EPOCH).is_err());
         }
     }
 

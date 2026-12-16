@@ -304,11 +304,20 @@ pub(super) fn parse(
         later = None;
         hint.reason = "Mailing list".into()
     }
-    if !outgoing && hint.kind == "information" && earlier_request(thread, id, old, today) {
-        hint.kind = "action".into();
-        hint.reason = "An earlier message may still need a response. Check the full thread.".into();
-        hint.evidence.clear();
-        hint.draft = None;
+    // Check both the current classification and its cached future transition.
+    // An expired invitation must not erase a separate outstanding request.
+    let preserve = |h: &mut triage::Suggestion, at| {
+        if !outgoing && h.kind == "information" && earlier_request(thread, id, old, at) {
+            h.kind = "action".into();
+            h.reason =
+                "An earlier message may still need a response. Check the full thread.".into();
+            h.evidence.clear();
+            h.draft = None;
+        }
+    };
+    preserve(&mut hint, today);
+    if let Some((at, h)) = &mut later {
+        preserve(h, *at);
     }
     let same = old.filter(|o| o.id == id);
     Ok(Some(Mail {
@@ -699,6 +708,18 @@ mod tests {
         let m = parse(&t, None, &[], day(14)).unwrap().unwrap();
         assert_eq!(m.hint.kind, "action");
         assert!(m.hint.draft.is_none());
+    }
+    #[test]
+    fn earlier_action_survives_cached_meeting_expiry_without_another_sync() {
+        let mut t = thread("2", "Lunch tomorrow?", false);
+        let mut prior = thread("1", "Please sign the contract.", false)["messages"][0].clone();
+        prior["internalDate"] = json!("1");
+        t["messages"].as_array_mut().unwrap().push(prior);
+        let m = parse(&t, None, &[], day(14)).unwrap().unwrap();
+        assert_eq!(m.hint.kind, "meeting");
+        assert_eq!(m.on(day(16)).hint.kind, "action");
+        let later = parse(&t, None, &[], day(16)).unwrap().unwrap();
+        assert_eq!(later.hint.reason, m.on(day(16)).hint.reason);
     }
     #[test]
     fn retained_reminders_and_drafts_outlive_old_mail() {
