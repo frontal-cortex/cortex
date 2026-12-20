@@ -1,3 +1,4 @@
+import type { Brief } from "./brief";
 import { invoke } from "./transport";
 
 export interface VaultInfo {
@@ -891,6 +892,16 @@ export interface Embed {
 }
 
 export const commands = {
+  recentCompletions: (vault: string) => invoke<Array<import("./finish").UndoEntry & {title:string}>>("recent_completions", {vault}),
+  finishCommitment: (job: import("./finish").FinishRequest) => invoke<import("./finish").FinishReceipt>("finish_commitment", job),
+  appendCapture: (capture: Record<string, unknown>) => invoke<string>("append_capture", capture),
+  syncPersonal: (vault:string,section:string,before:object|null,after:object,mutation?:string) => invoke<Record<string,unknown>>("sync_personal",{vault,section,before,after,mutation}),
+  organizeRead: <T>(vault: string, job: object) => invoke<T>("organize_read", { vault, job }),
+  organizeReview: (vault: string, job: object) => invoke<import("./organize").Receipt>("organize_review", { vault, job }),
+  organizeLocal: <T>(vault: string, job: object) => invoke<T>("organize_local", { vault, job }),
+  readBrief: (vault: string, at: string) => invoke<Brief>("read_brief", { vault, at }),
+  saveWeeklySummary: (vault: string, at: string) => invoke<string>("save_weekly_summary", { vault, at }),
+
   runView: (spec: string) =>
     invoke<ViewTable>("run_view", { spec }),
 
@@ -1296,8 +1307,9 @@ export const commands = {
   noteAt: (path: string, hash: string) =>
     invoke<string>("note_at", { path, hash }),
 
-  restoreNote: (path: string, hash: string) =>
-    invoke<Note>("restore_note", { path, hash }),
+  restoreRevision: (path: string) => invoke<string>("restore_revision", { path }),
+  restoreNote: (path: string, hash: string, revision: string) =>
+    invoke<Note>("restore_note", { path, hash, revision }),
 
   listAgentBranches: () =>
     invoke<AgentBranch[]>("list_agent_branches"),

@@ -58,6 +58,8 @@ pub struct AppCtx {
     pub dirs: AppDirs,
     /// Held while a vault is open, so a second host refuses it (`crate::lock`).
     pub writer: Mutex<Option<WriterLock>>,
+    /// Serialize generated changes with vault switches and Git operations.
+    pub organizer: Mutex<()>,
     /// What this process is, for another host's refusal message.
     host_kind: RwLock<String>,
     emitters: RwLock<Vec<(u64, Arc<dyn Emitter>)>>,
@@ -76,6 +78,7 @@ impl AppCtx {
             terminal: TerminalState::default(),
             frames: EmbedFrames::default(),
             dirs,
+            organizer: Mutex::new(()),
             writer: Mutex::new(None),
             host_kind: RwLock::new("the desktop app".into()),
             emitters: RwLock::new(Vec::new()),

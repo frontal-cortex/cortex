@@ -1,3 +1,4 @@
+import { confirmAction } from "../../lib/confirmAction";
 import { useState, useCallback, useEffect, useRef, CSSProperties, PointerEvent as ReactPointerEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { listen } from "../../lib/transport";
 import { commands, NoteEntry, VaultInfo, VaultStatus, AgentBranch, SyncOutcome, VaultChanged, Settings } from "../../lib/commands";
@@ -23,6 +24,13 @@ import { defaultViews, viewToFrontmatter, migrateLegacyIndex } from "../../lib/d
 import { CollabConfig, loadCollabConfig, startVaultRoom, stopVaultRoom } from "../../lib/collab";
 import { QuickSwitcher } from "./QuickSwitcher";
 import { QuickCapture } from "./QuickCapture";
+import { OrganizerContext, useOrganizer } from "../../hooks/useOrganizer";
+import {Pilot} from "./Pilot";
+import { Organizer } from "./Organizer";
+import { CommitDiffModal } from "./CommitDiffModal";
+import { Briefing } from "./Briefing";
+import { useBrief } from "../../hooks/useBrief";
+import { day, type BriefItem } from "../../lib/brief";
 import { HomeScreen } from "./HomeScreen";
 import { ConflictModal } from "./ConflictModal";
 import { NoteHistoryModal } from "./NoteHistoryModal";
@@ -79,7 +87,18 @@ export function Shell({
   const [switcher, setSwitcher] = useState<null | "notes" | "actions">(null);
   // At phone widths the sidebar is an overlay drawer (see useLayout).
   const { isPhone: drawer } = useViewport();
-  const { leftVisible, rightVisible, monk, typingHidden, toggleLeft, openLeft, closeLeft, toggleRight, toggleMonk, hideForTyping, showAfterTyping } = useLayout(drawer);
+  const {
+    currentPath: selectedPath, canBack, canForward,
+    navigate: navTo, back, forward,
+  } = useNavHistory();
+  const { leftVisible: paneVisible, rightVisible, monk, typingHidden, toggleLeft: togglePane, openLeft: openPane, closeLeft: closePane, toggleRight, toggleMonk, hideForTyping, showAfterTyping } = useLayout(drawer);
+  // Keep the editor layout intact. On Home the note tree opens on demand.
+  const [homeTree,setHomeTree]=useState(false);
+  const homeLayout = !selectedPath && !drawer && !monk;
+  const leftVisible = homeLayout ? homeTree : paneVisible;
+  const toggleLeft = useCallback(()=>homeLayout ? setHomeTree(v=>!v) : togglePane(),[homeLayout,togglePane]);
+  const openLeft = useCallback(()=>homeLayout ? setHomeTree(true) : openPane(),[homeLayout,openPane]);
+  const closeLeft = useCallback(()=>homeLayout ? setHomeTree(false) : closePane(),[homeLayout,closePane]);
   // The terminal mounts the first time its pane opens and then stays mounted
   // (hidden) so the session survives toggling.
   const [terminalMounted, setTerminalMounted] = useState(false);
@@ -108,7 +127,7 @@ export function Shell({
   const [showImport, setShowImport] = useState(false);
   // Check for updates — asks the release channel, installs only on confirm.
   const [showUpdate, setShowUpdate] = useState(false);
-  const [showCapture, setShowCapture] = useState(false);
+  const [showCapture, setShowCapture] = useState<boolean | "task">(false);
   // The `?` overlay — every shortcut, read from the keymap registry.
   const [showShortcuts, setShowShortcuts] = useState(false);
   // Sidebar width: dragged on its edge, remembered per vault (localStorage).
@@ -173,10 +192,8 @@ export function Shell({
     return () => stopVaultRoom();
   }, [collab]);
 
-  const {
-    currentPath: selectedPath, canBack, canForward,
-    navigate: navTo, back, forward,
-  } = useNavHistory();
+  const briefing = useBrief(vault.path, !selectedPath && !showGraph && !showSettings && !showMarketplace && !openTag);
+  const passage = useRef<BriefItem | undefined>(undefined);
   const selectedPathRefForFocus = useRef(selectedPath);
   selectedPathRefForFocus.current = selectedPath;
 
@@ -229,11 +246,12 @@ export function Shell({
       if (document.activeElement && document.activeElement !== document.body) return;
       if (!["ArrowDown", "ArrowUp", "j", "k"].includes(e.key)) return;
       e.preventDefault();
-      leftRef.current?.focus();
+      if (!leftVisible) openLeft();
+      requestAnimationFrame(() => leftRef.current?.focus());
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [openLeft,leftVisible]);
   /** Open a note and land in its body (or title, for a fresh one). */
   const openNote = useCallback((path: string, where: "title" | "body" = "body") => {
     if (path === selectedPathRefForFocus.current) {
@@ -247,6 +265,7 @@ export function Shell({
   const { notes, dirs, tags, refresh, createNote, createNoteFromTemplate, openOrCreateDaily, deleteNote } = useNotes(!!vault);
   const { note, saving, save, applyNote } = useNote(selectedPath);
 
+
   // ── Row peek ────────────────────────────────────────────────────────────────
   // A collection row opened to the side of the page it was clicked on: the
   // database stays where it is and the row's own page — title, properties,
@@ -255,6 +274,8 @@ export function Shell({
   // remembered. On a phone there is no "beside", so the row opens as the page.
   const [peekPath, setPeekPath] = useState<string | null>(null);
   const { note: peekNote, saving: peekSaving, save: peekSave, applyNote: applyPeekNote } = useNote(peekPath);
+  const organizerReady = !selectedPath && !peekPath && !saving && !peekSaving && !showCapture && !showGraph && !showMarketplace && !showSettings && !openTag;
+  const organizer = useOrganizer(vault.path, organizerReady, refresh, onRefreshStatus, briefing);
   const peekComments = useComments(peekPath ?? "");
   const [peekCommentsOpen, setPeekCommentsOpen] = useState(false);
   const [peekReloadToken, setPeekReloadToken] = useState(0);
@@ -341,12 +362,19 @@ export function Shell({
     const where = pendingFocus.current;
     if (!where || !note || note.path !== selectedPath) return;
     pendingFocus.current = null;
+    const source = passage.current;
+    passage.current = undefined;
     const section = pendingSection.current;
     pendingSection.current = null;
     // Next frame: the editor mounts on this render and registers its handle.
     requestAnimationFrame(() => {
       if (where === "title") editorRef.current?.focusTitle(); else editorRef.current?.focusBody();
       if (section) editorRef.current?.scrollToHeading(section);
+      if (source?.path === note.path && (source.kind === "checkbox" || source.kind === "capture")) {
+        const anchor = source.kind === "capture" ? source.reason + " " + source.title :
+          source.date ? source.title + (source.reason === "Completed" ? " @completed(" : " @due(") + source.date + ")" : source.title;
+        editorRef.current?.scrollToPassage(anchor, source.occurrence);
+      }
     });
   }, [note, selectedPath]);
   const { favorites, toggleFavorite, isFavorite } = useFavorites(!!vault);
@@ -360,12 +388,12 @@ export function Shell({
   // with nothing to tap; the note you were reading is a better answer than a
   // blank one. An address that names a note wins over it, and this runs once,
   // so it never pulls you back out of what you opened since.
-  const restoredLast = useRef(false);
+  const restoredLast = useRef(new URLSearchParams(location.search).has("today"));
   useEffect(() => {
     // Reading something already — by address, or because you opened it — means
     // the moment for restoring has passed. Without this, closing a note or
     // walking back to the home screen would throw you straight back into it.
-    if (selectedPath) { restoredLast.current = true; return; }
+    if (selectedPath || (briefing.prefs.enabled && !briefing.prefs.paused)) { restoredLast.current = true; return; }
     if (restoredLast.current || !recentNotes.length) return;
     restoredLast.current = true;
     openNote(recentNotes[0]);
@@ -600,29 +628,45 @@ export function Shell({
     await syncTheme(updated);
   }, []);
 
-  // Append a timestamped bullet to today's daily note, creating it if needed —
-  // without navigating away from whatever note is open.
-  const handleQuickCapture = useCallback(async (text: string) => {
-    const now = new Date();
-    const p2 = (n: number) => String(n).padStart(2, "0");
-    const dateStr = `${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())}`;
-    const time = `${p2(now.getHours())}:${p2(now.getMinutes())}`;
-    const path = `notes/journal/${userSlug ? `${userSlug}/` : ""}${dateStr}.md`;
-
-    let target;
-    try {
-      target = await commands.readNote(path);
-    } catch {
-      target = await commands.createNote(path, dateStr, dateStr);
+  // Persist before sending. A retry uses the original time, destination and
+  // id, including after a lost response or a restart on a different day.
+  const captureKey = JSON.stringify(["cortex.outbox", vault.path, capabilities().login]);
+  const deliverCapture = useCallback(async (key: string) => {
+    const raw = localStorage.getItem(key);
+    if (!raw) return;
+    const pending = JSON.parse(raw);
+    const journal = `notes/journal/${pending.user ? pending.user + "/" : ""}${pending.date}.md`;
+    // A buffered full-document editor save can replace an append. Leave the
+    // outbox intact until both editors have closed and their saves settle.
+    if (!pending.folder && (selectedPathRef.current === journal || peekPathRef.current === journal)) {
+      throw new Error("Close the journal to finish capture.");
     }
-    const line = `- ${time} ${text}`;
-    const base = target.body.replace(/\n+$/, "");
-    const body = base ? `${base}\n${line}\n` : `${line}\n`;
-    await commands.writeNote(path, { ...target, body });
+    await commands.appendCapture(pending);
+    scheduleAutoCommit();
+    localStorage.removeItem(key);
     await refresh();
-    // If today's note is the one on screen, re-read so the new line shows.
-    if (selectedPath === path) applyNote(await commands.readNote(path));
-  }, [refresh, selectedPath, applyNote, userSlug]);
+  }, [refresh,scheduleAutoCommit]);
+  useEffect(() => {
+    const retry = () => {
+      let keys: string[];
+      try { keys = Object.keys(localStorage); } catch { return; }
+      for (const key of keys.filter(k => k.startsWith(captureKey + "/"))) {
+        void deliverCapture(key).catch(() => organizer.setError("A capture is queued locally. Retry when the vault is available."));
+      }
+    };
+    const timer = !saving && !peekSaving ? window.setTimeout(retry, 750) : undefined;
+    window.addEventListener("online", retry);
+    return () => { window.clearTimeout(timer); window.removeEventListener("online", retry); };
+  }, [captureKey, deliverCapture, selectedPath, peekPath, saving, peekSaving]);
+  const handleQuickCapture = useCallback(async (text: string, folder: boolean, due?: string) => {
+    const now = new Date();
+    const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+    const key = captureKey + "/" + id;
+    const pending = { vault: vault.path, id, user: userSlug, date: day(now), time: now.toTimeString().slice(0, 5), text, due, folder, destination: folder ? organizer.inbox?.inbox : null };
+    localStorage.setItem(key, JSON.stringify(pending));
+    try { await deliverCapture(key); return true; }
+    catch { return false; }
+  }, [captureKey, deliverCapture, vault.path, userSlug, organizer.inbox?.inbox]);
 
   // Open a database's `_index.md`, creating it on demand and migrating any legacy
   // index (views embedded as body code-blocks) into the frontmatter-views model.
@@ -683,16 +727,17 @@ export function Shell({
 
   // Turn a database back into a checklist note, then delete the collection.
   const handleConvertToNote = useCallback(async (name: string) => {
-    if (!window.confirm(
-      "Convert this collection to a checklist note? Each row becomes a checkbox line, and the collection (its row files) is deleted.",
+    if (!await confirmAction(
+      "Convert this collection to a checklist note? Each row becomes a checkbox and the original rows move to Trash.",
     )) return;
     try {
       const notePath = await commands.convertDatabaseToNote(name);
-      await commands.deleteFolder(`collections/${name}`);
+      await commands.trashCollection(name);
+      await refreshTrash();
       await refresh();
       setSelectedPath(notePath);
     } catch (e) { window.alert(String(e)); }
-  }, [refresh, setSelectedPath]);
+  }, [refresh, refreshTrash, setSelectedPath]);
 
   const handleDelete = useCallback(async (path: string) => {
     // Soft-delete: the note moves to Trash and can be restored, so no scary
@@ -802,8 +847,10 @@ export function Shell({
   };
 
   return (
+    <OrganizerContext.Provider value={organizer}>
     <div className={`${styles.root} ${monk ? styles.monk : ""}`}>
       {!monk && <TopBar
+        home={!selectedPath && !showSettings && !showMarketplace}
         vaultName={vault.name}
         breadcrumb={selectedPath && !showSettings && !showMarketplace ? (
           <Breadcrumb
@@ -827,6 +874,15 @@ export function Shell({
         hasRemote={vault.has_remote}
         canBack={canBack}
         canForward={canForward}
+        onHome={() => {
+          window.dispatchEvent(new Event("cortex:home"));
+          restoredLast.current = true;
+          if (showSettings) closeSettings();
+          setShowMarketplace(false);
+          setOpenTag(null);
+          setShowGraph(false);
+          navTo(null);
+        }}
         onBack={back}
         onForward={forward}
         onSync={handleSync}
@@ -851,7 +907,7 @@ export function Shell({
         {drawerOpen && <div ref={backdropRef} className={styles.backdrop} onClick={() => { closeLeft(); focusEditor(); }} aria-hidden />}
         {/* The way back to a sidebar that is away, whether you closed it or
             typing did: a sliver at the edge that widens under the pointer. */}
-        {!drawer && !monk && !leftVisible && (
+        {!drawer && !monk && !leftVisible && !homeLayout && (
           <button
             className={styles.sidebarTab}
             onClick={openLeft}
@@ -886,9 +942,15 @@ export function Shell({
           onOpenCollection={handleOpenCollection}
           onOpenSettings={() => setShowSettings(true)}
           onOpenMarketplace={() => setShowMarketplace(true)}
-          onApplyBranch={onApplyBranch}
-          onDiscardBranch={onDiscardBranch}
-          onRefresh={refresh}
+          onApplyBranch={async name => {
+            if (name.startsWith("agent/cortex-ai-") && !organizerReady) throw new Error("Return Home before applying an organizer change.");
+            await onApplyBranch(name);
+            organizer.settle(name,true);
+            await refresh();
+            organizer.reload();
+          }}
+          onDiscardBranch={async name => {await onDiscardBranch(name); organizer.settle(name,false);}}
+          onRefresh={() => { void refresh(); void refreshTrash(); }}
           trash={trash}
           onRestoreTrashed={handleRestoreTrashed}
           onDeleteTrashed={deleteForever}
@@ -915,13 +977,24 @@ export function Shell({
 
         {!selectedPath ? (
           <HomeScreen
-            vaultName={vault.name}
+            briefing={<Briefing model={briefing} reload={refresh} open={(path, item) => {
+              passage.current = item;
+              openNote(path);
+            }} />}
+            organizer={<Organizer open={openNote}/>}
+            pilot={<Pilot vault={vault.path} onPause={briefing.prefs.enabled && !briefing.prefs.paused ? () => briefing.update(p=>({...p, paused:true})) : undefined}/>}
             notes={notes}
             favorites={favorites}
             recent={recentNotes}
             onOpen={(p) => openNote(p)}
             onToday={handleToday}
             onNew={handleNewNote}
+            onTask={() => setShowCapture("task")}
+            tools={<>
+              <button onClick={()=>setShowGraph("global")}>Graph view</button>
+              {capabilities().terminal && <button onClick={handleToggleTerminal}>Terminal</button>}
+              <button onClick={toggleMonk}>Focus mode</button>
+            </>}
             onCapture={() => setShowCapture(true)}
           />
         ) : (
@@ -1149,7 +1222,20 @@ export function Shell({
 
       {showCapture && (
         <QuickCapture
-          onCapture={handleQuickCapture}
+          key={String(showCapture)}
+          task={showCapture==="task"}
+          showTasks={briefing.prefs.enabled}
+          paused={briefing.prefs.paused}
+          draftKey={captureKey + (showCapture==="task"?".task-draft":".draft")}
+          inbox={organizer.inbox?.inbox}
+          onCapture={async (text,folder,due)=>{
+            const saved=await handleQuickCapture(text,folder,due);
+            if(showCapture==="task" && saved) {
+              if(!briefing.prefs.enabled&&!briefing.prefs.paused)briefing.update(p=>({...p,enabled:true}));
+              briefing.refresh();
+            }
+            return saved;
+          }}
           onClose={() => setShowCapture(false)}
         />
       )}
@@ -1183,6 +1269,18 @@ export function Shell({
       )}
 
 
+      {organizer.proposal && <CommitDiffModal
+        branch={{ name: organizer.proposal.branch, description: organizer.proposal.message, commit_count: 1, remote: false }}
+        onClose={() => organizer.setProposal(undefined)}
+        onApply={async () => {
+          if (!organizerReady) throw new Error("Return Home and apply from the proposals sidebar after saving.");
+          await onApplyBranch(organizer.proposal!.branch);
+          organizer.settle(organizer.proposal!.branch,true);
+          await refresh();
+          organizer.reload();
+        }}
+        onDiscard={async () => { await onDiscardBranch(organizer.proposal!.branch); organizer.settle(organizer.proposal!.branch,false); organizer.reload(); }}
+      />}
       {conflicts && (
         <ConflictModal
           files={conflicts}
@@ -1201,6 +1299,7 @@ export function Shell({
         />
       )}
     </div>
+    </OrganizerContext.Provider>
   );
 }
 

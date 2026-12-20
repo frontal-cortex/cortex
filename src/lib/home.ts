@@ -1,3 +1,4 @@
+import type { exposure } from "./brief";
 // ── Home: what the start page lists ──────────────────────────────────────────
 // Kept clear of React so the choices (which databases, what "jump back in"
 // means on a first launch) are tested on their own (home.test.ts).
@@ -45,7 +46,10 @@ export function homeDatabases<T extends Entry>(notes: T[]): HomeDatabase<T>[] {
 /** "12 rows", "3 databases · 12 rows", "Empty". `short` is for a phone's
  *  half-width card, where the long form is cut off mid-word: one count,
  *  spelled out — the rows when there are any, else "3 databases". */
-export function databaseSummary(d: { rows: number; children: number }, style: "long" | "short" = "long"): string {
+export function databaseSummary(
+  d: { rows: number; children: number },
+  style: "long" | "short" = "long",
+): string {
   const rows = d.rows ? `${d.rows} row${d.rows === 1 ? "" : "s"}` : "";
   const dbs = d.children ? `${d.children} database${d.children === 1 ? "" : "s"}` : "";
   if (style === "short") return rows || dbs || "Empty";
@@ -63,7 +67,7 @@ function isUnnamed(n: Entry): boolean {
  *  database pages or templates, which have their own homes — and never an
  *  untitled page. */
 export function jumpBackIn<T extends Entry>(notes: T[], recent: string[], exclude: string[], limit = 6): T[] {
-  const skip = new Set(exclude);
+  const skip = new Set([...exclude, "AGENTS.md", "VAULT.md"]);
   for (const n of notes) if (isUnnamed(n)) skip.add(n.path);
   const isPage = (n: T) => !n.path.startsWith("templates/") && !n.path.startsWith("collections/");
   const byPath = new Map(notes.map((n) => [n.path, n]));
@@ -81,4 +85,21 @@ export function greeting(hour: number): string {
   if (hour < 12) return "Good morning";
   if (hour < 18) return "Good afternoon";
   return "Good evening";
+}
+
+/** The chosen focus wins. Keep both current and late work visible, even
+ * with a large backlog. Only reach ahead when there is room. */
+export function homeAgenda(shown: ReturnType<typeof exposure>, today: string, focus?: string) {
+  const late = [...shown.overdue].sort((a, b) => a.priority - b.priority);
+  const due = shown.imminent.filter((i) => i.date === today);
+  const tomorrow = shown.imminent.slice(due.length);
+  const pinned = shown.cards.find((i) => (i.thread ?? i.id) === focus);
+  const urgent = [...late, ...due].sort((a, b) => a.priority - b.priority);
+  const first = pinned ?? urgent[0] ?? tomorrow[0] ?? shown.cards[0];
+  const selected = new Set([first, due[0], late[0], ...urgent, ...tomorrow]);
+  const order = [...selected].filter((i) => i && i !== first).slice(0, 3);
+  const rows = [...late, ...due, ...tomorrow].filter((i) => order.includes(i));
+  const remaining = [...due, ...late, ...tomorrow].filter((i) => i !== first && !order.includes(i));
+
+  return { first, rows, remaining };
 }

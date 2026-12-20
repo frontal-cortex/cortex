@@ -1666,11 +1666,21 @@ fn is_finishing_edit(note: &crate::note::Note, field: &str, schema: Option<&crat
 /// forward (`repeat_mode: advance`). The trigger and auto-stamped dates are
 /// reset on the occurrence that continues. Returns the new row's path.
 fn recur(dir: &Path, row_id: &str, note: &mut crate::note::Note, schema: Option<&crate::schema::TypeSchema>, trigger: &str) -> Result<Option<std::path::PathBuf>> {
+    let Some(new_note) = plan_recurrence(dir, row_id, note, schema, trigger, None, crate::placeholders::today())? else { return Ok(None) };
+    let path = dir.join(&new_note.path);
+    std::fs::write(&path, crate::note::serialize_note(&new_note)?)?;
+    Ok(Some(path))
+}
+
+/// Plan both sides of a repeat without touching the working tree. Reviewed
+/// actions supply the collection's completion field even without a schema.
+pub(crate) fn plan_recurrence(dir: &Path, row_id: &str, note: &mut crate::note::Note, schema: Option<&crate::schema::TypeSchema>, trigger: &str, completion: Option<(&str, &str)>, today: chrono::NaiveDate) -> Result<Option<crate::note::Note>> {
     let Some(rule) = note.frontmatter.get("repeat").and_then(|v| v.as_str()) else { return Ok(None) };
     let Some(interval) = crate::recurrence::parse(rule) else { return Ok(None) };
     let advance_in_place = note.frontmatter.get("repeat_mode").and_then(|v| v.as_str()) == Some("advance");
-    let auto_dates: Vec<String> = schema.map(|s| s.properties.iter().filter(|p| p.auto.is_some()).map(|p| p.name.clone()).collect()).unwrap_or_default();
+    let mut auto_dates: Vec<String> = schema.map(|s| s.properties.iter().filter(|p| p.auto.is_some()).map(|p| p.name.clone()).collect()).unwrap_or_default();
 
+    if let Some((key, _)) = completion { auto_dates.push(key.to_owned()); }
     let mut next = note.frontmatter.clone();
     let mut primary: Option<String> = None;
     for (k, v) in note.frontmatter.iter() {
@@ -1706,19 +1716,21 @@ fn recur(dir: &Path, row_id: &str, note: &mut crate::note::Note, schema: Option<
     for k in &auto_dates { next.remove(k); }
 
     if advance_in_place {
+        if let Some((_, due)) = completion {
+            let history = next.entry("completion_history".to_owned()).or_insert_with(|| serde_json::json!([]));
+            history.as_array_mut().ok_or_else(|| AppError::Other("Invalid completion history".into()))?
+                .push(serde_json::json!({ "completed": today.to_string(), "due": note.frontmatter.get(due) }));
+        }
         note.frontmatter = next;
         return Ok(None);
     }
-    let today = crate::placeholders::today().format("%Y-%m-%d").to_string();
-    next.insert("created".into(), serde_json::Value::String(today));
+    next.remove("completion_history");
+    next.insert("created".into(), serde_json::Value::String(today.to_string()));
     let stem = regex_strip_date(row_id);
     let mut id = format!("{stem}-{}", primary.as_deref().unwrap_or("next"));
     let mut n = 2;
     while dir.join(format!("{id}.md")).exists() { id = format!("{stem}-{}-{n}", primary.as_deref().unwrap_or("next")); n += 1; }
-    let path = dir.join(format!("{id}.md"));
-    let new_note = crate::note::Note { path: format!("{id}.md"), frontmatter: next, body: note.body.clone() };
-    std::fs::write(&path, crate::note::serialize_note(&new_note)?)?;
-    Ok(Some(path))
+    Ok(Some(crate::note::Note { path: format!("{id}.md"), frontmatter: next, body: note.body.clone() }))
 }
 
 /// `pay-rent-2026-09-01` → `pay-rent`; `row-abc` → `row-abc`.

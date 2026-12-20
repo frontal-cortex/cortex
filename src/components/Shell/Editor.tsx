@@ -1,3 +1,6 @@
+import {Decisions} from "./Decisions";
+import {OrganizerContext} from "../../hooks/useOrganizer";
+import {day,stampBlocks} from "../../lib/brief";
 import "@blocknote/mantine/style.css";
 import { forwardRef, useImperativeHandle, type MutableRefObject } from "react";
 import {
@@ -24,6 +27,7 @@ import { PropertiesPanel } from "./PropertiesPanel";
 import { isCollectionRow } from "../../lib/rows";
 import { isUntitled } from "../../lib/fileTree";
 import { isDesktop } from "../../lib/transport";
+import { Contextual } from "./Organizer";
 import { BacklinksPanel } from "./BacklinksPanel";
 import { WikiLinkDropdown, SuggestItem } from "./WikiLinkDropdown";
 import { flattenTags } from "../../lib/tags";
@@ -194,6 +198,7 @@ export interface EditorHandle {
   toggleOutline(): void;
   /** Scroll the body to the heading whose text matches (case-insensitive). */
   scrollToHeading(section: string): void;
+  scrollToPassage(text: string, occurrence: number): void;
   /** Start a comment thread on the selected text (or the whole note when
    *  nothing is selected): opens the margin with a draft to type into. */
   commentOnSelection(): void;
@@ -229,6 +234,7 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor({
     toggleFullWidth: () => inner.current?.toggleFullWidth(),
     openFind: () => inner.current?.openFind(),
     toggleOutline,
+    scrollToPassage: (text, occurrence) => inner.current?.scrollToPassage(text, occurrence),
     scrollToHeading: (section) => inner.current?.scrollToHeading(section),
     commentOnSelection: () => inner.current?.commentOnSelection(),
   }), [toggleOutline]);
@@ -398,6 +404,7 @@ function NoteEditor({
   onResolveComment: (id: string, resolved: boolean) => Promise<void>;
   onDeleteComment: (id: string) => Promise<void>;
 }) {
+  const decisionsModel=useContext(OrganizerContext);
   const noteRef = useRef(note);
   noteRef.current = note;
 
@@ -553,6 +560,16 @@ function NoteEditor({
       openFind: () => openFindRef.current(),
       toggleOutline: onToggleOutline,
       commentOnSelection: () => commentOnSelectionRef.current(),
+      scrollToPassage(text, occurrence) {
+        const root = editorRef.current?._tiptapEditor.view.dom as HTMLElement | undefined;
+        const blocks = root ? Array.from(root.querySelectorAll<HTMLElement>(".bn-inline-content")) : [];
+        const normalize = (s: string) => s.trim().replace(/\s+/g, " ");
+        const matches = blocks.filter(b => normalize(b.textContent ?? "") === normalize(text));
+        const line = matches[occurrence - 1];
+        if (!line) return;
+        line.scrollIntoView({ block: "center" });
+        line.animate?.([{ backgroundColor: "var(--bg-active)", offset: 0.65 }, { backgroundColor: "transparent" }], 2300);
+      },
       scrollToHeading(section) {
         const want = section.trim().toLowerCase();
         const root = editorRef.current?._tiptapEditor.view.dom as HTMLElement | undefined;
@@ -1026,6 +1043,7 @@ function NoteEditor({
   // file mtime (reordering the sidebar) and dirtying git just from viewing.
   const hydrating = useRef(true);
   // Last serialized body, captured while the editor is alive (see below).
+  const stamps = useRef(new Map<string,string>());
   const pendingMd = useRef<string | null>(null);
   const onSaveRef = useRef(onSave);
   onSaveRef.current = onSave;
@@ -1107,9 +1125,26 @@ function NoteEditor({
   }, []);
 
   useEffect(() => {
-    const unsub = editor.onChange(() => {
+    const savePending = (event:Event) => {
+      if ((event as CustomEvent<string>).detail === noteRef.current.path) flush();
+    };
+    window.addEventListener("cortex:flush-history",savePending);
+    return () => window.removeEventListener("cortex:flush-history",savePending);
+  },[flush]);
+
+  useEffect(() => {
+    const unsub = editor.onChange((_,{getChanges}) => {
       refreshDerived();
       if (hydrating.current) return;
+      for(const {type,block,prevBlock,source} of getChanges()){
+        if (type==="delete" || source.type==="yjs-remote" || source.type==="undo" || source.type==="undo-redo"){
+          stamps.current.delete(block.id);
+          continue;
+        }
+        if(type!=="update" || block.type!=="checkListItem" || prevBlock.type!=="checkListItem") continue;
+        if(block.props.checked!==prevBlock.props.checked)
+          stamps.current.set(block.id,block.props.checked ? day(new Date()) : "");
+      }
       // Serialize NOW, while the editor is definitely alive, and stash the
       // result. A checkbox toggle is a single quick action often followed
       // immediately by navigating away — capturing here means the pending
@@ -1119,7 +1154,7 @@ function NoteEditor({
         // width reach the exporter in a form it writes verbatim; math is
         // flattened first so its nodes are plain text by then.
         // Columns unfold first so the rest work on a flat document.
-        const doc = flattenRichFormats(flattenCallouts(flattenWebBlocks(flattenEmbeds(flattenCollectionViews(flattenViewBlocks(flattenButtons(flattenMath(flattenColumns(editor.document))))))))) as typeof editor.document;
+        const doc = flattenRichFormats(flattenCallouts(flattenWebBlocks(flattenEmbeds(flattenCollectionViews(flattenViewBlocks(flattenButtons(flattenMath(flattenColumns(stamps.current.size ? stampBlocks(editor.document,stamps.current) : editor.document))))))))) as typeof editor.document;
         const md = await editor.blocksToMarkdownLossy(doc);
         pendingMd.current = restoreMath(displayUrlsToAssets(md, dataUriToRelPath));
         if (bodyTimer.current) clearTimeout(bodyTimer.current);
@@ -1403,6 +1438,8 @@ function NoteEditor({
           {/* A database's page is not a note anyone writes its name in
               prose for: its "unlinked mentions" were rows and notes that use
               the word, an offer nobody takes. */}
+          {!monk && decisionsModel && <Decisions model={decisionsModel} open={onNavigate} path={note.path}/>}
+          {!monk && <Contextual path={note.path} saving={saving} open={onNavigate} />}
           {!monk && <BacklinksPanel path={note.path} saving={saving} onNavigate={onNavigate} mentions={!collection} />}
         </div>
       </div>

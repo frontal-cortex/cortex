@@ -223,3 +223,8 @@
 .moreItemOn { background: var(--bg-active); }
 .moreIcon { display: inline-flex; color: var(--text-secondary); }
 .moreLabel { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Keep the writing tools available on Home without duplicating quick capture. */
+.bar[data-home] .actions > .phoneHidden { display: none; }
+.bar[data-home] .group { padding-left: 0; border-left: none; }
+.bar[data-home] .nav button:disabled { display:none; }

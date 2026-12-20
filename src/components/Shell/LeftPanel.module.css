@@ -586,3 +586,11 @@
 :root[data-viewport="phone"] .footerBtn svg,
 :root[data-viewport="phone"] .favStar svg { width: 17px; height: 17px; }
 :root[data-viewport="phone"] .searchBox > svg { width: 16px; height: 16px; }
+
+.gitSection > summary {
+  cursor: pointer;
+  padding: 6px 12px;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+.gitSection > summary:hover { background: var(--bg-hover); }

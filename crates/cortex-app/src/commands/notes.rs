@@ -208,21 +208,67 @@ pub fn search_notes(ctx: &AppCtx, query: String) -> Result<Vec<SearchHit>> {
 pub fn delete_folder(ctx: &AppCtx, path: String) -> Result<()> {
     let root = ctx.vault_path()?;
 
-    // Protect system and root directories
-    let trimmed = path.trim_end_matches('/');
-    if trimmed.contains("..") || matches!(trimmed, ".git" | ".brain" | "notes" | "templates") {
-        return Err(AppError::Other(format!("Cannot delete protected path: {path}")));
+    // Preflight the entire folder before moving anything. Never recursively
+    // remove files that arrived after the scan or cannot be restored as notes.
+    let mut abs = root.clone();
+    let mut parts = std::path::Path::new(&path).components();
+    let invalid = || AppError::Other("Select a folder inside Notes or Templates.".into());
+    let first = parts.next().ok_or_else(invalid)?;
+    if !matches!(
+        first.as_os_str().to_str(),
+        Some("notes" | "templates" | "collections")
+    ) || parts.next().is_none()
+    {
+        return Err(invalid());
     }
-
-    let abs = root.join(&path);
-    if !abs.exists() {
-        return Err(AppError::Other(format!("Folder not found: {path}")));
+    for part in std::path::Path::new(&path).components() {
+        let std::path::Component::Normal(name) = part else {
+            return Err(invalid());
+        };
+        abs.push(name);
+        if !abs.symlink_metadata()?.is_dir() {
+            return Err(invalid());
+        }
     }
-
-    std::fs::remove_dir_all(&abs)?;
+    if root.join(".trash").is_symlink() {
+        return Err(invalid());
+    }
+    let mut dirs = vec![];
+    let mut files = vec![];
+    for entry in WalkDir::new(&abs).contents_first(true) {
+        let entry = entry.map_err(|e| AppError::Other(e.to_string()))?;
+        if entry.file_type().is_dir() {
+            dirs.push(entry.into_path());
+        } else if entry.file_type().is_file() && entry.path().extension().is_some_and(|e| e == "md")
+        {
+            let rel = entry
+                .path()
+                .strip_prefix(&root)
+                .map_err(|_| invalid())?
+                .to_str()
+                .ok_or_else(invalid)?
+                .replace(std::path::MAIN_SEPARATOR, "/");
+            cortex_core::note::parse_note(&rel, &std::fs::read_to_string(entry.path())?)?;
+            files.push(rel);
+        } else {
+            return Err(AppError::Other(
+                "Move attachments or links out of the folder before trashing its notes.".into(),
+            ));
+        }
+    }
+    for rel in files {
+        cortex_core::trash::move_to_trash(&root, &rel)?;
+    }
+    for dir in dirs {
+        std::fs::remove_dir(dir)?;
+    }
 
     // Purge index entries for all notes that were inside this folder
-    let prefix = if path.ends_with('/') { path.clone() } else { format!("{path}/") };
+    let prefix = if path.ends_with('/') {
+        path.clone()
+    } else {
+        format!("{path}/")
+    };
     if let Some(db) = ctx.db.0.lock().unwrap().as_ref() {
         let _ = db.remove_notes_by_prefix(&prefix);
     }
@@ -238,7 +284,9 @@ pub fn rename_note(ctx: &AppCtx, old_path: String, new_path: String, title: Opti
     let root = ctx.vault_path()?;
     let guard = ctx.db.0.lock().unwrap();
     let db = guard.as_ref().ok_or(AppError::NoVault)?;
-    cortex_core::rename::rename_note(&root, db, &old_path, &new_path, title.as_deref())
+    let report = cortex_core::rename::rename_note(&root, db, &old_path, &new_path, title.as_deref())?;
+    crate::personal::moves::record(ctx, &root, &old_path, &new_path)?;
+    Ok(report)
 }
 
 /// The editor saves a title as it is typed; once the edit is final it calls
@@ -323,6 +371,7 @@ pub fn move_note(ctx: &AppCtx, from_path: String, to_dir: String) -> Result<Stri
     let guard = ctx.db.0.lock().unwrap();
     let db = guard.as_ref().ok_or(AppError::NoVault)?;
     cortex_core::rename::rename_note(&root, db, &from_path, &new_path, None)?;
+    crate::personal::moves::record(ctx, &root, &from_path, &new_path)?;
     Ok(new_path)
 }
 
@@ -838,4 +887,26 @@ mod tests {
         assert!(extract_section(body, "tasks").is_some());
         assert!(extract_section(body, "Nope").is_none());
     }
+}
+
+
+#[test]
+fn trash_folder_preserves_uncommitted_nested_notes() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let ctx = AppCtx::new(Default::default());
+    *ctx.vault.0.lock().unwrap() = Some(tmp.path().into());
+    let folder = tmp.path().join("notes/old/sub");
+    std::fs::create_dir_all(&folder)?;
+    let file = folder.join("draft.md");
+    std::fs::write(&file, "draft")?;
+    std::fs::write(folder.join("image.png"), "asset")?;
+    assert!(delete_folder(&ctx, "notes/old/".into()).is_err());
+    assert!(file.exists());
+    std::fs::remove_file(folder.join("image.png"))?;
+    delete_folder(&ctx, "notes/old/".into())?;
+    assert!(!file.exists());
+    let entries = super::trash::list_trash(&ctx)?;
+    super::trash::restore_trashed(&ctx, entries[0].id.clone())?;
+    assert_eq!(std::fs::read_to_string(file)?, "draft");
+    Ok(())
 }

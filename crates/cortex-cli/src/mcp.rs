@@ -20,7 +20,7 @@ database rows (one note per row, properties in frontmatter); templates/ holds no
 Notes link to each other with [[Title]] wiki links. Frontmatter keys are kept sorted so diffs \
 stay clean — use the tools rather than rewriting files by hand.
 
-Reading: list_notes, list_tags, search, read_note, links, backlinks, unlinked_mentions, list_collections, query_collection, \
+Reading: brief, list_notes, list_tags, search, read_note, links, backlinks, unlinked_mentions, list_collections, query_collection, \
 get_schema. Writing: create_note, write_note, set_properties; move_note renames or moves a note and \
 rewrites every inbound link (a title change through set_properties does the same); link_mentions turns a note's \
 plain-text mentions of another into [[links]]. Writes are visible in the app \
@@ -267,6 +267,21 @@ pub struct RunViewArgs {
 }
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+pub struct OrganizeArgs {
+    /// inbox, loops, related, connections, maintenance or history
+    pub job: String,
+    pub offset: Option<usize>,
+    pub path: Option<String>,
+    pub query: Option<String>,
+}
+
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+pub struct BriefArgs {
+    /// Local calendar date (YYYY-MM-DD, defaults to today)
+    pub at: Option<String>,
+}
+
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 pub struct TrackerArgs {
     /// Collection with a tracker view, e.g. "habits"
     pub collection: String,
@@ -370,6 +385,29 @@ impl CortexMcp {
 with the match wrapped in <mark>.")]
     fn search(&self, Parameters(a): Parameters<SearchArgs>) -> Result<CallToolResult, McpError> {
         json(&self.vault.search(&a.query).map_err(err)?)
+    }
+
+    #[tool(description = "Read scoped inbox candidates, related notes, connections, maintenance or applied change history. Offline and read-only.")]
+    fn organize(&self, Parameters(a): Parameters<OrganizeArgs>) -> Result<CallToolResult, McpError> {
+        use cortex_core::intelligence::{organizer, retrieval, proposals};
+        let root=&self.vault.root;
+        let q = retrieval::Query { path:a.path.unwrap_or_default(), text:a.query.unwrap_or_default(), ..Default::default() };
+        match a.job.as_str() {
+            "loops"=>json(&organizer::loops(root).map_err(err)?),
+            "inbox"=>json(&organizer::inbox(root,a.offset.unwrap_or(0),25).map_err(err)?),
+            "related"=>json(&retrieval::related(root,&q).map_err(err)?),
+            "connections"=>json(&retrieval::connections(root,&q).map_err(err)?),
+            "maintenance"=>json(&retrieval::maintain(root,&q).map_err(err)?),
+            "history"=>json(&proposals::history(&cortex_core::git::open(root).map_err(err)?).map_err(err)?),
+            _=>Err(err("Unknown organizer job")),
+        }
+    }
+
+    #[tool(description = "Read due commitments and a week-to-date review, respecting intelligence.yaml exclusions. No writes or personal feedback.")]
+    fn brief(&self, Parameters(a): Parameters<BriefArgs>) -> Result<CallToolResult, McpError> {
+        let at = a.at.map(|d| d.parse::<chrono::NaiveDate>()).transpose().map_err(err)?
+            .unwrap_or_else(|| chrono::Local::now().date_naive());
+        json(&cortex_core::intelligence::brief(&self.vault.root, at).map_err(err)?)
     }
 
     #[tool(description = "Read a note: its path, frontmatter (properties), and Markdown body.")]

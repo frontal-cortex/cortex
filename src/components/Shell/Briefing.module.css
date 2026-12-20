@@ -1,0 +1,151 @@
+.panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-panel);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+.panel h2,
+.panel p {
+  margin: 0;
+  line-height: 1.5;
+}
+.panel h2 {
+  font-size: var(--text-base, 15px);
+  color: var(--text-primary);
+}
+.bar,
+.controls,
+.row,
+.settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.bar,
+.row {
+  justify-content: space-between;
+}
+.panel button,
+.panel select,
+.panel input {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  padding: 6px 9px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
+}
+.panel select,
+.panel input,
+.panel .primary {
+  border-color: var(--border);
+  background: var(--bg-app);
+}
+.panel button:hover,
+.panel button[aria-pressed="true"],
+.panel .primary {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--text-primary);
+}
+.panel button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.panel button:focus-visible,
+.panel summary:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.panel ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.row {
+  border-top: 1px solid var(--border);
+  padding-block: 5px;
+}
+.panel .source {
+  text-align: left;
+  flex: 1 1 260px;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+.source strong {
+  color: var(--text-primary);
+  font-weight: 550;
+}
+.source span {
+  font-size: var(--text-xs);
+}
+.settings p {
+  flex-basis: 100%;
+}
+.panel summary {
+  cursor: pointer;
+  padding: 6px;
+  color: var(--text-primary);
+}
+.panel [role="alert"] {
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+}
+@media (max-width: 600px) {
+  .panel {
+    padding: var(--space-3);
+  }
+  .panel button {
+    min-height: 40px;
+  }
+}
+.pin {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: grid;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border);
+}
+.pin button {
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+  font-weight: 550;
+}
+.panel .compact {
+  text-align: left;
+  width: 100%;
+}
+.pick {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px;
+  overflow-wrap: anywhere;
+}
+.panel details {
+  min-width: 0;
+}
+.panel input,
+.panel select {
+  max-width: 100%;
+}
+.pin[hidden] {
+  display: none;
+}
+.marker {
+  display: block;
+  height: 1px;
+  margin-bottom: calc(-1 * var(--space-3));
+}

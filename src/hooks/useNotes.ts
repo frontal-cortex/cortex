@@ -159,6 +159,10 @@ export function useNotes(vaultOpen: boolean) {
 // flushes an async save) and immediately re-entering reads the stale on-disk
 // version before the write lands, losing the edit (e.g. a just-ticked checkbox).
 const inflightWrites = new Map<string, Promise<unknown>>();
+export async function flushForHistory(path:string) {
+  window.dispatchEvent(new CustomEvent("cortex:flush-history",{detail:path}));
+  while (inflightWrites.has(path)) await inflightWrites.get(path);
+}
 
 export function useNote(path: string | null) {
   const [note, setNote] = useState<Note | null>(null);

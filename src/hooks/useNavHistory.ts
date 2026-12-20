@@ -45,15 +45,16 @@ export function useNavHistory() {
   });
   const urlMode = useRef<UrlMode>("replace");
 
-  const currentPath: string | null = index >= 0 ? stack[index] ?? null : null;
+  const currentPath: string | null = index >= 0 ? stack[index] || null : null;
 
-  /** Navigate to a path (pushing history). Pass "" to deselect. */
-  const navigate = useCallback((path: string) => {
+  /** Navigate to a path (pushing history). Pass null to visit Home, or "" to reset after deleting a note. */
+  const navigate = useCallback((target: string | null) => {
+    const path = target ?? "";
     urlMode.current = "push";
     setNav((s) => {
-      if (!path) return { stack: [], index: -1 };
+      if (target === "") return { stack: [], index: -1 };
       if (s.stack[s.index] === path) return s; // already here — no-op
-      const base = s.stack.slice(0, s.index + 1);
+      const base = s.index < 0 && path ? [""] : s.stack.slice(0, s.index + 1);
       const next = [...base, path].slice(-MAX_HISTORY);
       return { stack: next, index: next.length - 1 };
     });

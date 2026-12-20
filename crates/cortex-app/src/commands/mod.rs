@@ -2,13 +2,17 @@
 //! over `&AppCtx` returning `Result`; which thread runs it is the host's
 //! decision (see `crate::dispatch`).
 
+pub mod brief;
+pub mod capture;
 pub mod comments;
 pub mod config;
 pub mod data;
+pub mod finish;
 pub mod git;
 pub mod import;
 pub mod members;
 pub mod notes;
+pub mod organize;
 pub mod packs;
 pub mod preview;
 pub mod publish;
@@ -28,3 +32,5 @@ use cortex_core::error::Result;
 pub(crate) fn off_thread<T>(f: impl FnOnce() -> Result<T>) -> Result<T> {
     f()
 }
+
+pub mod restore;

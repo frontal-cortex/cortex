@@ -24,6 +24,7 @@ pub mod formula;
 pub mod git;
 pub mod import;
 pub mod index;
+pub mod intelligence;
 pub mod marketplace;
 pub mod members;
 pub mod note;

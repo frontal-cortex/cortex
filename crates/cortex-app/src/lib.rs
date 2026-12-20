@@ -16,6 +16,7 @@ pub mod ctx;
 pub mod dispatch;
 pub mod emit;
 pub mod lock;
+pub mod personal;
 pub mod serve_config;
 #[cfg(feature = "server")]
 pub mod server;

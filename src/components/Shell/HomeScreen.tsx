@@ -1,11 +1,4 @@
-// What greets you when no note is open.
-//
-// It used to say "No note open — select a note from the sidebar, or press
-// Ctrl+N", which on a phone is a blank page, an invisible sidebar and a key
-// that isn't there. This is the same moment answered with somewhere to go: a
-// start page — the day, the three things you do most, what you were last
-// working on, the things you pinned, and every database as a card.
-import { ReactNode, useMemo } from "react";
+import { ReactNode, useMemo, useState, useContext, useRef, useCallback, useEffect } from "react";
 import { NoteEntry } from "../../lib/commands";
 import { relativeTime } from "../../lib/fileTree";
 import { homeDatabases, databaseSummary, jumpBackIn, greeting } from "../../lib/home";
@@ -13,12 +6,19 @@ import { folderLabel, noteName } from "../../lib/results";
 import { shortcutFor } from "../../lib/keymap";
 import { formatDate } from "../../lib/displayDate";
 import { useViewport } from "../../hooks/useViewport";
-import { TodayIcon, FilePlusIcon, DatabaseIcon, StarFilledIcon, FileIcon, SparkleIcon } from "./icons";
-import { Keys } from "./Kbd";
+import { TodayIcon, FilePlusIcon, DatabaseIcon, StarFilledIcon, FileIcon, PlusIcon } from "./icons";
+import { HomeNav, More, type Page } from "./HomeNav";
+import { OrganizerContext } from "../../hooks/useOrganizer";
+import { ChevronLeftIcon, CheckSquareIcon, ClockIcon, GearIcon } from "./icons";
+import start from "./Start.module.css";
 import styles from "./HomeScreen.module.css";
 
 interface Props {
-  vaultName: string;
+  onTask: () => void;
+  tools: ReactNode;
+  briefing: ReactNode;
+  organizer: ReactNode;
+  pilot: ReactNode;
   notes: NoteEntry[];
   favorites: string[];
   recent: string[];
@@ -42,90 +42,209 @@ function Section({ label, count, children }: { label: string; count?: number; ch
   );
 }
 
-/** Where a note lives, said the same way on every card: its folder, `notes`
- *  for the notes folder itself, `vault` for a file at the top. */
-function placeOf(path: string): string {
-  if (!path.includes("/")) return "vault";
-  return folderLabel(path) || path.split("/")[0];
-}
-
-export function HomeScreen({ vaultName, notes, favorites, recent, onOpen, onToday, onNew, onCapture }: Props) {
+export function HomeScreen({
+  onTask,
+  tools,
+  briefing,
+  organizer,
+  pilot,
+  notes,
+  favorites,
+  recent,
+  onOpen,
+  onToday,
+  onNew,
+  onCapture,
+}: Props) {
   const byPath = useMemo(() => new Map(notes.map((n) => [n.path, n])), [notes]);
   const databases = useMemo(() => homeDatabases(notes), [notes]);
   const pinned = favorites.map((p) => byPath.get(p)).filter((n): n is NoteEntry => !!n);
   const latest = useMemo(() => jumpBackIn(notes, recent, favorites), [notes, recent, favorites]);
 
+  const m = useContext(OrganizerContext);
+  const [page, setPage] = useState<Page>("Home");
+  const container = useRef<HTMLDivElement>(null);
+  const go = useCallback(
+    (next: Page) => {
+      setPage(next);
+      if (next === "Organizer") m?.setExpanded(true);
+      requestAnimationFrame(() => {
+        container.current?.scrollTo(0, 0);
+        container.current?.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
+      });
+    },
+    [m?.setExpanded],
+  );
+  useEffect(() => {
+    const home = () => go("Home");
+    window.addEventListener("cortex:home", home);
+    return () => window.removeEventListener("cortex:home", home);
+  }, [go]);
+  const home = page === "Home";
+  const first = latest[0] ?? pinned[0];
+  const resume = first
+    ? { path: first.path, title: noteName(first), open: () => onOpen(first.path) }
+    : undefined;
   const now = new Date();
   const date = formatDate(now, "long");
   const { isPhone } = useViewport();
 
+  const displayName = (note: NoteEntry) =>
+    /^notes\/journal\/(?:[^/]+\/)?\d{4}-\d{2}-\d{2}\.md$/.test(note.path) &&
+    /^\d{4}-\d{2}-\d{2}$/.test(noteName(note))
+      ? formatDate(new Date(noteName(note) + "T12:00:00"), "long")
+      : noteName(note);
   const noteCard = (note: NoteEntry, fallbackIcon: ReactNode) => (
     <button key={note.path} className={styles.noteCard} onClick={() => onOpen(note.path)} title={note.path}>
-      <span className={styles.noteIcon}>{note.icon ? <span className={styles.emoji}>{note.icon}</span> : fallbackIcon}</span>
+      <span className={styles.noteIcon}>
+        {note.icon ? <span className={styles.emoji}>{note.icon}</span> : fallbackIcon}
+      </span>
       <span className={styles.noteText}>
-        <span className={styles.noteTitle}>{noteName(note)}</span>
+        <span className={styles.noteTitle}>{displayName(note)}</span>
         <span className={styles.noteMeta}>
-          {[placeOf(note.path), note.modified ? relativeTime(note.modified) : ""].filter(Boolean).join(" · ")}
+          {[folderLabel(note.path), note.modified ? relativeTime(note.modified) : ""]
+            .filter(Boolean)
+            .join(" · ")}
         </span>
       </span>
     </button>
   );
 
-  return (
-    <div className={styles.home}>
-      <div className={styles.inner}>
-        <header className={styles.header}>
-          <p className={styles.eyebrow}>{date} · {vaultName}</p>
-          <h1 className={styles.title}>{greeting(now.getHours())}</h1>
-        </header>
-
-        <div className={styles.actions}>
-          <Action icon={<TodayIcon size={18} />} label="Today" hint="Your daily note" keys={shortcutFor("today")} onClick={onToday} />
-          <Action icon={<SparkleIcon size={18} />} label="Capture" hint="A line to today" keys={shortcutFor("quick-capture")} onClick={onCapture} />
-          <Action icon={<FilePlusIcon size={18} />} label="New note" hint="A blank page" keys={shortcutFor("new-note")} onClick={onNew} />
+  const recentSection = (omit?: string) => {
+    const entries = latest.filter((n) => n.path !== omit);
+    if (!entries.length) return null;
+    return (
+      <section className={styles.section}>
+        <h2 className={styles.sectionLabel}>Recent notes</h2>
+        <div className={styles.noteGrid}>
+          {entries.slice(0, 3).map((n) => noteCard(n, <FileIcon size={15} />))}
         </div>
-
-        <Section label="Jump back in">
-          {latest.length ? [<div key="g" className={`${styles.noteGrid} ${styles.recentGrid}`}>{latest.map((n) => noteCard(n, <FileIcon size={15} />))}</div>] : []}
-        </Section>
-
-        <Section label="Favorites">
-          {pinned.length ? [<div key="g" className={styles.noteGrid}>{pinned.map((n) => noteCard(n, <StarFilledIcon size={15} />))}</div>] : []}
-        </Section>
-
-        <Section label="Databases" count={databases.length}>
-          {databases.length ? [
-            <div key="g" className={styles.dbGrid}>
-              {databases.map(({ note, rows, children }) => (
-                <button key={note.path} className={styles.dbCard} onClick={() => onOpen(note.path)} title={note.path}>
-                  <span className={styles.dbIcon}>
-                    {note.icon ? <span className={styles.dbEmoji}>{note.icon}</span> : <DatabaseIcon size={20} />}
-                  </span>
-                  <span className={styles.dbText}>
-                    <span className={styles.dbTitle}>{noteName(note)}</span>
-                    <span className={styles.dbMeta}>{databaseSummary({ rows, children }, isPhone ? "short" : "long")}</span>
-                  </span>
-                </button>
-              ))}
-            </div>,
-          ] : []}
-        </Section>
-      </div>
+      </section>
+    );
+  };
+  const write = (
+    <div className={start.actions}>
+      <button onClick={onTask}>
+        <PlusIcon size={18} /> Add a task
+      </button>
+      <button title={shortcutFor("new-note")} onClick={onNew}>
+        <FilePlusIcon size={17} /> Write a note
+      </button>
     </div>
   );
-}
-
-function Action({ icon, label, hint, keys, onClick }: {
-  icon: ReactNode; label: string; hint: string; keys: string; onClick: () => void;
-}) {
+  const noteTitle = (path: string) => {
+    const entry = byPath.get(path);
+    return entry ? noteName(entry) : undefined;
+  };
   return (
-    <button className={styles.action} onClick={onClick}>
-      <span className={styles.actionIcon}>{icon}</span>
-      <span className={styles.actionText}>
-        <span className={styles.actionLabel}>{label}</span>
-        <span className={styles.actionHint}>{hint}</span>
-      </span>
-      <Keys combo={keys} className={styles.actionKeys} />
-    </button>
+    <HomeNav.Provider
+      value={{ page, go, resume, start: onNew, addTask: onTask, write, noteTitle, recent: recentSection }}
+    >
+      <div ref={container} className={styles.home}>
+        <div className={styles.inner}>
+          <header className={start.header}>
+            <div>
+              {home ? (
+                <p>{date}</p>
+              ) : (
+                <button className={start.back} onClick={() => go("Home")}>
+                  <ChevronLeftIcon /> Home
+                </button>
+              )}
+              <h1 tabIndex={-1}>
+                {home
+                  ? greeting(now.getHours())
+                  : page === "View all"
+                    ? "Manage tasks"
+                    : page === "Today"
+                      ? "Task review"
+                      : page === "Schedule"
+                        ? "Briefing settings"
+                        : page}
+              </h1>
+            </div>
+            <More label="More on Home" text="More">
+              <button title={shortcutFor("today")} onClick={onToday}>
+                <TodayIcon size={16} /> Today’s note
+              </button>
+              <button onClick={() => go("All tasks")}>
+                <CheckSquareIcon size={16} /> All tasks
+              </button>
+              <button onClick={() => go("Weekly review")}>
+                <ClockIcon size={16} /> Weekly review
+              </button>
+              {m?.dueDecision && (
+                <button onClick={() => go("Decisions")}>
+                  <CheckSquareIcon size={16} /> Review a decision
+                </button>
+              )}
+              <hr />
+              <button onClick={() => go("Tools & settings")}>
+                <GearIcon size={16} /> Tools &amp; settings
+              </button>
+            </More>
+          </header>
+          {briefing}
+          {page === "Tools & settings" && (
+            <div className={start.toolList}>
+              <button title={shortcutFor("quick-capture")} onClick={onCapture}>
+                Quick capture
+              </button>
+              <button onClick={() => go("Decisions")}>Decisions</button>
+              <button onClick={() => go("Organizer")}>Organizer</button>
+              <button onClick={() => go("Schedule")}>Briefing settings</button>
+              <button onClick={() => go("30-day check")}>30-day check</button>
+              {tools}
+            </div>
+          )}
+          {page === "Organizer" && organizer}
+
+          {pilot}
+          {home && (
+            <>
+              <Section label="Favorites">
+                {pinned.length
+                  ? [
+                      <div key="g" className={styles.noteGrid}>
+                        {pinned.map((n) => noteCard(n, <StarFilledIcon size={15} />))}
+                      </div>,
+                    ]
+                  : []}
+              </Section>
+
+              {databases.length > 0 && (
+                <details className={start.collections}>
+                  <summary>Databases ({databases.length})</summary>
+                  <div key="g" className={styles.dbGrid}>
+                    {databases.map(({ note, rows, children }) => (
+                      <button
+                        key={note.path}
+                        className={styles.dbCard}
+                        onClick={() => onOpen(note.path)}
+                        title={note.path}
+                      >
+                        <span className={styles.dbIcon}>
+                          {note.icon ? (
+                            <span className={styles.dbEmoji}>{note.icon}</span>
+                          ) : (
+                            <DatabaseIcon size={20} />
+                          )}
+                        </span>
+                        <span className={styles.dbText}>
+                          <span className={styles.dbTitle}>{noteName(note)}</span>
+                          <span className={styles.dbMeta}>
+                            {databaseSummary({ rows, children }, isPhone ? "short" : "long")}
+                          </span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </details>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </HomeNav.Provider>
   );
 }

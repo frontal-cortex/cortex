@@ -169,6 +169,7 @@ fn classify(ctx: &AppCtx, root: &Path, paths: HashSet<PathBuf>) -> VaultChanged 
         match top {
             ".brain" | ".trash" => continue,
             ".git" => {
+                if rel == ".git/info/cortex-exclusions" { out.config = true; }
                 if is_git_state(&rel) {
                     out.git = true;
                 }

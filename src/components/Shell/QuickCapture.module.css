@@ -1,6 +1,8 @@
 /* The frame is Modal; this is the writing area inside it. */
 /* The same inset as every dialog body (Import, Publish). */
-.body { padding: var(--space-4); }
+.body {
+  padding: var(--space-4);
+}
 
 .input {
   display: block;
@@ -19,8 +21,13 @@
 }
 /* Focused: the firmer neutral border the dialogs' other fields (Import's)
    wear. The box opens focused, so an accent ring would frame it always. */
-.input:focus { border-color: var(--border-focus); outline: none; }
-.input::placeholder { color: var(--text-tertiary); }
+.input:focus {
+  border-color: var(--border-focus);
+  outline: none;
+}
+.input::placeholder {
+  color: var(--text-tertiary);
+}
 
 .saved {
   display: flex;
@@ -31,8 +38,59 @@
   color: var(--text-secondary);
   font-size: var(--text-sm);
 }
-.saved svg { color: var(--git-clean); }
+.saved svg {
+  color: var(--git-clean);
+}
 
 /* The shortcuts, each kept whole, with clear air between them: no dots. */
-.keys { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px var(--space-4); }
-.keyGroup { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.keys {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px var(--space-4);
+}
+.keyGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.extras {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+.extras input {
+  font: inherit;
+  background: var(--bg-app);
+  color: var(--text-primary);
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.days {
+  display: flex;
+  gap: 6px;
+}
+.days button {
+  background: var(--bg-app);
+  color: var(--text-primary);
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  padding: 8px 12px;
+  cursor: pointer;
+  font: inherit;
+}
+.days button[aria-pressed="true"] {
+  background: var(--bg-active);
+  border-color: var(--accent);
+}
+.days button,
+.extras input {
+  min-height: 42px;
+}

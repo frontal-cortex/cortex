@@ -40,12 +40,19 @@ pub struct WriterLock {
     holder: Holder,
 }
 
+fn serialize(path:&Path)->std::io::Result<std::fs::File>{
+    let file=std::fs::OpenOptions::new().create(true).append(true).open(path.with_extension("guard"))?;
+    file.lock()?;
+    Ok(file)
+}
+
 impl WriterLock {
     /// Take `vault` for this process, or say who has it.
     pub fn acquire(vault: &Path, kind: &str) -> Result<WriterLock> {
         let dir = vault.join(".brain");
         std::fs::create_dir_all(&dir)?;
         let path = dir.join(FILE);
+        let _guard=serialize(&path)?;
         let me = Holder {
             pid: std::process::id(),
             host: hostname(),
@@ -85,6 +92,7 @@ impl WriterLock {
 
 impl Drop for WriterLock {
     fn drop(&mut self) {
+        let Ok(_guard)=serialize(&self.path) else{return;};
         // Only remove the file if it still names us.
         if read_holder(&self.path).as_ref() == Some(&self.holder) {
             let _ = std::fs::remove_file(&self.path);

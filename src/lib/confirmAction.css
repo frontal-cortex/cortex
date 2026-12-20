@@ -1,0 +1,36 @@
+dialog.cortex-confirm {
+  margin: auto;
+  width: min(440px, 92vw);
+  max-height: 85vh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 20px;
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  text-align: right;
+}
+dialog.cortex-confirm::backdrop {
+  background: rgb(0 0 0 / 35%);
+}
+dialog.cortex-confirm p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: left;
+  line-height: 1.55;
+  margin: 0 0 20px;
+}
+dialog.cortex-confirm button {
+  border: 1px solid var(--border);
+  background: var(--bg-app);
+  color: inherit;
+  border-radius: var(--radius-md);
+  margin-left: 8px;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+dialog.cortex-confirm button:last-child {
+  color: white;
+  background: var(--accent);
+}

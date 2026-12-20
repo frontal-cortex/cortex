@@ -16,6 +16,10 @@ A local-first, Notion-style knowledge base where your data is a plain git reposi
 
 Usable daily. Notes, wiki links, backlinks, graph, databases with typed properties and views, templates, history and restore, trash, git sync with conflict resolution, team members, live collaboration over an optional relay, a filesystem watcher, desktop-palette theming, a CLI, an MCP server, publishing chosen notes as a static site (see [docs/publishing.md](docs/publishing.md)), and a template marketplace — note templates and databases installed as plain files, from the app, the CLI or an agent (see [docs/marketplace.md](docs/marketplace.md)).
 
+Open [Organizer](docs/organizer.md) on Home to turn captures into tasks, review open promises, rediscover related notes and preview reversible changes. Use your existing Claude Code or Codex sign-in for optional capture analysis, or stay offline. [Run scheduled passes](docs/organizer.md#run-without-an-open-app) with the app closed. Automatic rules require a desktop dry run and explicit approval.
+
+Enable [daily briefings and weekly reviews](docs/briefings.md) from Home for offline reminders from Tasks and dated Markdown checkboxes. Use Done and Undo on desktop or in a signed-in browser. Choose optional [Linux background reminders](docs/background-reminders.md) or a private [30-day check](docs/pilot.md). Run `cortex brief` for the same source data in a terminal.
+
 ## A look around
 
 | | |

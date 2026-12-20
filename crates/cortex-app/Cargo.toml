@@ -19,6 +19,7 @@ chrono.workspace = true
 
 git2 = { version = "0.19", default-features = false, features = ["https", "vendored-openssl"] }
 walkdir = "2"
+tempfile = "3"
 base64 = "0.22"
 # The vault watcher and the desktop palette follower
 notify = "8"

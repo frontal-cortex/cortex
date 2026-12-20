@@ -57,6 +57,7 @@ function detectSuggestion(state: EditorState): PluginState {
   if (atIdx !== -1) {
     const before = atIdx === 0 ? " " : textBefore[atIdx - 1];
     const afterAt = textBefore.slice(atIdx + 1);
+    if (/^(due|completed)\(/.test(afterAt)) return inactive;
     if (/\s/.test(before) && !/[\s@[\]]/.test(afterAt)) {
       return { active: true, query: afterAt, from: $cursor.start() + atIdx, trigger: "mention" };
     }

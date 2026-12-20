@@ -16,6 +16,9 @@ use cortex_core::error::AppError;
 use crate::ops::Vault;
 
 pub struct ServeArgs {
+    pub organize_at:Option<chrono::NaiveTime>,
+    pub brief_at: Option<chrono::NaiveTime>,
+    pub review_day: chrono::Weekday,
     pub port: Option<u16>,
     pub dist: Option<PathBuf>,
     /// Sign devices in with a pairing code instead of their Tailscale login.
@@ -112,9 +115,94 @@ pub async fn serve(vault: Vault, args: ServeArgs) -> crate::ops::Result<()> {
     }
     println!("\nPress Ctrl-C to stop.");
 
+    let schedule = args.brief_at.map(|time| {
+        println!("Host briefing at {time} local time, weekly review on {}", args.review_day);
+        tokio::spawn(host_briefings(ctx.clone(), time, args.review_day))
+    });
+    let organizer=args.organize_at.map(|time|{
+        let ctx=ctx.clone();
+        tokio::spawn(async move{
+            loop{
+                let host=ctx.clone();
+                let result=tokio::task::spawn_blocking(move||cortex_app::commands::organize::schedule::run(&host,time,false,chrono::Local::now().naive_local())).await;
+                match result{
+                    Ok(Ok(v)) if v["ran"]==true => {println!("Organizer {}",v["summary"]);ctx.emit("brief://changed",());}
+                    Ok(Ok(_))=>(),
+                    _=>eprintln!("Organizer pass failed. Will retry."),
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            }
+        })
+    });
     let _ = tokio::signal::ctrl_c().await;
+    if let Some(task)=organizer{task.abort();}
+    if let Some(task) = schedule { task.abort(); }
     drop(server);
     let _ = cortex_app::commands::vault::close_vault(&ctx);
     println!("Stopped.");
     Ok(())
+}
+
+pub fn parse_time(value: &str) -> Result<chrono::NaiveTime, String> {
+    chrono::NaiveTime::parse_from_str(value, "%H:%M").map_err(|_| "Expected local HH:MM".into())
+}
+
+/// The latest due slots, including one catch-up after sleep or restart.
+/// A scheduled review always covers a Monday–Sunday week.
+fn slots(now: chrono::NaiveDateTime, time: chrono::NaiveTime, weekday: chrono::Weekday)
+    -> (chrono::NaiveDate, chrono::NaiveDate)
+{
+    use chrono::{Datelike, Duration};
+    let daily = now.date() - Duration::days(i64::from(now.time() < time));
+    let offset = (daily.weekday().num_days_from_monday() + 7 - weekday.num_days_from_monday()) % 7;
+    let review = daily - Duration::days(offset.into());
+    (daily, review - Duration::days(weekday.num_days_from_sunday().into()))
+}
+
+/// Separate from personal preferences. No account data, excerpts or generated
+/// notes go to the server log. Connected clients recompute in their own zone.
+async fn host_briefings(ctx: Arc<AppCtx>, time: chrono::NaiveTime, weekday: chrono::Weekday) {
+    let mut last = None;
+    loop {
+        let now = chrono::Local::now().naive_local();
+        let dates = slots(now, time, weekday);
+        if last != Some(dates) {
+            let Ok(root) = ctx.vault_path() else { return };
+            let weekly = last.is_none_or(|(_, end)| end != dates.1);
+            let result = tokio::task::spawn_blocking(move || {
+                let b = cortex_core::intelligence::brief(&root, now.date())?;
+                let summary = if weekly {
+                    let review = cortex_core::intelligence::brief(&root, dates.1)?;
+                    Some((review.completed.len(), review.remaining.len(), review.skipped))
+                } else { None };
+                Ok::<_, AppError>((b.queue.len(), b.skipped, summary))
+            }).await;
+            if let Ok(Ok((due, skipped, summary))) = result {
+                println!("Briefing {} · {due} due · {skipped} skipped", now.date());
+                if let Some((done, open, missed)) = summary {
+                    println!("Week ending {} · {done} completed · {open} remaining · {missed} skipped", dates.1);
+                }
+                last = Some(dates);
+                ctx.emit("brief://changed", ());
+            } else {
+                eprintln!("Host briefing failed. Check vault access and intelligence.yaml.");
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn host_schedule_uses_local_calendar_slots() {
+        let time = parse_time("08:00").unwrap();
+        let before = slots("2026-12-14T07:59:00".parse().unwrap(), time, chrono::Weekday::Mon);
+        let after = slots("2026-12-14T08:00:00".parse().unwrap(), time, chrono::Weekday::Mon);
+        assert_eq!(before.1.to_string(), "2026-12-06");
+        assert_eq!(after.0.to_string(), "2026-12-14");
+        assert_eq!(after.1.to_string(), "2026-12-13");
+        assert!(parse_time("25:74").is_err());
+    }
 }

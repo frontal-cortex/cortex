@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { VaultStatus } from "../../lib/commands";
-import { SearchIcon, GraphIcon, SyncIcon, TodayIcon, ChevronLeftIcon, ChevronRightIcon, PanelLeftIcon, TerminalIcon, MonkIcon, CommentIcon, SparkleIcon, MoreIcon } from "./icons";
+import { HomeIcon, SearchIcon, GraphIcon, SyncIcon, TodayIcon, ChevronLeftIcon, ChevronRightIcon, PanelLeftIcon, TerminalIcon, MonkIcon, CommentIcon, SparkleIcon, MoreIcon } from "./icons";
 import { capabilities } from "../../lib/host";
 import { shortcutFor, type ShortcutId } from "../../lib/keymap";
 import styles from "./TopBar.module.css";
 
 interface Props {
+  home?:boolean;
   vaultName: string;
   /** The open page's trail (Breadcrumb); stands in for the bare vault name when set. */
   breadcrumb?: ReactNode;
@@ -22,6 +23,7 @@ interface Props {
   onSync: () => void;
   onOpenGraph: () => void;
   onOpenSwitcher: () => void;
+  onHome: () => void;
   onToday: () => void;
   /** A line into today's note without leaving the page you are on. */
   onQuickCapture: () => void;
@@ -44,8 +46,8 @@ interface Props {
 }
 
 export function TopBar({
-  vaultName, breadcrumb, pageTitle, status, syncing, hasRemote, canBack, canForward, onBack, onForward,
-  onSync, onOpenGraph, onOpenSwitcher, onToday, onQuickCapture,
+  home, vaultName, breadcrumb, pageTitle, status, syncing, hasRemote, canBack, canForward, onBack, onForward,
+  onSync, onOpenGraph, onOpenSwitcher, onHome, onToday, onQuickCapture,
   leftOpen, rightOpen, onToggleLeft, onToggleRight, onToggleMonk,
   commentsOpen, unresolvedComments, hasNote, onToggleComments, appPage = false, onDone,
 }: Props) {
@@ -60,10 +62,13 @@ export function TopBar({
         : "Sync (up to date)";
 
   return (
-    <header className={styles.bar} data-tauri-drag-region>
+    <header className={styles.bar} data-home={home||undefined} data-tauri-drag-region>
       <div className={styles.nav}>
         <button className={`${styles.action} ${leftOpen ? styles.actionOn : ""}`} onClick={onToggleLeft} title={`Toggle sidebar (${shortcutFor("toggle-sidebar")})`}>
-          <PanelLeftIcon size={15} />
+          <PanelLeftIcon size={15} />{home&&<span className={styles.phoneHidden}>Notes</span>}
+        </button>
+        <button className={`${styles.action} ${styles.phoneHidden}`} onClick={onHome} aria-label="Home" title="Home and daily briefing">
+          <HomeIcon size={15} />
         </button>
         {/* A phone has no room for a back button with nowhere to go. */}
         <button className={`${styles.action} ${canBack ? "" : styles.phoneHidden}`} onClick={onBack} disabled={!canBack} title={`Back (${shortcutFor("back")})`}>
@@ -95,7 +100,7 @@ export function TopBar({
           <IconButton onClick={onOpenSwitcher} label="Quick switcher" shortcut="quick-switcher"><SearchIcon size={15} /></IconButton>
           {hasRemote && (
             <button
-              className={`${styles.action} ${styles.phoneHidden} ${unsynced ? styles.actionUnsynced : ""}`}
+              className={`${styles.action} ${home?"":styles.phoneHidden} ${unsynced ? styles.actionUnsynced : ""}`}
               onClick={onSync}
               disabled={syncing}
               title={syncTitle}
@@ -132,8 +137,9 @@ export function TopBar({
         </div>
         {/* A phone keeps the same few icons on every screen; what depends on
             the page (comments, sync, the graph) waits behind "…". */}
-        <PhoneMore
+        {!home && <PhoneMore
           items={[
+            { label: "Home", icon: <HomeIcon size={15} />, run: onHome },
             { label: "Today's note", icon: <TodayIcon size={15} />, run: onToday },
             { label: "Quick capture", icon: <SparkleIcon size={15} />, run: onQuickCapture },
             ...(hasNote ? [{
@@ -144,7 +150,7 @@ export function TopBar({
             { label: "Graph view", icon: <GraphIcon size={15} />, run: onOpenGraph },
           ]}
           badge={(hasNote && unresolvedComments > 0) || unsynced}
-        />
+        />}
         {onDone && <button className={styles.done} onClick={onDone}>Done</button>}
       </div>
     </header>
