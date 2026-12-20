@@ -17,6 +17,7 @@ interface Props {
   onTask: () => void;
   tools: ReactNode;
   briefing: ReactNode;
+  google?: ReactNode;
   organizer: ReactNode;
   pilot: ReactNode;
   notes: NoteEntry[];
@@ -46,6 +47,7 @@ export function HomeScreen({
   onTask,
   tools,
   briefing,
+  google,
   organizer,
   pilot,
   notes,
@@ -160,7 +162,9 @@ export function HomeScreen({
                       ? "Task review"
                       : page === "Schedule"
                         ? "Briefing settings"
-                        : page}
+                        : page === "Google"
+                          ? "Gmail & Calendar"
+                          : page}
               </h1>
             </div>
             <More label="More on Home" text="More">
@@ -192,11 +196,13 @@ export function HomeScreen({
               </button>
               <button onClick={() => go("Decisions")}>Decisions</button>
               <button onClick={() => go("Organizer")}>Organizer</button>
+              {google && <button onClick={() => go("Google")}>Gmail &amp; Calendar</button>}
               <button onClick={() => go("Schedule")}>Briefing settings</button>
               <button onClick={() => go("30-day check")}>30-day check</button>
               {tools}
             </div>
           )}
+          {google}
           {page === "Organizer" && organizer}
 
           {pilot}

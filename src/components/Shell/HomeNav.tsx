@@ -13,7 +13,8 @@ export type Page =
   | "Schedule"
   | "Decisions"
   | "Organizer"
-  | "30-day check";
+  | "30-day check"
+  | "Google";
 export const HomeNav = createContext<{
   page: Page;
   go: (page: Page) => void;

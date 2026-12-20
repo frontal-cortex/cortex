@@ -377,6 +377,7 @@ export function Briefing({ model, open, reload }: Props) {
           )}
         </>
       ) : view === "Tools & settings" ||
+        view === "Google" ||
         view === "Organizer" ||
         view === "30-day check" ||
         view === "Decisions" ? null : !p.enabled ? (

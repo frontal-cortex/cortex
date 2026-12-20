@@ -1,6 +1,8 @@
+import { GooglePanel } from "./GooglePanel";
+import { useGoogle } from "../../hooks/useGoogle";
 import { confirmAction } from "../../lib/confirmAction";
 import { useState, useCallback, useEffect, useRef, CSSProperties, PointerEvent as ReactPointerEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
-import { listen } from "../../lib/transport";
+import { isDesktop, listen } from "../../lib/transport";
 import { commands, NoteEntry, VaultInfo, VaultStatus, AgentBranch, SyncOutcome, VaultChanged, Settings } from "../../lib/commands";
 import { parseWikiLink } from "../../lib/wikiLink";
 import { findShortcut, applyKeymapOverrides, shortcutFor, ShortcutId } from "../../lib/keymap";
@@ -91,6 +93,7 @@ export function Shell({
     currentPath: selectedPath, canBack, canForward,
     navigate: navTo, back, forward,
   } = useNavHistory();
+  const google = useGoogle(vault.path);
   const { leftVisible: paneVisible, rightVisible, monk, typingHidden, toggleLeft: togglePane, openLeft: openPane, closeLeft: closePane, toggleRight, toggleMonk, hideForTyping, showAfterTyping } = useLayout(drawer);
   // Keep the editor layout intact. On Home the note tree opens on demand.
   const [homeTree,setHomeTree]=useState(false);
@@ -977,6 +980,7 @@ export function Shell({
 
         {!selectedPath ? (
           <HomeScreen
+            google={isDesktop() ? <GooglePanel model={google} tasks={briefing.brief?.queue ?? []} /> : null}
             briefing={<Briefing model={briefing} reload={refresh} open={(path, item) => {
               passage.current = item;
               openNote(path);
