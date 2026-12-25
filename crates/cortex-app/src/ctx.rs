@@ -62,6 +62,8 @@ pub struct AppCtx {
     pub organizer: Mutex<()>,
     /// The speech engine and any model download in flight.
     pub voice: crate::voice::VoiceState,
+    /// The assistant's request in hand, and its progress.
+    pub assistant: crate::assistant::AssistantState,
     /// What this process is, for another host's refusal message.
     host_kind: RwLock<String>,
     emitters: RwLock<Vec<(u64, Arc<dyn Emitter>)>>,
@@ -82,6 +84,7 @@ impl AppCtx {
             dirs,
             organizer: Mutex::new(()),
             voice: Default::default(),
+            assistant: Default::default(),
             writer: Mutex::new(None),
             host_kind: RwLock::new("the desktop app".into()),
             emitters: RwLock::new(Vec::new()),

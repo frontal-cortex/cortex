@@ -57,6 +57,13 @@ function rig(o: { prefs?: Partial<VoicePrefs>; voice?: boolean; tasks?: BriefIte
     offline: false,
     /** The microphone cannot be opened, or what it recorded cannot be transcribed. */
     mic: "" as "" | "open" | "transcribe" | "hang" | "prompt",
+    /** What the assistant answers next, and what it was asked. */
+    reply: { say: "Done." } as { say: string; question?: string; note?: string; fail?: string; changes?: boolean },
+    asked: [] as { text: string; images: string[]; session?: string }[],
+    pictures: [] as string[],
+    cancels: 0,
+    /** The assistant's work waits on this. */
+    thinking: null as null | Promise<void>,
   };
   const undoable = (label: string) => async () => {
     if (state.fail === "undo") throw new Error("Could not undo");
@@ -162,6 +169,27 @@ function rig(o: { prefs?: Partial<VoicePrefs>; voice?: boolean; tasks?: BriefIte
     view: (next) => views.push(next),
     status: () => ({ available: true, ready: state.ready, served: false }),
     now: () => state.now,
+    assistant: {
+      available: () => true,
+      ask: async (text, o) => {
+        state.asked.push({ text, images: o.images, session: o.session });
+        o.onStep("Searching the web: " + text);
+        if (state.thinking) await state.thinking;
+        const r = state.reply;
+        if (r.fail) throw new Error(r.fail);
+        if (r.changes !== false) did.push(`assistant ${text}`);
+        return {
+          say: r.say,
+          question: r.question,
+          note: r.note,
+          session: "s1",
+          changed: r.changes === false ? [] : ["notes/x.md"],
+          undo: r.changes === false ? undefined : undoable(`assistant ${text}`),
+        };
+      },
+      cancel: () => void state.cancels++,
+      attachments: { peek: () => state.pictures.length, take: () => state.pictures.splice(0) },
+    },
     timer: {
       set: (run, ms) => {
         const t = { run, ms };
@@ -1134,7 +1162,7 @@ test("random conversations: every change made can be taken back", async () => {
     assert.notEqual(v.phase, "thinking", `stuck on working ${where()}`);
   };
   for (let round = 0; round < 250; round++) {
-    const r = rig({ voice: rand(2) === 0, prefs: { speak: rand(2) === 0, policy: (["earned", "act", "always-ask"] as const)[rand(3)] } });
+    const r = rig({ voice: rand(2) === 0, prefs: { speak: rand(2) === 0, assistant: rand(3) === 0, policy: (["earned", "act", "always-ask"] as const)[rand(3)] } });
     const trail: string[] = [];
     for (let step = 0; step < 10; step++) {
       if (step) steady(r, () => `(round ${round}: ${trail.join(" | ")})`);
@@ -1842,4 +1870,110 @@ test("a microphone that never opens is given up, and closing gives it up at once
   c.state.mic = "";
   await c.hear("Sara called");
   assert.deepEqual(c.did, ["note Sara called"]);
+});
+
+// ── The assistant ───────────────────────────────────────────────────────────
+
+test("with the assistant on, a request is handed to it, shown as it works, said and undoable", async () => {
+  const r = rig({ voice: true, prefs: { assistant: true, speak: true } });
+  r.state.reply = { say: "The cheapest is 412 euros with one stop. I wrote up the options.", note: "notes/research/flights.md" };
+  let finish = () => {};
+  r.state.thinking = new Promise<void>((done) => (finish = done));
+  await r.begin("Find me the cheapest flights from Barcelona to Houston");
+  const working = r.view();
+  assert.ok(working.phase === "assistant" && working.steps.length === 1, JSON.stringify(working));
+  finish();
+  await r.settle();
+  const v = r.view();
+  const shown = v.phase === "listening" && v.over ? v.over : v;
+  assert.ok(shown.phase === "result" && shown.title === "The cheapest is 412 euros with one stop." && shown.detail === "I wrote up the options.", JSON.stringify(shown));
+  assert.ok(shown.phase === "result" && shown.note === "notes/research/flights.md" && shown.undo);
+  assert.deepEqual(r.state.asked, [{ text: "Find me the cheapest flights from Barcelona to Houston", images: [], session: undefined }]);
+  assert.ok(r.spoken.includes("The cheapest is 412 euros with one stop. I wrote up the options."), r.spoken.join(" | "));
+  r.talk.cancel();
+  await r.hear("undo");
+  assert.ok(r.did.includes("undo assistant Find me the cheapest flights from Barcelona to Houston"), r.did.join(" | "));
+});
+
+test("the assistant is off unless switched on, and Cortex's own commands never go to it", async () => {
+  const off = rig();
+  await off.hear("Find me the cheapest flights from Barcelona to Houston");
+  assert.deepEqual(off.state.asked, []);
+  assert.deepEqual(off.did, ["note Find me the cheapest flights from Barcelona to Houston"]);
+
+  const on = rig({ prefs: { assistant: true } });
+  assert.equal(phase(await on.hear("I finished the quarterly report")), "confirm");
+  await on.hear("yes");
+  await on.hear("Note that the garden needs water");
+  await on.hear("Remind me to call Sam tomorrow");
+  await on.hear("undo");
+  assert.deepEqual(on.state.asked, [], "none of these is a request for the assistant");
+  assert.ok(on.did.includes("note The garden needs water") && on.did.includes("done Write the quarterly report"));
+  // Called by name, it gets the sentence whatever it could have meant.
+  await on.hear("Claude, remind me why the sky is blue");
+  assert.deepEqual(on.state.asked.map((a) => a.text), ["remind me why the sky is blue"]);
+});
+
+test("the assistant can ask, and what is said next is the answer, in the same conversation", async () => {
+  const r = rig({ voice: true, prefs: { assistant: true, speak: true } });
+  r.state.pictures = ["assets/lunch.jpg"];
+  r.state.reply = { say: "That looks like chicken and rice, about 600 calories.", question: "Can you weigh the rice?", changes: false };
+  await r.hear("Log this");
+  await r.settle();
+  assert.deepEqual(r.state.asked[0], { text: "Log this", images: ["assets/lunch.jpg"], session: undefined });
+  assert.deepEqual(r.state.pictures, [], "the picture went with the request");
+  const asked = r.view();
+  const q = asked.phase === "listening" && asked.over ? asked.over : asked;
+  assert.ok(q.phase === "result" && q.awaiting && q.title === "Can you weigh the rice?", JSON.stringify(q));
+  assert.equal(r.state.open, 1, "the microphone opened for the answer");
+  assert.ok(r.spoken.some((line) => /Can you weigh the rice\?/.test(line)));
+  // Words that would otherwise be a command or a note are the answer here.
+  r.state.reply = { say: "Logged 540 calories and 42 grams of protein.", note: "collections/food-log/lunch.md" };
+  await r.hear("180 grams");
+  await r.settle();
+  assert.deepEqual(r.state.asked[1], { text: "180 grams", images: [], session: "s1" });
+  // A later, unrelated request soon after continues the same conversation.
+  r.talk.cancel();
+  await r.hear("And what about dinner");
+  assert.equal(r.state.asked[2].session, "s1");
+  r.talk.cancel();
+  r.state.now += 11 * 60_000;
+  await r.hear("What is the tallest mountain");
+  assert.equal(r.state.asked[3].session, undefined, "long after, it is a new conversation");
+});
+
+test("never mind calls off the assistant's question, and closing stops its work", async () => {
+  const r = rig({ prefs: { assistant: true } });
+  r.state.reply = { say: "About 600 calories.", question: "Can you weigh the rice?", changes: false };
+  await r.hear("Log my lunch");
+  await r.hear("never mind");
+  assert.equal(phase(r.view()), "idle");
+  assert.equal(r.state.asked.length, 1);
+  // "Never mind" ended it: the next sentence is not an answer.
+  r.state.reply = { say: "Done." };
+  await r.hear("Note that the car needs oil");
+  assert.equal(r.state.asked.length, 1);
+
+  const c = rig({ prefs: { assistant: true } });
+  let finish = () => {};
+  c.state.thinking = new Promise<void>((done) => (finish = done));
+  await c.begin("Research standing desks");
+  c.talk.cancel();
+  assert.equal(c.state.cancels > 0, true, "closing tells the assistant to stop");
+  finish();
+  await c.settle();
+  // What it had already written is not hidden.
+  const v = c.view();
+  assert.ok(v.phase === "result" && v.undo, JSON.stringify(v));
+  assert.equal(c.talk.inspect().busy, false);
+});
+
+test("when the assistant fails, the words are not lost", async () => {
+  const r = rig({ prefs: { assistant: true } });
+  r.state.reply = { say: "", fail: "Claude Code is not signed in." };
+  const v = await r.hear("Find me a recipe for paella");
+  assert.ok(v.phase === "result" && v.tone === "problem" && v.detail === "Claude Code is not signed in." && v.actions?.includes("save-note"), JSON.stringify(v));
+  r.talk.saveHeard();
+  await r.settle();
+  assert.deepEqual(r.did, ["note Find me a recipe for paella"]);
 });

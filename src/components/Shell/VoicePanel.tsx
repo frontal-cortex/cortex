@@ -252,6 +252,11 @@ function Outcome({ v, voice, onSetup, answering, edit }: { v: ResultView; voice:
             Undo
           </button>
         )}
+        {v.note && (
+          <button className="btn btn-primary" onClick={() => voice.open(v.note!)}>
+            Open the note
+          </button>
+        )}
         {v.actions?.includes("save-note") && (
           <button className="btn btn-secondary" onClick={voice.saveHeard}>
             Save as a note
@@ -264,12 +269,59 @@ function Outcome({ v, voice, onSetup, answering, edit }: { v: ResultView; voice:
         )}
         {!answering && (
           <button className="btn btn-ghost" onClick={() => void voice.start()} title={shortcutFor("voice")}>
-            <MicIcon size={14} /> Speak again
+            <MicIcon size={14} /> {v.awaiting ? "Answer" : "Speak again"}
           </button>
         )}
+        {!answering && <Attach voice={voice} />}
       </div>
 
     </>
+  );
+}
+
+/** Add a picture for the assistant: the camera on a phone, a file elsewhere. */
+function Attach({ voice }: { voice: Voice }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [failed, setFailed] = useState("");
+  if (!voice.assistant) return null;
+  return (
+    <>
+      <input
+        ref={input}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        hidden
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (!file) return;
+          setFailed("");
+          voice.attach(file).catch((err) => setFailed(String(err).replace(/^Error:\s*/, "")));
+        }}
+      />
+      <button className="btn btn-ghost" onClick={() => input.current?.click()} title="Attach a picture for the assistant">
+        Add a picture
+      </button>
+      {failed && <span className={styles.detail}>{failed}</span>}
+    </>
+  );
+}
+
+/** Pictures that will go with the next request. */
+function Attached({ voice }: { voice: Voice }) {
+  if (!voice.attachments.length) return null;
+  return (
+    <ul className={styles.attached} aria-label="Pictures attached">
+      {voice.attachments.map((path) => (
+        <li key={path}>
+          <span>{path.replace(/^assets\//, "")}</span>
+          <button className={styles.link} onClick={() => voice.detach(path)} aria-label={`Remove ${path}`}>
+            Remove
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -286,6 +338,8 @@ function announcement(v: Voice["view"]): string {
       return [v.title, ...v.options.map((o, i) => `${i + 1}: ${o.label}.`)].join(" ");
     case "briefing":
       return v.note ?? (v.ended ? v.brief.outro : (v.brief.items[v.index]?.line ?? v.brief.intro));
+    case "assistant":
+      return v.steps.length ? v.steps[v.steps.length - 1] : "The assistant is working on it.";
     default:
       return "";
   }
@@ -388,7 +442,7 @@ export function VoicePanel({ voice, onSetup }: { voice: Voice; onSetup: () => vo
               <Level meter={voice.meter} />
               <div className={styles.text}>
                 <strong>
-                  {v.dictating ? "Dictating…" : over?.phase === "result" ? "Anything else?" : over ? "Listening for your answer…" : "Listening…"}
+                  {v.dictating ? "Dictating…" : over?.phase === "result" && !over.awaiting ? "Anything else?" : over ? "Listening for your answer…" : "Listening…"}
                 </strong>
                 <span className={styles.muted}>
                   {v.prompt ??
@@ -398,9 +452,15 @@ export function VoicePanel({ voice, onSetup }: { voice: Voice; onSetup: () => vo
                         ? "Say yes or no."
                         : over?.phase === "choose"
                           ? "Say which one, or its name."
+                          : over?.phase === "result" && over.awaiting
+                            ? "Say your answer."
                           : over?.phase === "result"
                             ? "Say a command, or nothing."
-                          : "Say a thought, a task, a question or a command.")}
+                          : voice.attachments.length
+                            ? "Say what to do with the picture."
+                            : voice.assistant
+                              ? "Say a command, or ask for anything."
+                              : "Say a thought, a task, a question or a command.")}
                 </span>
               </div>
             </div>
@@ -411,7 +471,9 @@ export function VoicePanel({ voice, onSetup }: { voice: Voice; onSetup: () => vo
               <button className="btn btn-ghost" onClick={voice.cancel}>
                 Cancel
               </button>
+              {!over && !v.dictating && <Attach voice={voice} />}
             </div>
+            <Attached voice={voice} />
             {over && <hr className={styles.rule} />}
             {over?.phase === "briefing" && <Briefing v={over} voice={voice} answering />}
             {over?.phase === "result" && <Outcome v={over} voice={voice} onSetup={onSetup} answering edit={edit} />}
@@ -427,6 +489,30 @@ export function VoicePanel({ voice, onSetup }: { voice: Voice; onSetup: () => vo
               {v.heard && <span className={styles.muted}>“{v.heard}”</span>}
             </div>
           </div>
+        )}
+
+        {v.phase === "assistant" && (
+          <>
+            <div className={styles.head}>
+              <span className={styles.spinner} aria-hidden />
+              <div className={styles.text}>
+                <strong>Working on it…</strong>
+                <span className={styles.muted}>“{v.heard}”</span>
+              </div>
+            </div>
+            {v.steps.length > 0 && (
+              <ul className={styles.steps}>
+                {v.steps.map((step, i) => (
+                  <li key={i}>{step}</li>
+                ))}
+              </ul>
+            )}
+            <div className={styles.actions}>
+              <button className="btn btn-secondary" onClick={voice.cancel}>
+                Stop
+              </button>
+            </div>
+          </>
         )}
 
         {v.phase === "result" && <Outcome v={v} voice={voice} onSetup={onSetup} answering={false} edit={edit} />}

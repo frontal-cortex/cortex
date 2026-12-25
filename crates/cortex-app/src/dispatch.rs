@@ -49,6 +49,11 @@ pub struct CommandInfo {
 pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { name: "append_capture", mode: Mode::Sync, exposure: Exposure::Both },
     CommandInfo { name: "retract_capture", mode: Mode::Sync, exposure: Exposure::Both },
+    CommandInfo { name: "assistant_status", mode: Mode::Sync, exposure: Exposure::Both },
+    CommandInfo { name: "assistant_start", mode: Mode::Blocking, exposure: Exposure::Both },
+    CommandInfo { name: "assistant_poll", mode: Mode::Sync, exposure: Exposure::Both },
+    CommandInfo { name: "assistant_cancel", mode: Mode::Sync, exposure: Exposure::Both },
+    CommandInfo { name: "assistant_undo", mode: Mode::Blocking, exposure: Exposure::Both },
     CommandInfo { name: "voice_status", mode: Mode::Sync, exposure: Exposure::Both },
     CommandInfo { name: "voice_transcribe", mode: Mode::Blocking, exposure: Exposure::Both },
     CommandInfo { name: "voice_install", mode: Mode::Blocking, exposure: Exposure::Desktop },
@@ -228,6 +233,14 @@ pub(crate) fn dispatch_as(ctx:&Arc<AppCtx>,name:&str,args:Value,principal:&str,a
     let result = match name {
         "append_capture" => parse(name, args).and_then(|a| json(crate::commands::capture::append(ctx,principal,a))),
         "retract_capture" => parse(name, args).and_then(|a| json(crate::commands::capture::retract(ctx, a))),
+        "assistant_status" => crate::assistant::status(ctx),
+        "assistant_start" => parse(name, args).and_then(|a| crate::assistant::start(ctx, principal, a)),
+        "assistant_poll" => parse(name, args).and_then(|a| crate::assistant::poll(ctx, a)),
+        "assistant_cancel" => parse(name, args).and_then(|a| crate::assistant::cancel(ctx, a)),
+        "assistant_undo" => {
+            if principal == "paired" { Err(cortex_core::error::AppError::Other("Sign in on this device to use the assistant.".into())) }
+            else { parse(name, args).and_then(|a| crate::assistant::undo(ctx, a)) }
+        }
         "voice_status" => crate::voice::status(ctx),
         "voice_cancel_install" => crate::voice::cancel_install(ctx),
         "voice_configure" => parse(name, args).and_then(|a| crate::voice::configure(ctx, a)),

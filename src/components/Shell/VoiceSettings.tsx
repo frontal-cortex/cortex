@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { isDesktop, listen } from "../../lib/transport";
 import { speechSupport, voice, canRecord, type VoiceStatus } from "../../lib/voiceHost";
 import { megabytes } from "../../lib/voicePrefs";
+import { assistant } from "../../lib/voiceAssistant";
 import { useVoicePrefs } from "../../hooks/useVoicePrefs";
 import { emptyLedger, parseLedger, trusted, TRUST_AFTER, type Policy, type TrustKind } from "../../lib/voiceTrust";
 import { shortcutFor } from "../../lib/keymap";
@@ -44,6 +45,10 @@ export function VoiceSettings() {
   const [trigger, setTrigger] = useState<{ command: string; tiling: boolean }>();
   const [copied, setCopied] = useState(false);
   const [prefs, setPrefs] = useVoicePrefs();
+  const [helper, setHelper] = useState<{ available: boolean; hint: string } | null>(null);
+  useEffect(() => {
+    assistant.status().then(setHelper).catch(() => setHelper({ available: false, hint: "" }));
+  }, []);
   const [ledger, setLedger] = useState(() => {
     try {
       return parseLedger(localStorage.getItem(TRUST_KEY));
@@ -244,6 +249,25 @@ export function VoiceSettings() {
               </span>
             </label>
             {speech && !speech.available && <p className={styles.muted}>{speech.hint}</p>}
+            <label className={styles.switchRow}>
+              <input
+                type="checkbox"
+                checked={prefs.assistant && !!helper?.available}
+                disabled={!helper?.available}
+                onChange={(e) => setPrefs({ assistant: e.target.checked })}
+              />
+              <span>
+                <strong>Assistant</strong>
+                <span className={styles.muted}>
+                  {" "}
+                  — anything you say that is not one of Cortex’s own commands goes to Claude, running on the computer
+                  that holds this vault. It can research on the web, answer, record things and write notes here; it
+                  cannot run programs or reach files outside the vault. What you say, pictures you attach and the notes
+                  it reads are sent to Anthropic. “Note that…” still only saves your words.
+                </span>
+                {helper && !helper.available && <span className={styles.muted}> {helper.hint}</span>}
+              </span>
+            </label>
             <label className={styles.switchRow}>
               <input
                 type="checkbox"

@@ -14,10 +14,14 @@ export interface VoicePrefs {
   followUp: boolean;
   /** When Cortex asks before acting on a spoken command. */
   policy: Policy;
+  /** Send what is not one of Cortex's own commands to the assistant (Claude,
+   *  on the computer that holds the vault). Off by default: those words, any
+   *  picture attached and the notes it reads leave the device. */
+  assistant: boolean;
 }
 
 export const VOICE_PREFS_KEY = "cortex.voice.v1";
-export const defaultVoicePrefs: VoicePrefs = { autoStop: true, speak: true, followUp: false, policy: "earned" };
+export const defaultVoicePrefs: VoicePrefs = { autoStop: true, speak: true, followUp: false, policy: "earned", assistant: false };
 
 export function parseVoicePrefs(raw: string | null): VoicePrefs {
   try {
@@ -27,6 +31,7 @@ export function parseVoicePrefs(raw: string | null): VoicePrefs {
       speak: typeof p?.speak === "boolean" ? p.speak : defaultVoicePrefs.speak,
       followUp: typeof p?.followUp === "boolean" ? p.followUp : defaultVoicePrefs.followUp,
       policy: ["always-ask", "earned", "act"].includes(p?.policy) ? p.policy : defaultVoicePrefs.policy,
+      assistant: typeof p?.assistant === "boolean" ? p.assistant : defaultVoicePrefs.assistant,
     };
   } catch {
     return defaultVoicePrefs;

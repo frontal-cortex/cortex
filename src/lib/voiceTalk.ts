@@ -89,6 +89,18 @@ export interface TalkDeps {
   modelMissing?: () => void;
   timer?: { set: (run: () => void, ms: number) => unknown; clear: (id: unknown) => void };
   now?: () => number;
+  /** The assistant (Claude, on the computer that holds the vault), when this
+   *  host has one. It is used only while the user has it switched on. */
+  assistant?: {
+    available: () => boolean;
+    ask: (
+      text: string,
+      o: { images: string[]; session?: string; today: string; onStep: (text: string) => void },
+    ) => Promise<{ say: string; question?: string; note?: string; session?: string; changed: string[]; cancelled?: boolean; undo?: () => Promise<void> }>;
+    cancel: () => void;
+    /** Pictures the user attached for the next request: taken once. */
+    attachments?: { peek: () => number; take: () => string[] };
+  };
 }
 
 type Extra = "save-note" | "setup" | "examples";
@@ -119,13 +131,20 @@ export type ResultView = {
   undoId?: number;
   tone: Tone;
   actions?: Extra[];
+  /** A note this result wrote, offered to open. */
+  note?: string;
+  /** The assistant asked this and is waiting for the answer. */
+  awaiting?: boolean;
 };
+/** The assistant is working on a request: what it is doing, most recent last. */
+export type AssistantView = { phase: "assistant"; heard: string; steps: string[] };
 export type VoiceView =
   | { phase: "idle" }
   // `over` is what the user is answering or following up on: it stays on
   // screen while they speak.
   | { phase: "listening"; dictating: boolean; prompt?: string; over?: ConfirmView | ChooseView | BriefingView | ResultView }
   | { phase: "thinking"; heard?: string }
+  | AssistantView
   | ResultView
   | ConfirmView
   | ChooseView
@@ -182,6 +201,10 @@ export const HEARD_WITHIN = 45_000;
 export const STUCK_AFTER = 20_000;
 /** A microphone that has not opened by now (an unanswered permission prompt) is given up. */
 export const OPEN_WITHIN = 30_000;
+/** A follow-up within this long continues the same conversation with the assistant. */
+export const SAME_TALK = 10 * 60_000;
+/** Said first to send a sentence to the assistant whatever else it could mean. */
+const TO_ASSISTANT = /^\s*(?:(?:hey|ok(?:ay)?|ask)\s+)?(?:claude|assistant)\b[\s,.:]*/i;
 /** A question is said whole; its parts are shortened one by one instead. */
 const QUESTION = 1500;
 /** How long "that" and "it" still mean the task last named. */
@@ -242,6 +265,9 @@ export function createTalk(deps: TalkDeps) {
   /** The user is typing a correction in the panel: Cortex neither talks over
    *  them, nor opens a microphone, nor counts down an answer meanwhile. */
   let editing = false;
+  /** The conversation with the assistant: continued by a follow-up for a
+   *  while, and `asking` while it waits for an answer to its own question. */
+  let chat: { session?: string; at: number; asking: boolean } | null = null;
   /** Changes that landed after their work was let go, not yet shown. */
   let landedLate: string[] = [];
   let micTimers: unknown[] = [];
@@ -427,6 +453,9 @@ export function createTalk(deps: TalkDeps) {
     session = null;
     that = undefined;
     editing = false;
+    // Closing stops the assistant: what it had written is kept and reported.
+    deps.assistant?.cancel();
+    if (chat) chat.asking = false;
     quietMic();
     ear?.cancel();
     ear = null;
@@ -454,7 +483,8 @@ export function createTalk(deps: TalkDeps) {
   const result = (
     title: string,
     // `report`: a change was made, so it is shown even if the panel was closed meanwhile.
-    o: { detail?: string; lines?: string[]; undo?: boolean; undoId?: number; tone?: Tone; actions?: Extra[]; keep?: boolean; raw?: boolean; quiet?: boolean; report?: boolean } = {},
+    // `spoken`: what to say instead of the title and lines. `note`, `awaiting`: see ResultView.
+    o: { detail?: string; lines?: string[]; undo?: boolean; undoId?: number; tone?: Tone; actions?: Extra[]; keep?: boolean; raw?: boolean; quiet?: boolean; report?: boolean; spoken?: string; note?: string; awaiting?: boolean } = {},
   ) => {
     // Anything not done that has not been said yet goes with this result.
     const late = [...(missed.length ? [NOT_DONE + missed.join("; ")] : []), ...landedLate];
@@ -468,6 +498,8 @@ export function createTalk(deps: TalkDeps) {
       undoId: o.undoId,
       tone: o.tone ?? "done",
       actions: o.actions,
+      note: o.note,
+      awaiting: o.awaiting,
     };
     if (!show(next, o.raw)) {
       // Overtaken, and the panel is closed: a change that was made is still
@@ -484,11 +516,11 @@ export function createTalk(deps: TalkDeps) {
     }
     settle();
     if (away) host().notify(title, o.lines?.join("\n") || o.detail || heard);
-    const spoken = deps.prefs().speak ? deps.say(speakable(sentences([title, ...(next.lines ?? [])]))) : Promise.resolve(false);
+    const spoken = deps.prefs().speak ? deps.say(speakable(o.spoken ?? sentences([title, ...(next.lines ?? [])]), o.spoken ? QUESTION : undefined)) : Promise.resolve(false);
     if (!o.keep && !o.actions?.length && next.tone !== "problem") linger(next);
     // "Keep listening": the microphone opens once more for a follow-up, and
     // closes by itself if none comes.
-    if (deps.prefs().followUp && next.tone !== "problem" && !o.raw && !o.quiet) {
+    if ((o.awaiting && deps.prefs().speak) || (deps.prefs().followUp && next.tone !== "problem" && !o.raw && !o.quiet)) {
       void (async () => {
         await spoken;
         await idle;
@@ -504,7 +536,8 @@ export function createTalk(deps: TalkDeps) {
   };
   /** Nothing came of a follow-up: back to the result it followed, briefly. */
   const settleFollowUp = (prev: ResultView) => {
-    if (show(prev)) linger(prev);
+    // An answer the assistant is waiting for, or a note it wrote, stays until closed.
+    if (show(prev) && !prev.awaiting && !prev.note) linger(prev);
   };
   const problem = (title: string, detail?: string, actions?: Extra[], raw = false) =>
     result(title, { detail, tone: "problem", actions, raw });
@@ -1151,6 +1184,60 @@ export function createTalk(deps: TalkDeps) {
     sessionPause("I did not do the rest of that. Say it again on its own.");
   };
 
+  const assisting = () => !!deps.prefs().assistant && !!deps.assistant?.available();
+  /** Hand a request to the assistant, show what it is doing, and say what came of it. */
+  const assist = async (said: string): Promise<void> => {
+    const helper = deps.assistant!;
+    heard = said;
+    session = null;
+    const steps: string[] = [];
+    const working = (): AssistantView => ({ phase: "assistant", heard: said, steps: steps.slice(-4) });
+    const mine = running as { gone?: boolean } | null;
+    show(working());
+    if (deps.prefs().speak) void deps.say("On it.");
+    const talk = chat && now() - chat.at < SAME_TALK ? chat : null;
+    const label = `Assistant: ${said}`;
+    let got: Awaited<ReturnType<typeof helper.ask>>;
+    try {
+      got = await guard(
+        mine,
+        () =>
+          helper.ask(said, {
+            images: helper.attachments?.take() ?? [],
+            session: talk?.session,
+            today: host().today(),
+            onStep: (text) => {
+              steps.push(text);
+              if (!stale() && view.phase === "assistant") show(working());
+            },
+          }),
+        (landed) => landed.undo && late(label, landed.undo),
+      );
+    } catch (e) {
+      pass(e);
+      if (stale()) return;
+      chat = null;
+      return problem("The assistant could not do that", message(e), ["save-note"]);
+    }
+    const undoId = got.undo ? keep({ run: got.undo, label }) : undefined;
+    chat = got.cancelled ? null : { session: got.session, at: now(), asking: !!got.question };
+    // First sentence as the heading, the rest beneath it; all of it is said.
+    const [head, ...rest] = (got.question ?? got.say).split(/(?<=[.!?])\s+/);
+    const body = got.question ? got.say : rest.join(" ");
+    result(got.cancelled ? "Stopped" : head, {
+      detail: (got.question ? [...rest, body] : [body]).filter(Boolean).join(" ") || undefined,
+      undo: !!undoId,
+      undoId,
+      tone: got.question ? "info" : "done",
+      note: got.note,
+      awaiting: !!got.question,
+      keep: true,
+      // Closed meanwhile: what it changed is still shown.
+      report: got.changed.length > 0,
+      spoken: got.cancelled ? "Stopped." : sentences([got.say, got.question]),
+    });
+  };
+
   /** `asked`: Cortex opened the microphone itself, for a reply. */
   const understand = async (raw: string, follow: ResultView | null = null) => {
     const a = host();
@@ -1175,6 +1262,14 @@ export function createTalk(deps: TalkDeps) {
       last: s ? (s.brief.items[s.state.index]?.item ?? pointed()) : pointed(),
     };
     const intent = interpret(said, context);
+    // The assistant asked something: whatever is said next is the answer,
+    // except taking it all back or calling it off.
+    if (assisting() && chat?.asking && !waiting && !s) {
+      if (intent.kind === "cancel") return dismiss();
+      if (intent.kind !== "undo" && intent.kind !== "empty" && intent.kind !== "nothing") return assist(said);
+    }
+    // Called by name, it gets the sentence whatever else it could have meant.
+    if (assisting() && !waiting && !s && TO_ASSISTANT.test(said) && said.replace(TO_ASSISTANT, "").trim()) return assist(said.replace(TO_ASSISTANT, "").trim());
     // Without the task list nothing about a task can be known: an empty list
     // would turn "I paid the rent" into a note and a question into "no such
     // task". Answers, and a note said on purpose, do not need it.
@@ -1321,6 +1416,10 @@ export function createTalk(deps: TalkDeps) {
     if (follow && (["nothing", "empty", "reprompt", "yes", "no", "pick", "session", "unsupported"].includes(intent.kind) ||
         stray))
       return settleFollowUp(follow);
+    // With the assistant on, what is not one of Cortex's own commands is a
+    // request for it: a question, research, something to record. A note said
+    // on purpose ("note that…") is still just kept.
+    if (assisting() && !follow && (deps.assistant?.attachments?.peek() || (intent.kind === "capture" && !EXPLICIT_NOTE.test(said)) || intent.kind === "unsupported")) return assist(said);
     heard = said;
     guarded = !!follow;
     justDid = follow?.undoId;
@@ -1776,6 +1875,8 @@ export function createTalk(deps: TalkDeps) {
         heard = "";
         await startBriefing(scope);
       }),
+    /** Open a note a result wrote. */
+    open: (path: string) => host().open(path),
     /** The user is editing in the panel: do not close it under them. */
     hold: () => {
       editing = true;

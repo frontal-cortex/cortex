@@ -9,6 +9,8 @@ import { hush, listenTo, say, voice } from "../lib/voiceHost";
 import { createTalk, type VoiceActions, type VoiceView } from "../lib/voiceTalk";
 import { emptyLedger, parseLedger, type Ledger } from "../lib/voiceTrust";
 import { meter } from "../lib/voiceAudio";
+import { assistant } from "../lib/voiceAssistant";
+import { commands } from "../lib/commands";
 import { useVoicePrefs } from "./useVoicePrefs";
 
 export type { VoiceActions, VoiceView, Option } from "../lib/voiceTalk";
@@ -36,6 +38,28 @@ function earcon(up: boolean) {
   }
 }
 
+/** A picture for the assistant, small enough to send: at most 1600 px on its
+ *  long side, as JPEG. Returns base64 without the data-URL prefix. */
+async function shrink(file: File): Promise<string> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    await new Promise<void>((done, fail) => {
+      img.onload = () => done();
+      img.onerror = () => fail(new Error("That picture could not be read."));
+      img.src = url;
+    });
+    const scale = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight, 1));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", 0.85).split(",")[1] ?? "";
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 /** How loud the microphone is and for how long: read by the panel alone, so a
  *  level that changes twelve times a second does not redraw the whole app. */
 export interface Meter {
@@ -56,6 +80,14 @@ export function useVoice(actions: VoiceActions) {
   const [available, setAvailable] = useState(true);
   const status = useRef({ available: true, ready: null as boolean | null });
   status.current = { available, ready };
+  /** Whether the computer holding the vault has the assistant (Claude Code) installed. */
+  const [assistantAvailable, setAssistantAvailable] = useState(false);
+  const helper = useRef(false);
+  helper.current = assistantAvailable;
+  /** Pictures waiting to go with the next request: vault paths under assets/. */
+  const [attachments, setAttachments] = useState<string[]>([]);
+  const attached = useRef<string[]>([]);
+  attached.current = attachments;
 
   const level = useMemo(() => {
     let now = { level: 0, seconds: 0 };
@@ -109,6 +141,20 @@ export function useVoice(actions: VoiceActions) {
         background: () => !document.hasFocus(),
         status: () => ({ ...status.current, served: capabilities().served }),
         modelMissing: () => setReady(false),
+        assistant: {
+          available: () => helper.current,
+          ask: (text, o) => assistant.ask(text, o),
+          cancel: () => assistant.cancel(),
+          attachments: {
+            peek: () => attached.current.length,
+            take: () => {
+              const all = attached.current;
+              attached.current = [];
+              setAttachments([]);
+              return all;
+            },
+          },
+        },
       }),
     [level],
   );
@@ -121,7 +167,23 @@ export function useVoice(actions: VoiceActions) {
         setReady(s.available && s.ready);
       })
       .catch(() => setReady(false));
+    assistant
+      .status()
+      .then((s) => setAssistantAvailable(s.available))
+      .catch(() => setAssistantAvailable(false));
   }, []);
+
+  /** Attach a picture for the assistant, then listen for what to do with it. */
+  const attach = useCallback(
+    async (file: File) => {
+      const path = await commands.saveAsset(file.name.replace(/\.[^.]+$/, "") + ".jpg", await shrink(file));
+      setAttachments((all) => [...all, path].slice(-6));
+      attached.current = [...attached.current, path].slice(-6);
+      if (talk.view().phase === "idle" || talk.view().phase === "result") void talk.start();
+    },
+    [talk],
+  );
+  const detach = useCallback((path: string) => setAttachments((all) => all.filter((p) => p !== path)), []);
   useEffect(() => {
     refreshStatus();
     // A reload can leave the last window's recording open on the desktop.
@@ -164,8 +226,14 @@ export function useVoice(actions: VoiceActions) {
       brief: talk.brief,
       hold: talk.hold,
       release: talk.release,
+      open: talk.open,
+      assistant: assistantAvailable && prefs.assistant,
+      assistantAvailable,
+      attachments,
+      attach,
+      detach,
     }),
-    [view, ready, available, level, refreshStatus, talk],
+    [view, ready, available, level, refreshStatus, talk, assistantAvailable, prefs.assistant, attachments, attach, detach],
   );
 }
 

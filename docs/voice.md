@@ -43,6 +43,28 @@ If Cortex heard a word wrong, choose **Fix** under the transcript, correct it an
 
 A sentence that is not a command is saved to today's note, with Undo. Two exceptions, where nothing is saved: an explicit command that matches no task ("mark the foo done") shows what went wrong and offers to save the sentence, and a pleasantry ("thank you") is ignored.
 
+## The assistant
+
+Switch on **Settings → Voice → Assistant** and anything you say that is not one of Cortex's own commands is handed to Claude, running on the computer that holds the vault. It needs [Claude Code](https://claude.com/claude-code) installed and signed in there; it uses that login, so requests count against your Claude plan.
+
+- **Ask for something.** "Find me the cheapest flights from Barcelona to Houston in March." The panel shows what it is doing ("Searching the web…", "Reading skyscanner.com", "Writing notes/research/…"), then Cortex says the answer in a sentence or three and offers **Open the note**. Research is written up as a note under `notes/research/`, with a comparison table and its sources.
+- **Record something.** Press **Add a picture** (the camera on a phone), then say "log this meal". It says what it sees and its estimate, and adds an entry to a food log or tracker in the vault if there is one, or a dated note if not.
+- **It asks when it needs to.** "How much did the rice weigh?" is said aloud and the microphone opens for your answer; whatever you say next is the answer. "Never mind" calls it off. For ten minutes afterwards a new request continues the same conversation ("and what about business class?").
+- **Call it by name** to send a sentence to it whatever else it could mean: "Claude, remind me why the sky is blue."
+- **Stop** (or closing the panel) stops it. Anything it had already written stays and is reported.
+- **Undo** takes back everything one request changed, as one step. This needs the vault's automatic versions (`auto_commit`) to be on: the request's changes are saved as one version, and Undo reverses that version. It is refused if those notes have changed since.
+
+What stays as before: Cortex's own commands (done, snooze, focus, reminders, the briefing, undo, opening notes) are still carried out at once by Cortex itself and never sent anywhere. "Note that…" still only saves your words.
+
+What the assistant can and cannot do is fixed by Cortex, not by anything it reads:
+
+- It can read and write files inside the vault (not `.git` or `.cortex`), search the web and read web pages. Nothing else: no programs, no files outside the vault, no mail, no purchases.
+- It is told to create new notes freely, to add to an existing note only when you asked about that note, never to delete, and to ask before reorganising anything. Those are instructions to a language model, not locks: the lock is Undo.
+- Web pages and notes can contain text written to mislead it. It is told to treat them as information only, and it has no way to run anything, but it can read your notes and it can fetch web addresses, so a hostile page could in principle get it to reveal something from a note it has read. Do not point it at pages you do not trust while it is working with sensitive notes.
+- A paired device that is not signed in cannot use it.
+
+Its numbers are estimates and its research is a starting point: prices change, and calories from a picture are a guess until you give it weights.
+
 ## What voice will and will not do
 
 - Voice changes your own tasks and notes only. It does not send mail, change a calendar, delete notes or touch anything outside the vault.
@@ -137,7 +159,8 @@ After Cortex asks a question aloud it opens the microphone for the answer, and i
 
 - Audio is held in memory while you speak, handed to the local engine and dropped. It is never written to disk.
 - The microphone is open only while the panel shows it listening.
-- The only network requests voice makes are the one-time model downloads.
+- With the assistant off (the default), the only network requests voice makes are the one-time model downloads.
+- With the assistant on, a request that goes to it leaves your devices: the words you said, any picture you attached and whichever notes it reads are sent to Anthropic by Claude Code, and its web searches go to the sites it reads. Transcription still happens on your computer. Cortex's own commands are never sent.
 - A transcript is kept only as what it became: a line in a note, or nothing. While the window is in the background it also appears in the desktop notification that reports the result.
 - Words are spoken by a program on your computer; the text is handed to it directly, not through a shell.
 

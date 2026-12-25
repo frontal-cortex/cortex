@@ -11,6 +11,7 @@
 extern crate self as cortex_app;
 
 pub mod agents;
+pub mod assistant;
 pub mod commands;
 pub mod ctx;
 pub mod dispatch;
