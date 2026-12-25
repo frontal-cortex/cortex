@@ -8,6 +8,9 @@ description = "Cortex's application layer — the commands, the vault watcher an
 default = []
 # The HTTP host: `cortex serve` and Settings → Serve to my devices.
 server = ["dep:axum", "dep:tokio", "dep:tokio-stream"]
+# Local speech to text (Settings → Voice). Links the sherpa-onnx runtime, so
+# hosts opt in; without it the voice commands answer "not available".
+voice = ["dep:sherpa-rs"]
 
 [dependencies]
 cortex-core.workspace = true
@@ -27,6 +30,12 @@ toml = "1"
 # Per-machine directories (recent vaults, pack cache, serve settings) resolved
 # the way Tauri resolves them, so `cortex serve` shares the desktop app's files
 dirs = "6"
+
+# Speech models are downloaded on request and checked against pinned hashes
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+sha2 = "0.10"
+hex = "0.4"
+sherpa-rs = { version = "0.6.8", optional = true, default-features = false, features = ["download-binaries"] }
 
 axum = { version = "0.8", optional = true }
 tokio = { version = "1", optional = true, features = ["rt-multi-thread", "net", "sync", "macros", "time"] }

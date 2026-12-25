@@ -20,6 +20,8 @@ Open [Organizer](docs/organizer.md) on Home to turn captures into tasks, review 
 
 Connect [Gmail and Google Calendar](docs/google.md) from Home → More on desktop for local triage, follow-ups and private time planning. Start read-only and approve changes separately.
 
+[Talk to Cortex](docs/voice.md): say a thought, finish or move a task, or ask what is due and answer the briefing out loud. Speech is transcribed on your own computer, changes are confirmed until trusted, and each change can be undone while what it wrote is still as it was written.
+
 Enable [daily briefings and weekly reviews](docs/briefings.md) from Home for offline reminders from Tasks and dated Markdown checkboxes. Use Done and Undo on desktop or in a signed-in browser. Choose optional [Linux background reminders](docs/background-reminders.md) or a private [30-day check](docs/pilot.md). Run `cortex brief` for the same source data in a terminal.
 
 ## A look around

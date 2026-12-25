@@ -9,6 +9,8 @@ import { useState, useRef, useEffect, KeyboardEvent } from "react";
 import { Modal, ModalHeader, ModalFooter, modal } from "./Modal";
 import { Kbd } from "./Kbd";
 import { CheckIcon, PlusIcon } from "./icons";
+import { MicIcon } from "./MicIcon";
+import { shortcutFor } from "../../lib/keymap";
 import styles from "./QuickCapture.module.css";
 
 interface Props {
@@ -18,10 +20,13 @@ interface Props {
   onCapture: (text: string, folder: boolean, due?: string) => Promise<boolean>;
   inbox?: string | null;
   draftKey: string;
+  /** Speak instead of typing; absent until voice is set up. */
+  onDictate?: () => void;
+  dictating?: boolean;
   onClose: () => void;
 }
 
-export function QuickCapture({ task, showTasks, paused, onCapture, onClose, inbox, draftKey }: Props) {
+export function QuickCapture({ task, showTasks, paused, onCapture, onClose, inbox, draftKey, onDictate, dictating }: Props) {
   const [text, setText] = useState(() => {
     try {
       return localStorage.getItem(draftKey) ?? "";
@@ -185,6 +190,23 @@ export function QuickCapture({ task, showTasks, paused, onCapture, onClose, inbo
               onKeyDown={onKeyDown}
             />
             <div className={styles.extras}>
+              {onDictate && (
+                <button
+                  type="button"
+                  className={modal.ghost}
+                  aria-pressed={!!dictating}
+                  disabled={busy}
+                  title={`Dictate (${shortcutFor("dictate")})`}
+                  // Keep the caret in the text: dictation lands where it is.
+                  onPointerDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    ref.current?.focus();
+                    onDictate();
+                  }}
+                >
+                  <MicIcon size={14} /> {dictating ? "Stop" : "Dictate"}
+                </button>
+              )}
               {task && (
                 <div className={styles.days}>
                   <button aria-pressed={due === today} onClick={() => changeDue(today)}>

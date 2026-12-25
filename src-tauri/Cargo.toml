@@ -42,3 +42,17 @@ base64 = "0.22"
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-process = "2"
 tauri-plugin-updater = "2"
+cpal = "0.18"
+
+# The speech engine links two shared libraries that have to ship with the app.
+# Linux packages carry them (tauri.linux.conf.json); macOS and Windows builds
+# leave the engine out until their bundles do, and say so in Settings → Voice.
+# To try it on a Mac from source, opt in: `npm run tauri dev -- --features voice`
+# (the libraries are then beside the dev binary; a packaged .app does not carry
+# them yet, so do not ship a bundle built with this feature).
+[target.'cfg(target_os = "linux")'.dependencies]
+cortex-app = { workspace = true, features = ["voice"] }
+
+[features]
+# Local speech to text on platforms whose packages do not carry it yet.
+voice = ["cortex-app/voice"]

@@ -1,0 +1,39 @@
+// How voice behaves on this device. Local, never synced: a phone on a train
+// and a desktop at home want different answers.
+
+import type { Policy } from "./voiceTrust.ts";
+
+export interface VoicePrefs {
+  /** Stop listening when the speaker pauses, instead of on a second press. */
+  autoStop: boolean;
+  /** Say results and questions aloud and listen for the answer, not only show
+   *  them. On by default: where the device has no voice it changes nothing. */
+  speak: boolean;
+  /** After a result, open the microphone once more for a follow-up command.
+   *  Only commands count then; anything else heard is dropped, not saved. */
+  followUp: boolean;
+  /** When Cortex asks before acting on a spoken command. */
+  policy: Policy;
+}
+
+export const VOICE_PREFS_KEY = "cortex.voice.v1";
+export const defaultVoicePrefs: VoicePrefs = { autoStop: true, speak: true, followUp: false, policy: "earned" };
+
+export function parseVoicePrefs(raw: string | null): VoicePrefs {
+  try {
+    const p = JSON.parse(raw ?? "{}");
+    return {
+      autoStop: typeof p?.autoStop === "boolean" ? p.autoStop : defaultVoicePrefs.autoStop,
+      speak: typeof p?.speak === "boolean" ? p.speak : defaultVoicePrefs.speak,
+      followUp: typeof p?.followUp === "boolean" ? p.followUp : defaultVoicePrefs.followUp,
+      policy: ["always-ask", "earned", "act"].includes(p?.policy) ? p.policy : defaultVoicePrefs.policy,
+    };
+  } catch {
+    return defaultVoicePrefs;
+  }
+}
+
+/** Megabytes as a person reads them. */
+export function megabytes(bytes: number): string {
+  return `${Math.max(1, Math.round(bytes / 1_000_000))} MB`;
+}

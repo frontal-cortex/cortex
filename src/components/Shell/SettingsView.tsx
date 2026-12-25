@@ -20,6 +20,8 @@ import { Dropdown } from "./Dropdown";
 import { AgentIcon } from "./agentIcons";
 import { UpdateChecker } from "./UpdateModal";
 import { ServeSettings } from "./ServeSettings";
+import { VoiceSettings } from "./VoiceSettings";
+import { MicIcon } from "./MicIcon";
 import { capabilities } from "../../lib/host";
 import { GitSummary } from "./GitSummary";
 import {
@@ -409,6 +411,18 @@ const SECTIONS: SectionDef[] = [
             />
           );
         },
+      },
+    ],
+  },
+  {
+    id: "voice",
+    title: "Voice",
+    blurb: "Talk to Cortex instead of typing. Speech is recognised on your own computer.",
+    icon: <MicIcon size={14} />,
+    rows: [
+      {
+        label: "Speech", wide: true, keywords: "voice speech microphone dictate dictation talk speak whisper transcribe listen hands-free briefing aloud",
+        render: () => <VoiceSettings />,
       },
     ],
   },

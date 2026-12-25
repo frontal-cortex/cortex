@@ -48,6 +48,13 @@ pub struct CommandInfo {
 
 pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { name: "append_capture", mode: Mode::Sync, exposure: Exposure::Both },
+    CommandInfo { name: "retract_capture", mode: Mode::Sync, exposure: Exposure::Both },
+    CommandInfo { name: "voice_status", mode: Mode::Sync, exposure: Exposure::Both },
+    CommandInfo { name: "voice_transcribe", mode: Mode::Blocking, exposure: Exposure::Both },
+    CommandInfo { name: "voice_install", mode: Mode::Blocking, exposure: Exposure::Desktop },
+    CommandInfo { name: "voice_cancel_install", mode: Mode::Sync, exposure: Exposure::Desktop },
+    CommandInfo { name: "voice_remove", mode: Mode::Blocking, exposure: Exposure::Desktop },
+    CommandInfo { name: "voice_configure", mode: Mode::Sync, exposure: Exposure::Desktop },
     CommandInfo { name: "sync_personal", mode: Mode::Blocking, exposure: Exposure::Both },
     CommandInfo { name: "organize_read", mode: Mode::Blocking, exposure: Exposure::Both },
     CommandInfo { name: "recent_completions", mode: Mode::Blocking, exposure: Exposure::Both },
@@ -212,7 +219,7 @@ pub fn dispatch(ctx: &Arc<AppCtx>, name: &str, args: Value) -> Option<Result<Val
 pub(crate) fn dispatch_as(ctx:&Arc<AppCtx>,name:&str,args:Value,principal:&str,author:Option<(&str,&str)>)->Option<Result<Value>> {
     let _ = &args;
     let mutates_notes = matches!(name,
-        "append_capture" | "write_note" | "create_note" | "create_note_from_template" | "delete_note" |
+        "append_capture" | "retract_capture" | "write_note" | "create_note" | "create_note_from_template" | "delete_note" |
         "rename_note" | "move_note" | "duplicate_note" | "restore_note" | "restore_trashed" |
         "set_cell" | "add_row" | "add_row_from_template" | "ensure_row" | "duplicate_row" |
         "delete_row" | "delete_folder" | "save_weekly_summary" | "finish_commitment");
@@ -220,6 +227,20 @@ pub(crate) fn dispatch_as(ctx:&Arc<AppCtx>,name:&str,args:Value,principal:&str,a
         "git_sync" | "git_commit" | "open_vault" | "close_vault")).then(||ctx.organizer.lock().unwrap());
     let result = match name {
         "append_capture" => parse(name, args).and_then(|a| json(crate::commands::capture::append(ctx,principal,a))),
+        "retract_capture" => parse(name, args).and_then(|a| json(crate::commands::capture::retract(ctx, a))),
+        "voice_status" => crate::voice::status(ctx),
+        "voice_cancel_install" => crate::voice::cancel_install(ctx),
+        "voice_configure" => parse(name, args).and_then(|a| crate::voice::configure(ctx, a)),
+        "voice_transcribe" | "voice_install" | "voice_remove" => (|| {
+            #[derive(serde::Deserialize)]
+            struct Args { #[serde(default)] audio: String, #[serde(default)] model: String }
+            let a: Args = parse(name, args)?;
+            match name {
+                "voice_transcribe" => json(crate::voice::transcribe_encoded(ctx, &a.audio)),
+                "voice_install" => crate::voice::install(ctx, &a.model),
+                _ => crate::voice::remove(ctx, &a.model),
+            }
+        })(),
         "sync_personal" => parse(name,args).and_then(|a|crate::personal::sync(ctx,principal,a)),
         "organize_read" => parse(name, args).and_then(|a| crate::commands::organize::read(ctx, a)),
         "recent_completions" => parse(name,args).and_then(|a|crate::commands::finish::recent(ctx,principal,a)),

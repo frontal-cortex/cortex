@@ -1,4 +1,9 @@
 mod google;
+#[cfg(desktop)]
+mod voice;
+#[cfg(mobile)]
+#[path = "voice_mobile.rs"]
+mod voice;
 mod commands;
 mod host;
 
@@ -28,6 +33,12 @@ fn is_tiling_desktop() -> bool {
 fn desktop_only() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         google::google_assistant,
+        voice::voice_listen_start,
+        voice::voice_listen_stop,
+        voice::voice_listen_cancel,
+        voice::voice_speech_status,
+        voice::voice_speak,
+        voice::voice_speak_stop,
         commands::updates::update_config,
         commands::background_reminders,
         commands::save_personal_json,
@@ -48,6 +59,14 @@ pub fn run() {
         }
         return;
     }
+    // A compositor shortcut pokes the running app: `cortex --voice`.
+    #[cfg(desktop)]
+    {
+        let mut args = std::env::args();
+        if args.nth(1).as_deref() == Some("--voice") {
+            std::process::exit(voice::send_trigger(args.next().as_deref()));
+        }
+    }
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
@@ -64,6 +83,7 @@ pub fn run() {
     let desktop_only = desktop_only();
     builder
         .manage(commands::serve::Serving::default())
+        .manage(Arc::new(voice::Voice::default()))
         .setup(|app| {
             // One application context for every command, with this machine's
             // directories and the webview attached as an event sink.
@@ -114,6 +134,8 @@ pub fn run() {
                 let _ = window.set_decorations(false);
             }
             let _ = window;
+
+            voice::listen_for_triggers(app.handle().clone());
 
             // Resume serving to devices if it was on (Settings → Serve to my devices).
             commands::serve::autostart(app.handle());

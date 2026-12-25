@@ -14,6 +14,8 @@ export type ShortcutId =
   | "quick-switcher"
   | "command-palette"
   | "quick-capture"
+  | "voice"
+  | "dictate"
   | "new-note"
   | "today"
   | "graph"
@@ -50,6 +52,8 @@ export const SHORTCUTS: Record<ShortcutId, Shortcut> = {
   "quick-switcher":  { keys: "mod+k",       label: "Quick switcher",   area: "Navigate" },
   "command-palette": { keys: "mod+shift+p", label: "Command palette",  area: "Navigate" },
   "quick-capture":   { keys: "mod+shift+k", label: "Quick capture",    area: "Create" },
+  "voice":           { keys: "mod+shift+space", label: "Talk to Cortex", area: "Create" },
+  "dictate":         { keys: "mod+alt+space", label: "Dictate here",     area: "Note" },
   "new-note":        { keys: "mod+n",       label: "New note",         area: "Create" },
   "today":           { keys: "mod+shift+t", label: "Today's note",     area: "Create" },
   "graph":           { keys: "mod+g",       label: "Graph view",       area: "Navigate" },

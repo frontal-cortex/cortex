@@ -11,6 +11,7 @@ import { HomeNav, More, type Page } from "./HomeNav";
 import { OrganizerContext } from "../../hooks/useOrganizer";
 import { ChevronLeftIcon, CheckSquareIcon, ClockIcon, GearIcon } from "./icons";
 import start from "./Start.module.css";
+import { MicIcon } from "./MicIcon";
 import styles from "./HomeScreen.module.css";
 
 interface Props {
@@ -18,6 +19,8 @@ interface Props {
   tools: ReactNode;
   briefing: ReactNode;
   google?: ReactNode;
+  /** Read today's briefing aloud; absent until voice is set up. */
+  onReadAloud?: () => void;
   organizer: ReactNode;
   pilot: ReactNode;
   notes: NoteEntry[];
@@ -48,6 +51,7 @@ export function HomeScreen({
   tools,
   briefing,
   google,
+  onReadAloud,
   organizer,
   pilot,
   notes,
@@ -78,7 +82,12 @@ export function HomeScreen({
     [m?.setExpanded],
   );
   useEffect(() => {
-    const home = () => go("Home");
+    // A spoken "show my tasks" names the page; the Home button names none.
+    const pages: Page[] = ["Home", "All tasks", "Weekly review", "Google"];
+    const home = (e: Event) => {
+      const wanted = (e as CustomEvent).detail;
+      go(pages.includes(wanted) ? wanted : "Home");
+    };
     window.addEventListener("cortex:home", home);
     return () => window.removeEventListener("cortex:home", home);
   }, [go]);
@@ -177,6 +186,11 @@ export function HomeScreen({
               <button onClick={() => go("Weekly review")}>
                 <ClockIcon size={16} /> Weekly review
               </button>
+              {onReadAloud && (
+                <button onClick={onReadAloud}>
+                  <MicIcon size={16} /> Read my briefing aloud
+                </button>
+              )}
               {m?.dueDecision && (
                 <button onClick={() => go("Decisions")}>
                   <CheckSquareIcon size={16} /> Review a decision

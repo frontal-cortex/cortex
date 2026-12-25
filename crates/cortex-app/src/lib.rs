@@ -25,4 +25,5 @@ pub mod tailscale;
 pub mod terminal;
 pub mod theme;
 pub mod types;
+pub mod voice;
 pub mod watcher;

@@ -9,6 +9,11 @@ license.workspace = true
 name = "cortex"
 path = "src/main.rs"
 
+[features]
+# `cortex serve` with the local speech engine, so phones and browsers can use
+# voice. Needs the sherpa-onnx libraries next to the binary (docs/voice.md).
+voice = ["cortex-app/voice"]
+
 [dependencies]
 cortex-core.workspace = true
 # `cortex serve`: the application layer with its HTTP host

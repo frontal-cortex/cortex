@@ -1,4 +1,11 @@
 import { GooglePanel } from "./GooglePanel";
+import { VoicePanel } from "./VoicePanel";
+import { useVoice } from "../../hooks/useVoice";
+import { voice as voiceHost } from "../../lib/voiceHost";
+import { CannotUndo } from "../../lib/voiceTalk";
+import { spokenBrief } from "../../lib/voiceBrief";
+import { commitments, exposure, suppressed } from "../../lib/brief";
+import { noteName } from "../../lib/results";
 import { useGoogle } from "../../hooks/useGoogle";
 import { confirmAction } from "../../lib/confirmAction";
 import { useState, useCallback, useEffect, useRef, CSSProperties, PointerEvent as ReactPointerEvent, KeyboardEvent as ReactKeyboardEvent } from "react";
@@ -634,17 +641,34 @@ export function Shell({
   // Persist before sending. A retry uses the original time, destination and
   // id, including after a lost response or a restart on a different day.
   const captureKey = JSON.stringify(["cortex.outbox", vault.path, capabilities().login]);
+  /** Captures that ended up somewhere other than where they were sent, by outbox key. */
+  const redirected = useRef(new Map<string, Record<string, unknown>>());
   const deliverCapture = useCallback(async (key: string) => {
     const raw = localStorage.getItem(key);
     if (!raw) return;
     const pending = JSON.parse(raw);
-    const journal = `notes/journal/${pending.user ? pending.user + "/" : ""}${pending.date}.md`;
+    const journal = pending.note ?? `notes/journal/${pending.user ? pending.user + "/" : ""}${pending.date}.md`;
     // A buffered full-document editor save can replace an append. Leave the
     // outbox intact until both editors have closed and their saves settle.
     if (!pending.folder && (selectedPathRef.current === journal || peekPathRef.current === journal)) {
-      throw new Error("Close the journal to finish capture.");
+      throw new Error(pending.note ? "Close the note to finish adding to it." : "Close the journal to finish capture.");
     }
-    await commands.appendCapture(pending);
+    try {
+      await commands.appendCapture(pending);
+    } catch (e) {
+      // The note it was meant for has been renamed or deleted since: no retry
+      // can succeed. The words go to today's note instead, and that is said.
+      if (!pending.note || !/not there any more/i.test(String(e))) throw e;
+      const { note, ...rest } = pending;
+      localStorage.setItem(key, JSON.stringify(rest));
+      // An undo made for the first destination must take back what was really written.
+      redirected.current.set(key, rest);
+      // Today's note is open in an editor: the next retry adds it, as for any capture.
+      const fallback = `notes/journal/${rest.user ? rest.user + "/" : ""}${rest.date}.md`;
+      if (selectedPathRef.current === fallback || peekPathRef.current === fallback) throw new Error("Close the journal to finish capture.");
+      await commands.appendCapture(rest);
+      organizer.setError(`The note “${String(note).replace(/^.*\//, "").replace(/\.md$/, "")}” is not there any more, so the line was added to today’s note.`);
+    }
     scheduleAutoCommit();
     localStorage.removeItem(key);
     await refresh();
@@ -661,15 +685,225 @@ export function Shell({
     window.addEventListener("online", retry);
     return () => { window.clearTimeout(timer); window.removeEventListener("online", retry); };
   }, [captureKey, deliverCapture, selectedPath, peekPath, saving, peekSaving]);
-  const handleQuickCapture = useCallback(async (text: string, folder: boolean, due?: string) => {
+  const queueCapture = useCallback(async (text: string, folder: boolean, due?: string, note?: string) => {
     const now = new Date();
     const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
     const key = captureKey + "/" + id;
-    const pending = { vault: vault.path, id, user: userSlug, date: day(now), time: now.toTimeString().slice(0, 5), text, due, folder, destination: folder ? organizer.inbox?.inbox : null };
+    const pending = { vault: vault.path, id, user: userSlug, date: day(now), time: now.toTimeString().slice(0, 5), text, due, folder, destination: folder ? organizer.inbox?.inbox : null, ...(note ? { note } : {}) };
     localStorage.setItem(key, JSON.stringify(pending));
-    try { await deliverCapture(key); return true; }
-    catch { return false; }
+    try { await deliverCapture(key); return { key, pending, delivered: true }; }
+    catch (e) { return { key, pending, delivered: false, why: String(e).replace(/^Error:\s*/, "") }; }
   }, [captureKey, deliverCapture, vault.path, userSlug, organizer.inbox?.inbox]);
+  const handleQuickCapture = useCallback(async (text: string, folder: boolean, due?: string) =>
+    (await queueCapture(text, folder, due)).delivered, [queueCapture]);
+
+  // ── Voice ───────────────────────────────────────────────────────────────────
+  // What a spoken sentence may do: exactly what these buttons already do by
+  // hand, through the same code. See hooks/useVoice.ts.
+  const dictationTarget = useRef<HTMLElement | null>(null);
+  // An undo runs long after the render that made it: it reads these, not that render's values.
+  const savingRef = useRef(false);
+  savingRef.current = saving || peekSaving;
+  const finishRef = useRef(organizer.finish);
+  finishRef.current = organizer.finish;
+  const notesRef = useRef(notes);
+  notesRef.current = notes;
+  const liveNoteRef = useRef(note);
+  liveNoteRef.current = note;
+  const [switcherQuery, setSwitcherQuery] = useState("");
+  /** A spoken line into today's note or a named one, with the way to take it back. */
+  const voiceCapture = async (text: string, due?: string, note?: string) => {
+      const sent = await queueCapture(text, false, due, note);
+      // A line for a named note waits only for one reason: that note is open
+      // here. Anything else (the server refuses this device, the note is
+      // empty or gone, no connection) is said as it is, and nothing is left
+      // behind to be retried for ever under a promise that was never true.
+      if (note && !sent.delivered && !/^Close the note/.test(sent.why ?? "")) {
+        localStorage.removeItem(sent.key);
+        throw new Error(sent.why || "That could not be added to the note.");
+      }
+      // A dated task is only useful if the briefing that shows it is on.
+      const switchedOn = !!due && !briefing.prefs.enabled && !briefing.prefs.paused;
+      if (switchedOn) briefing.update((p) => ({ ...p, enabled: true }));
+      if (due) briefing.refresh();
+      return {
+        delivered: sent.delivered,
+        also: switchedOn ? "The daily briefing was switched on to show it." : undefined,
+        undo: async () => {
+          // The briefing was switched on for this task alone: off again, but
+          // only once the task is really gone.
+          const restore = () => { if (switchedOn) briefing.update((p) => ({ ...p, enabled: false })); };
+          // Still waiting in the outbox: it never reached the note.
+          if (localStorage.getItem(sent.key)) { localStorage.removeItem(sent.key); restore(); return; }
+          // An open editor's next save would put the line back.
+          const moved = redirected.current.get(sent.key);
+          const written = moved ?? sent.pending;
+          const target = (moved ? undefined : note) ?? `notes/journal/${sent.pending.user ? sent.pending.user + "/" : ""}${sent.pending.date}.md`;
+          if (savingRef.current || selectedPathRef.current === target || peekPathRef.current === target)
+            throw new Error("That note is open. Remove the line there, or close the note and undo again.");
+          try {
+            await voiceHost.retractCapture(written as typeof sent.pending);
+          } catch (e) {
+            // Edited, moved or already taken back: no later try can succeed.
+            if (/changed since|already|not there any more|not saved from this device/i.test(String(e))) throw new CannotUndo(String(e).replace(/^Error:\s*/, ""));
+            throw e;
+          }
+          restore();
+          scheduleAutoCommit();
+          await refresh();
+          briefing.refresh();
+        },
+      };
+  };
+  const voice = useVoice({
+    today: () => day(new Date()),
+    notes: () => notes.map((n) => ({ path: n.path, title: noteName(n) })),
+    // What the briefing shows, and no more: a task dismissed or muted there is
+    // not offered by voice either. Snoozed ones stay, so they can be finished.
+    tasks: async () => {
+      const today = await commands.readBrief(vault.path, day(new Date()));
+      const p = briefing.prefs;
+      const dismissed = Object.fromEntries(Object.entries(p.hidden).filter(([, until]) => until === "dismissed"));
+      return commitments(today).filter((i) => !suppressed(i, { ...p, hidden: dismissed }, today.date));
+    },
+    capture: async (text, due) => voiceCapture(text, due),
+    append: async (note, text) => voiceCapture(text, undefined, note.path),
+    create: async (title, body) => {
+      const created = await createNote(title);
+      // The first words go in through the same append as any capture.
+      if (body) await queueCapture(body, false, undefined, created.path);
+      const made = (await commands.readNote(created.path).catch(() => null))?.body ?? null;
+      openNote(created.path);
+      return {
+        path: created.path,
+        undo: async () => {
+          if (savingRef.current) throw new Error("Wait for the note to save, then undo again.");
+          // Written in since: it is no longer just what voice made.
+          if (!notesRef.current.some((n) => n.path === created.path)) throw new CannotUndo("That note is not there any more.");
+          // A failed read may pass: it is not proof of anything.
+          const now = await commands.readNote(created.path);
+          const typed = selectedPathRef.current === created.path ? liveNoteRef.current?.body : undefined;
+          if (made === null) throw new CannotUndo("Cortex could not check that the note is still as it made it. Delete it yourself if you no longer want it.");
+          if (now.body !== made || (typed !== undefined && typed !== made))
+            throw new CannotUndo("You have written in that note since. Delete it yourself if you no longer want it.");
+          const showing = selectedPathRef.current === created.path;
+          await deleteNote(created.path);
+          await refreshTrash();
+          if (showing) setSelectedPath("");
+        },
+      };
+    },
+    finish: async (item, approved) => {
+      if (!organizer.finish.available) throw new Error("Sign in on this device to complete tasks by voice, or open the note.");
+      // A full-document save from an open editor would overwrite the change.
+      if (savingRef.current || item.path === selectedPathRef.current || item.path === peekPathRef.current)
+        throw new Error("That task’s note is open. Tick it there, or close the note and say it again.");
+      // The note has changes that are not in a saved version yet. By hand a
+      // dialog asks; by voice the question is handed back to be asked aloud.
+      let needs = false;
+      const entry = await organizer.finish.run(item, undefined, true, async () => approved || ((needs = true), false));
+      if (!entry && needs)
+        return { needs: "This first saves a version of that note, with everyone’s edits under your name. Go ahead?" };
+      if (!entry) {
+        const why = organizer.finish.failure();
+        if (/pending edits/.test(why)) throw new Error("Open the note to complete this one.");
+        if (why) throw new Error(why);
+        return false;
+      }
+      briefing.refresh();
+      return { undo: async (approved?: boolean) => {
+        let asked = false;
+        if (!(await finishRef.current.run(undefined, entry, true, async () => approved || ((asked = true), false)))) {
+          if (asked) return { needs: "Reopening it first saves a version of that note, with everyone’s edits under your name. Go ahead?" };
+          const why = finishRef.current.failure();
+          if (/Already reversed|Only a task you completed here/.test(why)) throw new CannotUndo(why.replace(/^Error:\s*/, ""));
+          throw new Error(why || "That could not be undone. Open the note to change it.");
+        }
+        briefing.refresh();
+      } };
+    },
+    snooze: (item, until) => {
+      // Read where it is written, so two snoozes in a row each see the other.
+      let before: string | undefined = briefing.prefs.hidden[item.id];
+      briefing.update((p) => {
+        before = p.hidden[item.id];
+        return { ...p, hidden: { ...p.hidden, [item.id]: until } };
+      });
+      return { undo: () => briefing.update((p) => {
+        // Only while it is still the day voice set: a later choice stays.
+        if (p.hidden[item.id] !== until) return p;
+        const hidden = { ...p.hidden };
+        if (before) hidden[item.id] = before; else delete hidden[item.id];
+        return { ...p, hidden };
+      }) };
+    },
+    focus: (item) => {
+      const before = briefing.prefs.focus;
+      briefing.update((p) => ({ ...p, focus: item.thread ?? item.id }));
+      const mine = item.thread ?? item.id;
+      // Only while it is still the focus voice set: a newer choice stays.
+      return { undo: () => briefing.update((p) => (p.focus === mine ? { ...p, focus: before } : p)) };
+    },
+    open: (path) => openNote(path),
+    search: (query) => { setSwitcherQuery(query); setSwitcher("notes"); },
+    navigate: (to) => {
+      if (to === "today-note") { void handleToday(); return true; }
+      if (to === "settings") { setShowSettings(true); return true; }
+      if (to === "mail" && !isDesktop()) return false;
+      if (showSettings) closeSettings();
+      setShowMarketplace(false); setOpenTag(null); setShowGraph(false);
+      navTo(null);
+      const page = to === "tasks" ? "All tasks" : to === "weekly-review" ? "Weekly review" : to === "mail" ? "Google" : "Home";
+      // Home mounts after this render; its pages listen for the event.
+      window.setTimeout(() => window.dispatchEvent(new CustomEvent("cortex:home", { detail: page })), 0);
+      return true;
+    },
+    decision: (title) => {
+      const event = new CustomEvent("cortex:decision", { cancelable: true, detail: { title, onSaved: () => {} } });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    },
+    brief: async (scope) => {
+      const now = new Date();
+      const today = await commands.readBrief(vault.path, day(now));
+      const shown = exposure(today, briefing.prefs);
+      const horizon = day(now, 7);
+      return spokenBrief({
+        today: today.date, hour: now.getHours(), scope,
+        cards: shown.cards.filter((i) => i.kind !== "insight"),
+        imminent: shown.imminent, overdue: shown.overdue,
+        upcoming: shown.work.filter((i) => i.date && i.date > day(now, 1) && i.date < horizon)
+          .sort((a, b) => a.date!.localeCompare(b.date!)),
+      });
+    },
+    insert: (text) => {
+      const target = dictationTarget.current;
+      dictationTarget.current = null;
+      if (!target?.isConnected) return false;
+      target.focus();
+      // One undoable edit, through the same path as typing, so the editor's
+      // own handling (lists, links, autosave) applies.
+      return document.execCommand("insertText", false, text + " ");
+    },
+    notify: (title, body) => {
+      if (!isDesktop()) return;
+      void import("@tauri-apps/plugin-notification").then(async (n) => {
+        if (await n.isPermissionGranted()) n.sendNotification({ title, body });
+      }).catch(() => {});
+    },
+  });
+  const openVoiceSettings = () => {
+    try { localStorage.setItem("cortex.settingsSection", "voice"); } catch { /* opens on the last section */ }
+    voice.cancel();
+    setShowSettings(true);
+  };
+  const startDictation = () => {
+    const el = document.activeElement;
+    dictationTarget.current = el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA)$/.test(el.tagName)) ? el : null;
+    voice.toggle({ dictate: true });
+  };
+  // Settings may have just installed a model.
+  useEffect(() => { if (!showSettings) voice.refreshStatus(); }, [showSettings]);
 
   // Open a database's `_index.md`, creating it on demand and migrating any legacy
   // index (views embedded as body code-blocks) into the frontmatter-views model.
@@ -792,6 +1026,8 @@ export function Shell({
     "quick-switcher":  () => setSwitcher("notes"),
     "command-palette": () => setSwitcher("actions"),
     "quick-capture":   () => setShowCapture(true),
+    "voice":           () => voice.toggle(),
+    "dictate":         startDictation,
     "new-note":        () => { handleNewNote(undefined); },
     "today":           () => { handleToday(); },
     "graph":           () => setShowGraph((x) => (x ? false : "global")),
@@ -893,6 +1129,8 @@ export function Shell({
         onOpenSwitcher={() => setSwitcher("notes")}
         onToday={handleToday}
         onQuickCapture={() => setShowCapture(true)}
+        onVoice={voice.available ? () => voice.toggle() : undefined}
+        voiceOn={voice.view.phase === "listening"}
         leftOpen={leftVisible}
         rightOpen={rightVisible}
         onToggleLeft={toggleLeft}
@@ -1000,6 +1238,7 @@ export function Shell({
               <button onClick={toggleMonk}>Focus mode</button>
             </>}
             onCapture={() => setShowCapture(true)}
+            onReadAloud={voice.ready ? () => voice.brief("today") : undefined}
           />
         ) : (
         <Editor
@@ -1165,9 +1404,9 @@ export function Shell({
         <QuickSwitcher
           notes={notes}
           recent={recentNotes}
-          initialQuery={switcher === "actions" ? ">" : ""}
+          initialQuery={switcher === "actions" ? ">" : switcherQuery}
           onSelect={(p) => openNote(p)}
-          onClose={() => { setSwitcher(null); focusEditor(); }}
+          onClose={() => { setSwitcher(null); setSwitcherQuery(""); focusEditor(); }}
           onNewNote={() => handleNewNote()}
           onToday={handleToday}
           onOpenGraph={() => setShowGraph("global")}
@@ -1224,6 +1463,8 @@ export function Shell({
         <UpdateModal onClose={() => { setShowUpdate(false); focusEditor(); }} />
       )}
 
+      <VoicePanel voice={voice} onSetup={openVoiceSettings} />
+
       {showCapture && (
         <QuickCapture
           key={String(showCapture)}
@@ -1240,6 +1481,8 @@ export function Shell({
             }
             return saved;
           }}
+          onDictate={voice.ready ? startDictation : undefined}
+          dictating={voice.view.phase === "listening"}
           onClose={() => setShowCapture(false)}
         />
       )}

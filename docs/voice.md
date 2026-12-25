@@ -1,0 +1,168 @@
+# Voice
+
+Talk to Cortex instead of typing. Say a thought and it lands in today's note. Say what you did or what you want moved and Cortex finds the task, shows what it understood and does it. Ask what is due and it reads your day back, one item at a time, and takes answers.
+
+Speech is turned into text on your own computer. No audio and no transcript goes to a service.
+
+## Set up
+
+1. Open **Settings → Voice** on the desktop app.
+2. Download a speech model. **English** is about 160 MB and fast. **English, more accurate** is about 375 MB and hears names and short commands better. **Multilingual** is about 375 MB; pick the language you speak, or leave it on automatic.
+3. Press the microphone in the top bar, or `Ctrl/Cmd+Shift+Space`, and speak.
+
+The model files come from Hugging Face and the small voice detector from the sherpa-onnx project on GitHub. Each is checked against a known checksum and kept in Cortex's config folder (`voice/`), outside your vault. The download is fetched in pieces, retries a dropped connection by itself and picks up where it stopped if you quit. Remove a model from the same screen.
+
+## What you can say
+
+| Say | What happens |
+| --- | --- |
+| "Note that the garden needs water" or any plain sentence | Added to today's note |
+| "Remind me to call Sam tomorrow", "Call Sam tomorrow" | A task with a due date in today's note |
+| "I finished the quarterly report", "I paid the rent" | The matching task is marked done |
+| "Push the invoice to Friday" | The matching task is hidden from your briefing until then |
+| "Focus on the project plan" | That task becomes today's focus |
+| "Snooze that to Monday", "Mark that done", "Open it" | The same, for the task Cortex last acted on, answered about or read out |
+| "Mark the report done and snooze the invoice to Friday" | Both, confirmed once and undone once |
+| "When is the invoice due?", "What do I have tomorrow?", "How many tasks are overdue?", "What should I work on?" | An answer, shown and spoken. Nothing changes |
+| "What's due today?", "What's overdue?", "What's coming up this week?" | A spoken briefing you can answer |
+| "Open Project Atlas", "Open today's note" | Opens the note |
+| "Add to Project Atlas: call the supplier" | A line at the end of that note |
+| "New note called Supplier comparison" | Creates the note and opens it |
+| "Search for supplier quotes" | Opens search with those words |
+| "I decided to change suppliers because…" | Starts a decision record when the decision log is on screen, otherwise keeps the sentence in today's note |
+| "Undo", "Scratch that" | Takes back the last thing voice did. Say it again to go back further |
+| "Cancel", "Never mind" | Drops what is on screen, and says so if that leaves something you asked for undone |
+
+During a briefing: **done**, **snooze** (or "snooze to Monday", "later"), **open**, **next** (or "skip"), **back**, **repeat**, **stop**.
+
+When Cortex asks a question, answer the way you would answer a person: "yes", "yeah, do it", "not yet", "the second one", or the name of the one you mean. Anything that is not an answer makes it ask again; it never guesses. A question is always read out whole: long task names are shortened one by one rather than cutting the question off. A question that gets no answer for 45 seconds is withdrawn and what it asked about is left unchanged; anything already done for the same sentence stays done, is reported, and keeps its Undo.
+
+The panel takes keys too, when you are not typing somewhere else: `Y` for yes (or `Enter` when the microphone is closed), `N` for no, a digit to pick, `Z` to undo, `Esc` to close. The panel never takes the keyboard away from a note you are typing in.
+
+If Cortex heard a word wrong, choose **Fix** under the transcript, correct it and press Enter. What that sentence did is taken back, if it is still the latest change, and the corrected sentence is read again. If taking it back first needs a version saved, Cortex asks; after a yes the corrected sentence is read, after a no the correction is not applied and Cortex says so. Your words are saved as they were heard, without the command words around them ("note that", "remind me to"); names of your notes and tasks are only used to work out which one you meant.
+
+A sentence that is not a command is saved to today's note, with Undo. Two exceptions, where nothing is saved: an explicit command that matches no task ("mark the foo done") shows what went wrong and offers to save the sentence, and a pleasantry ("thank you") is ignored.
+
+## What voice will and will not do
+
+- Voice changes your own tasks and notes only. It does not send mail, change a calendar, delete notes or touch anything outside the vault.
+- Changes can be undone by saying "undo" or pressing Undo, most recent first, up to twenty steps back in this window. A saved line is only taken back while it is still exactly as it was written, and a note voice created only while nothing has been written in it since. A step that can no longer be undone is dropped with a message, so the ones before it stay reachable; when one sentence did several things, the parts that can be taken back are, and Cortex says which part stayed.
+- "That" and "it" mean the task Cortex last named, for two minutes. After a list of several, they mean nothing and Cortex asks.
+- Voice does not complete a task, or take back a line, in a note that is open in the editor: the editor's next save would overwrite it. Close the note and say it again, or tick it there. A line captured while today's note is open waits and is added when you close it.
+- If more than one task could be meant, Cortex lists them and waits; two with the same name are told apart by their dates. If only a loose match exists, it asks "yes or no" about that one. If none matches, nothing is changed.
+- While Cortex is waiting for you (a question, a briefing item, or the follow-up microphone), only an answer or an explicit command counts. Anything else is said back and asked again; it is not filed as a note, and a sentence like "call Sam tomorrow" is not turned into a task. To save a thought at that moment, start with "note" or "remind me to".
+- "Yes, and remind me to call Sam" does both: the yes first, then the rest. If the yes raises a further question (saving a version), the rest waits behind it and is done whatever you answer, or when the question times out; until then a new sentence is said back with "First, yes or no?". If you close the panel, say "never mind", start a briefing or start dictating instead, even while the yes is still being carried out, Cortex says what was not done ("Not done: …"), on the result or briefing that is on screen, or with the next thing it shows. If one of several things queued this way fails, the ones behind it are reported as not done; nothing is kept back to run later. If the yes itself fails, the rest is not done and the message says so. "Say that again" repeats the question. "Undo" said to a question withdraws the question and changes nothing older.
+- With "Keep listening for a follow-up" on, anything heard through that follow-up microphone that would change or add something is asked about first, whatever the setting below: it may have been someone else talking. The exceptions are a note said on purpose and "undo" of what was just done.
+- Dictating into a field withdraws any question or briefing that was waiting.
+- While you type a correction (**Fix**), Cortex stops reading, closes any microphone it had opened itself, opens none, and does not count down the time to answer. Keys you type are never taken as an answer, including just after the box closes. Giving the correction up puts the question back as it was.
+- "Add to <note>: …" waits only when that note is open on this device, and says so. If it cannot be added for any other reason (a paired device that is not signed in, an empty note, no connection), Cortex says why, adds nothing and leaves nothing queued; the words can be saved to today's note from the same panel.
+- A line said for a named note that waits because that note is open, and whose note is then renamed or deleted, is added to today's note instead, with a message saying so.
+- Closing the panel while one sentence's several changes are being carried out stops there: the ones not yet started are reported as not done, and the ones done are shown with Undo.
+- If your task list cannot be read (for example a phone that has lost the computer serving it), Cortex says so and changes nothing, rather than treating "I paid the rent" as a note or answering that no such task exists. A plain thought or a "note …" is still kept. If a question or a briefing was waiting, it stays where it is and Cortex asks again.
+- If you close the panel while Cortex is still carrying something out, the change is not hidden: when it is done the panel shows it, with Undo. A change made that way earns no trust. Closing the panel or saying "never mind" does not take away trust already earned; only a no or an Undo does.
+- Voice offers the tasks your briefing offers. A task you dismissed there, or a kind or folder you muted, is not matched by voice; a snoozed task still is, so you can finish it early.
+- When a task's note has changes that are not yet in a saved version, completing the task saves one first. By hand a dialog asks; by voice Cortex asks aloud and waits for your yes. The same goes for undoing a completed task, which reopens it. When one sentence asks for several things and one of them needs this, the others are done first, then Cortex asks about that one; yes, no, silence or closing the panel, a single Undo still takes back everything that was done. Saying no to the question an undo asks leaves the change in place, and the next undo asks again.
+- Dates are kept, times are not. "Remind me at 5 pm" and "every Monday" become a task for the day, and Cortex says so before saving.
+- One sentence can carry up to four task changes ("mark the report and the rent done and snooze the invoice to Monday"). More than that, or a new note together with another command, is refused with a request to say them one at a time; nothing is half done.
+- "Yes", "no", "next" or "the first one" said when nothing is being asked gets "Nothing is waiting for an answer", and changes nothing.
+- "Snooze" hides a task from your briefing until the date you gave. It does not rewrite the task's due date.
+
+### How much it asks first
+
+**Settings → Voice → Before changing a task**:
+
+- **Ask until it has earned it** (default). Cortex asks before marking done, snoozing or setting focus. After you say yes three times in a row to one kind of action, it stops asking for that kind when one task clearly matches, and shows an Undo instead. Undoing or saying no resets that kind. When two tasks are close, it always asks.
+- **Always ask me.** Every change to a task is confirmed, including new tasks, new notes and a spoken "done" or "snooze" inside a briefing. A plain thought is still saved to today's note at once, with Undo, and the buttons act at once because pressing one is already your decision.
+- **Act when it is sure.** A clear match is done at once, with Undo. Close calls still ask. Acting this way does not count as earned trust if you later switch back.
+
+Under the first and last settings a new task is saved without asking (it has Undo), and a note is opened without asking only when its name is a near-exact match. Only your spoken yes to a clear guess earns trust; buttons, keys, picks from a list, loose matches and briefing answers do not. One yes to several things at once counts once per kind, and undoing any of it resets every kind it touched. The screen shows what has been earned so far and can reset it. This record is kept on this device only.
+
+## Hearing Cortex
+
+Cortex speaks with the voice your system already has:
+
+- **Linux**: `speech-dispatcher` (`spd-say`) or `espeak-ng`. Install one to hear Cortex.
+- **macOS**: the built-in `say`.
+- **Windows**: the built-in speech synthesizer.
+- **Browser or phone**: the browser's own voice.
+
+**Answer out loud** is on by default where a voice exists: Cortex says what it did, asks its questions aloud and then listens for your answer, and in a briefing stops after each item for a reply. What you are answering stays on screen while it listens. Turn it off and questions wait on screen and a briefing is read straight through. If the setting is on but this device has no voice, a question still opens the microphone for your answer. Where there is no voice at all, a briefing becomes a list you work through with the buttons or the microphone.
+
+**Keep listening for a follow-up** (off by default) opens the microphone once more after each result, so you can carry on without pressing anything. Only commands count then; anything else it hears is dropped, not saved.
+
+A microphone that Cortex opened closes by itself after eight seconds of silence, and a recording that stops by itself never runs longer than a minute. In a briefing, silence after an item means "next".
+
+The panel does not rely on the engine to say so. If a microphone Cortex opened reports nothing at all for twelve seconds, or a recording that is meant to stop by itself passes seventy-five seconds, the panel stops it itself. (With "stop when I pause" off, a recording you started runs until you end it, up to five minutes.)
+
+A microphone that is lost while you speak (unplugged, permission withdrawn, the audio service gone) ends the recording with a message, and whatever it had caught is thrown away: half a sentence is never transcribed or acted on, so "yes, but not the invoice" cut after "yes" is not a yes. A brief audio glitch that the system recovers from does not end the recording. One limit: on Linux with PipeWire, unplugging a microphone makes the system switch the recording to its default microphone without telling Cortex, so that case looks like you stopped speaking. What was caught is then treated like any sentence, which means the usual rules apply (an unclear change is asked about, not made).
+
+If transcribing has not answered within forty-five seconds (a phone that has lost the computer serving it), Cortex gives up, says so and changes nothing. If something else it is carrying out never comes back, asking again gets "Still working on the last thing"; closing the panel after twenty seconds lets go of it so voice works again. Work let go of this way ends as soon as its answer arrives: it asks nothing, earns no trust, and does not carry out anything further (a yes you gave it is not acted on later). If the one change it was waiting on did land, that is said as "Finished late: …" with an Undo, alongside whatever is on screen then, never in place of a question.
+
+A microphone that has not opened within thirty seconds (a permission prompt left unanswered) is given up with a message; closing the panel gives it up at once. If the microphone cannot be opened or the words cannot be transcribed while a question or a briefing is waiting, the question or briefing stays where it is and you can answer again or use the buttons; nothing is assumed.
+
+In a briefing, what Cortex understood from your answer is said back before the next item ("Done.", "Snoozed to Friday."), so a misheard answer is heard as well as shown, and Undo takes it back. An answer it had to guess at (a single garbled word, or a date more than three months away) is asked about first and not acted on.
+
+## Without the window
+
+`second-brain --voice` asks the running app to start or stop listening. Bind it to a key in your compositor to talk to Cortex from anywhere. On Hyprland:
+
+```
+bind = SUPER, V, exec, /path/to/second-brain --voice
+```
+
+Settings → Voice shows the exact command for your install. Other words: `--voice start`, `stop`, `cancel`, `brief`. When the window is not in front, Cortex plays a short tone as it starts and stops listening and shows the result, with what it heard, as a desktop notification.
+
+`Ctrl/Cmd+Alt+Space` dictates into the field you are typing in. Quick capture has a Dictate button.
+
+## Phone and browser
+
+When you serve the vault to your devices ([SERVE.md](SERVE.md)), the microphone button in the browser records on the phone and sends the audio to your own computer, which transcribes it with the model you downloaded there. Browsers only allow recording on a secure address (HTTPS or localhost).
+
+Which host can do this: the Linux desktop app, when it serves the vault itself, has the engine built in. The standalone `cortex serve` command has it only when built with `cargo build -p cortex-cli --features voice`, with `libsherpa-onnx-c-api.so` and `libonnxruntime.so` on its library path; without that, the phone is told voice is not available. A paired device that is not signed in can capture by voice but cannot complete tasks or add to a named note.
+
+In a browser Cortex only speaks with a voice that runs on the device itself. If the browser offers network voices only, Cortex stays silent there, so that task names are never sent to a speech service.
+
+## What is downloaded and built in
+
+- **The engine.** Linux builds link [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0) and the ONNX Runtime it uses (MIT). They are not compiled from source here: the build fetches the prebuilt libraries of one fixed release (v1.12.9, fixed by the `sherpa-rs-sys` version in `Cargo.lock`) from that project's GitHub releases and refuses them unless their SHA-256 matches the value shipped with the crate. Nobody on this project has audited those binaries; the check proves they are the files that release published, not what is in them. To avoid prebuilt code, build `sherpa-rs` without its `download-binaries` feature against a sherpa-onnx you compiled yourself.
+- **The models.** Whisper base and small, converted for sherpa-onnx (OpenAI released Whisper's code and weights under MIT), and the Silero voice detector (MIT). Each file is fetched from a fixed revision and refused unless its SHA-256 matches the value compiled into Cortex.
+
+Licence names are as those projects state them; check them yourself before redistributing a build.
+
+## Who can answer
+
+After Cortex asks a question aloud it opens the microphone for the answer, and it cannot tell voices apart: a "yes" from anyone in the room is a yes. Questions are also shown with Yes and No buttons; turn **Answer out loud** off where that matters, and questions then wait on screen for a key, a click or a microphone you open yourself.
+
+## Privacy
+
+- Audio is held in memory while you speak, handed to the local engine and dropped. It is never written to disk.
+- The microphone is open only while the panel shows it listening.
+- The only network requests voice makes are the one-time model downloads.
+- A transcript is kept only as what it became: a line in a note, or nothing. While the window is in the background it also appears in the desktop notification that reports the result.
+- Words are spoken by a program on your computer; the text is handed to it directly, not through a shell.
+
+## Limits
+
+- The speech engine is built into Linux desktop builds for now. macOS, Windows and the mobile apps report voice as unavailable in Settings; a phone can still use voice through a Linux computer that serves the vault.
+- On a Mac the engine can be tried from source with `npm run tauri dev -- --features voice`. This has not been run on a Mac by the project: treat it as untested. macOS asks for microphone access for the terminal the command runs in. A packaged macOS app does not include the engine's libraries yet.
+- Whisper models mishear names and short words now and then, more so for a single word on its own than for a sentence. Cortex allows for the slips it has been measured to make ("news that to Monday" is taken as "snooze"), matches a garbled task name to the nearest task and asks when unsure. That is also why changes are confirmed until trusted and each change comes with an Undo (within the limits under "What voice will and will not do"). If it mishears you often, try the more accurate model.
+- What always makes Cortex ask, however much it has been trusted:
+  - "it" or "that" for anything that changes a task ("mark it done", "I did it"); "open it" just opens;
+  - anything that leaves out a word of the task's name other than its verb, said as a claim or as an order ("I emailed Sam" or "mark Sam done" for "Email Sam about the venue"; "mark the invoice done" for "Send the Q3 invoice to Karen"). Naming the whole thing is clear: "I paid the rent", "the rent is done", "mark the quarterly report done". One known gap: a task whose first word is a noun that is also a verb ("Book club") is read as starting with a verb, so "mark the club done" counts as naming it in full;
+  - an order with "not", "except" or "maybe" in it, or a second action on "it" ("snooze the rent and pay it"): refused, to be said one at a time;
+  - a day Cortex could not read ("on Feb 30", "on payday"): the task is kept without a date and Cortex says so before saving. A bare day of the month is read as the next such day ("on the 22nd"; "on the 3rd" said on the 25th is the 3rd of next month), and the result says the date. A weekday garbled beyond recognition ("on Freity") is not noticed as a day at all: the task is saved for today with those words in its title;
+  - "move", "reschedule" or "change" a task to a day, because that can mean the due date, which voice does not rewrite;
+  - in a briefing, "done on Friday" (done, or due then?) and a "done" or "snooze" that was only heard as a near word ("dun", "news that");
+  - a sentence that only orders the work ("finish the report") rather than saying it is finished ("I finished the report", "mark the report done");
+  - a small word that changes the meaning ("I got the milk out"), a different or missing name or number, an indefinite thing ("I wrote a report" for "Write the quarterly report");
+  - a correction mid-sentence ("the rent, I mean the milk"): only the last thing counts, and it is asked;
+  - a day more than 90 days away, or a day word that is part of a name ("read The Day After Tomorrow");
+  - a task that already exists ("remind me to pay the rent" when that task is open).
+- "Yes" with more words after it is checked against the question: "yes, I paid it" to "Snooze the rent?" is asked again, not taken as a yes to snoozing. "Yes, I think so" is asked again too.
+- In a briefing, "the last one", "the previous one", "the other one" never mean the item being read; Cortex says how to get there ("back", then "done").
+- Voice does not rename or delete tasks, change due dates, or act on "everything" at once; it says so rather than filing the sentence as a note.
+- Matching a sentence to a task is by its words. Cortex asks whenever a word you said is not in the task, or the sentence does not plainly say the task is finished, and trusts only its clear matches. It can still be wrong in ways it cannot see, which is why every change shows what was changed and has Undo.
+- Understanding is a fixed set of phrasings (English, with some Spanish) matched against your own tasks and notes, not a language model. It does not rename or rewrite tasks, set times or repeats, or answer questions about the content of your notes.
+- In a briefing, a note or reminder said on purpose ("note that…", "remind me to…") is saved and the briefing goes on, and a sentence about the item being read counts as its answer. A command about a different task is carried out and ends the briefing; ask for it again to go on. If Cortex asked a yes-or-no question about an item, "next" or "stop" leaves the question unanswered, changes nothing and moves on. After three replies in a row that are not answers, Cortex stops asking aloud and the list waits on screen.
+- There is no wake word: listening starts with a key, a click or the `--voice` command.
+- One recording is at most five minutes when you stop it yourself.

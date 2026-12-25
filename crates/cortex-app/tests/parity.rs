@@ -73,7 +73,12 @@ fn desktop_app_only() -> BTreeSet<String> {
 #[test]
 fn every_command_the_frontend_calls_has_a_host() {
     let src = std::fs::read_to_string(COMMANDS_TS).expect("read src/lib/commands.ts");
-    let called = invoked_names(&src);
+    let mut called = invoked_names(&src);
+    // Voice keeps its calls beside the recorder they belong to.
+    let voice = std::fs::read_to_string(COMMANDS_TS.replace("commands.ts", "voiceHost.ts")).expect("read src/lib/voiceHost.ts");
+    let spoken = invoked_names(&voice);
+    assert!(spoken.contains("voice_transcribe") && spoken.contains("voice_listen_start"), "read the voice calls: {spoken:?}");
+    called.extend(spoken);
     assert!(called.len() > 100, "the parser found only {} commands", called.len());
     let table: BTreeSet<String> = COMMANDS.iter().map(|c| c.name.to_string()).collect();
     let desktop = desktop_app_only();

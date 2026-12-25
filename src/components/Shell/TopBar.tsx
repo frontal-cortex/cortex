@@ -3,6 +3,7 @@ import { VaultStatus } from "../../lib/commands";
 import { HomeIcon, SearchIcon, GraphIcon, SyncIcon, TodayIcon, ChevronLeftIcon, ChevronRightIcon, PanelLeftIcon, TerminalIcon, MonkIcon, CommentIcon, SparkleIcon, MoreIcon } from "./icons";
 import { capabilities } from "../../lib/host";
 import { shortcutFor, type ShortcutId } from "../../lib/keymap";
+import { MicIcon } from "./MicIcon";
 import styles from "./TopBar.module.css";
 
 interface Props {
@@ -27,6 +28,9 @@ interface Props {
   onToday: () => void;
   /** A line into today's note without leaving the page you are on. */
   onQuickCapture: () => void;
+  /** Start or stop listening. */
+  onVoice?: () => void;
+  voiceOn: boolean;
   leftOpen: boolean;
   rightOpen: boolean;
   onToggleLeft: () => void;
@@ -47,7 +51,7 @@ interface Props {
 
 export function TopBar({
   home, vaultName, breadcrumb, pageTitle, status, syncing, hasRemote, canBack, canForward, onBack, onForward,
-  onSync, onOpenGraph, onOpenSwitcher, onHome, onToday, onQuickCapture,
+  onSync, onOpenGraph, onOpenSwitcher, onHome, onToday, onQuickCapture, onVoice, voiceOn,
   leftOpen, rightOpen, onToggleLeft, onToggleRight, onToggleMonk,
   commentsOpen, unresolvedComments, hasNote, onToggleComments, appPage = false, onDone,
 }: Props) {
@@ -97,6 +101,7 @@ export function TopBar({
           <IconButton onClick={onQuickCapture} label="Quick capture" shortcut="quick-capture"><SparkleIcon size={15} /></IconButton>
         </div>
         <div className={styles.group}>
+          {onVoice && <IconButton onClick={onVoice} label={voiceOn ? "Stop listening" : "Talk to Cortex"} shortcut="voice" on={voiceOn}><MicIcon size={15} /></IconButton>}
           <IconButton onClick={onOpenSwitcher} label="Quick switcher" shortcut="quick-switcher"><SearchIcon size={15} /></IconButton>
           {hasRemote && (
             <button
