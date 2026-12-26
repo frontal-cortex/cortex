@@ -43,6 +43,13 @@ jobs:
       - name: Install JS dependencies
         run: npm ci --legacy-peer-deps --no-audit --no-fund
 
+      # Rust 1.101 stopped creating target/<profile>/deps, and the speech
+      # engine's build script (sherpa-rs-sys 0.6.8) still copies its libraries
+      # there and fails when the folder is missing. Drop this once a sherpa-rs
+      # release no longer needs it.
+      - name: Make the folder the speech engine copies into
+        run: mkdir -p target/debug/deps
+
       - name: cargo test --workspace
         run: cargo test --workspace
 

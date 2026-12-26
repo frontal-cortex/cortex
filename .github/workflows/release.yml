@@ -47,6 +47,14 @@ jobs:
             libwebkit2gtk-4.1-dev build-essential curl wget file \
             libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
 
+      # Rust 1.101 stopped creating target/<profile>/deps, and the speech
+      # engine's build script (sherpa-rs-sys 0.6.8) still copies its libraries
+      # there and fails when the folder is missing. Only Linux builds the
+      # engine. Drop this once a sherpa-rs release no longer needs it.
+      - name: Make the folder the speech engine copies into (Linux)
+        if: matrix.platform == 'ubuntu-22.04'
+        run: mkdir -p target/release/deps
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           # macOS builds cross-compile for the other architecture.

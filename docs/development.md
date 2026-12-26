@@ -25,6 +25,12 @@ cargo install --path crates/cortex-cli
 
 The first run compiles the Rust backend (~2 min). Subsequent runs are fast.
 
+On Linux, or anywhere you build with `--features voice`, Rust 1.101 and later need one folder made by hand before the first build, because the speech engine's build script still copies its libraries into a folder Cargo no longer creates. Without it the build stops with "Failed to copy … libonnxruntime":
+
+```bash
+mkdir -p target/debug/deps      # target/release/deps for a release build
+```
+
 ## Project structure
 
 ```
