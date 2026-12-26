@@ -45,7 +45,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             libwebkit2gtk-4.1-dev build-essential curl wget file \
-            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf \
+            libasound2-dev
 
       # Rust 1.101 stopped creating target/<profile>/deps, and the speech
       # engine's build script (sherpa-rs-sys 0.6.8) still copies its libraries

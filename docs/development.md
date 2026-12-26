@@ -7,7 +7,7 @@
 - **Tauri system dependencies** — platform-specific:
   - macOS: Xcode Command Line Tools (`xcode-select --install`)
   - Windows: see [Tauri prerequisites](https://tauri.app/start/prerequisites/)
-  - Linux: `webkit2gtk`, `libssl-dev`, etc.
+  - Linux: `webkit2gtk`, `libssl-dev`, etc., plus the ALSA headers the microphone needs (`libasound2-dev` on Debian and Ubuntu, `alsa-lib` on Arch)
 
 ## Running locally
 
