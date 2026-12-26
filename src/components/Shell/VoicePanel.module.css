@@ -1,4 +1,18 @@
+/* The voice card. One column, the same three parts in every state: a head
+   (the mark, what it says, the way out), what it is about, and the actions.
+   It is anchored to the bottom of the window and grows upward, so opening the
+   microphone over a question adds a band on top and moves nothing below. */
 .panel {
+  --pad: var(--space-4);
+  --orb: 32px;
+  /* An outline that still reads on the dark card, where --border is nearly
+     the card's own colour. */
+  --edge: color-mix(in srgb, var(--border-focus) 55%, var(--border));
+  /* The card's buttons are a size up from a toolbar's, with a softer corner:
+     they are the whole of what can be done here, not controls in a row. */
+  --btn-height: 30px;
+  --btn-pad-x: 12px;
+  --btn-radius: 8px;
   position: fixed;
   left: 50%;
   bottom: calc(var(--space-6) + env(safe-area-inset-bottom, 0px));
@@ -12,16 +26,23 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  padding: var(--space-4);
-  padding-right: calc(var(--space-4) + 20px);
-  border: 1px solid var(--border);
+  padding: var(--pad);
+  border: 1px solid var(--edge);
   border-radius: var(--radius-lg);
   background: var(--bg-panel);
   box-shadow: var(--shadow-overlay);
   color: var(--text-primary);
+  font-family: var(--font-sans);
   font-size: var(--text-sm);
   line-height: 1.45;
-  animation: rise 140ms ease-out;
+  animation: rise var(--motion-slow) ease-out;
+}
+
+/* The card takes focus so its keys reach it, not to invite typing: like a
+   dialog, it is never ringed itself; its controls are. */
+.panel.panel:focus,
+.panel.panel:focus-visible {
+  outline: none;
 }
 
 @keyframes rise {
@@ -31,35 +52,148 @@
   }
 }
 
+/* What a card is about settles in when the card changes, so a new state is
+   a change of content and not a cut. */
+.panel > :not(.head):not(.ear):not(.body):not(.fuse),
+.body > .head,
+.rest {
+  animation: settle var(--motion-slow) ease-out;
+}
+
+/* A card that can be answered is drawn once: its head, and the rest of it,
+   which goes to rest while a spoken answer is turned into words. */
+.body {
+  display: contents;
+}
+
+.rest {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 0;
+}
+
+/* A card taller than the window gives way in its list, which scrolls; its
+   head, the band and its actions stay where they are. Only a card that is
+   still too tall with its list at three rows scrolls as a whole. */
+.panel > *,
+.rest > * {
+  flex-shrink: 0;
+}
+
+.panel > .rest,
+.rest > .brief,
+.rest > .options,
+.rest > .steps {
+  flex-shrink: 1;
+  min-height: 0;
+}
+
+.rest > .brief,
+.rest > .options,
+.rest > .steps {
+  min-height: min(96px, 100%);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+/* At rest its words stay at full strength, to be read again; its controls
+   take the button system's own "not now" look, never a dimmed accent. */
+/* At rest a button is a flat tonal block with no edge: in light, an outlined
+   white box with grey words was too close to a button that works. */
+.rest[inert] :global(.btn),
+.panel :global(.btn):disabled {
+  --btn-bg: color-mix(in srgb, var(--text-primary) 4%, transparent);
+  --btn-fg: var(--text-tertiary);
+  --btn-border: transparent;
+  background: var(--btn-bg);
+  border-color: transparent;
+  color: var(--text-tertiary);
+}
+
+.rest[inert] :global(.btn-ghost),
+.panel :global(.btn-ghost):disabled {
+  --btn-bg: transparent;
+  background: transparent;
+}
+
+/* The options are words to read again; only their numbers, which are keys,
+   go quiet. */
+.rest[inert] .mend {
+  color: var(--text-tertiary);
+  text-decoration-color: transparent;
+}
+
+.rest[inert] .number {
+  border-color: var(--border);
+  background: none;
+  color: var(--text-tertiary);
+}
+
+/* The other actions are soft tonal blocks, not outlined boxes: a row of four
+   outlines beside the card's own outline read as a form to fill in. */
+.panel :global(.btn-secondary) {
+  --btn-bg: color-mix(in srgb, var(--text-primary) 8%, transparent);
+  --btn-border: transparent;
+  --btn-hover-bg: color-mix(in srgb, var(--text-primary) 13%, transparent);
+}
+
+.panel :global(.btn-secondary):hover:not(:disabled) {
+  border-color: transparent;
+}
+
+/* A press is felt: the button gives a little under the pointer. */
+.panel :global(.btn) {
+  transition:
+    background var(--motion-fast),
+    color var(--motion-fast),
+    transform 80ms ease-out;
+}
+
+.panel :global(.btn):active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* On the dark page the card's ground is close to the page's, and its shadow
+   does little: the card and its outlines get a firmer edge. */
+:global(:root[data-theme="dark"]) .panel {
+  --edge: color-mix(in srgb, var(--border-focus) 80%, var(--border));
+}
+
+@media (prefers-color-scheme: dark) {
+  :global(:root:not([data-theme="light"]):not([data-theme="dark"])) .panel {
+    --edge: color-mix(in srgb, var(--border-focus) 80%, var(--border));
+  }
+}
+
+@keyframes settle {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The app's own switch, and a system that asks for less motion. */
+:global(:root[data-animations="off"]) .panel,
+:global(:root[data-animations="off"]) .panel *,
+:global(:root[data-animations="off"]) .panel *::before,
+:global(:root[data-animations="off"]) .panel *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .panel,
-  .spinner,
-  .mic::before {
+  .panel *,
+  .panel *::before,
+  .panel *::after {
     animation: none !important;
     transition: none !important;
   }
 }
 
-.close {
-  position: absolute;
-  top: var(--space-2);
-  right: var(--space-2);
-  width: 28px;
-  height: 28px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--text-tertiary);
-  cursor: pointer;
-}
-
-.close:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
+/* ── Head ─────────────────────────────────────────────────────────────── */
 
 .head {
   display: flex;
@@ -71,7 +205,7 @@
 .text {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
   flex: 1;
   text-align: left;
@@ -80,88 +214,188 @@
 .text strong {
   font-weight: 600;
   font-size: var(--text-base);
+  line-height: 1.35;
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
-.detail {
-  overflow-wrap: anywhere;
+/* The head's first line sits on the orb's centre line. */
+.head > .text {
+  padding-top: calc((var(--orb) - var(--text-base) * 1.35) / 2);
 }
 
-.muted {
+/* A spoken answer is a sentence or two, not a label: set it as prose. */
+.text strong[data-long] {
+  font-weight: 500;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+.sub {
   color: var(--text-secondary);
+  overflow-wrap: anywhere;
+  /* Prose: no word left alone on the last line, and no line cut short to
+     even things out. */
+  text-wrap: pretty;
+}
+
+/* A sentence being worked on keeps to the one line the hint had, so the
+   card holds its height from hearing to working; the whole of it is on the
+   result a moment later. */
+/* What is being carried out: two lines on a card, so the end of the sentence
+   (a date, a name) can be checked while Cancel still helps; one in the band. */
+.sub[data-clip] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+
+.ear .sub[data-clip] {
+  display: block;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meta {
+  flex: 0 0 auto;
+  align-self: flex-start;
+  height: var(--orb);
+  display: inline-flex;
+  align-items: center;
 }
 
 .clock {
   font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  color: var(--text-tertiary);
 }
 
-/* The microphone swells with the speaker's voice: proof it is hearing them. */
-.mic {
+.close {
   position: relative;
+  z-index: 1;
   flex: 0 0 auto;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
+  width: 28px;
+  height: 28px;
+  margin: 2px -6px 0 -4px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-inverse);
-  background: var(--accent);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-tertiary);
+  cursor: pointer;
 }
 
-.mic::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background: var(--accent);
-  opacity: 0.28;
-  transform: scale(calc(1 + var(--level, 0) * 0.9));
-  transition: transform 90ms linear;
+/* Nothing left for it to call off: it keeps its place and is not drawn. */
+.close:disabled {
+  visibility: hidden;
 }
 
-.mic > * {
+.close:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.close:focus-visible {
+  outline: var(--focus-ring);
+}
+
+/* ── The mark ─────────────────────────────────────────────────────────── */
+
+.orb {
   position: relative;
-}
-
-.badge {
   flex: 0 0 auto;
-  width: 24px;
-  height: 24px;
-  margin-top: 1px;
+  width: var(--orb);
+  height: var(--orb);
   border-radius: 50%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-weight: 700;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
+  line-height: 1;
   background: var(--bg-active);
   color: var(--text-secondary);
 }
 
-.badge[data-tone="done"] {
-  background: color-mix(in srgb, var(--git-clean, #2e9e5b) 22%, transparent);
-  color: var(--text-primary);
+.orb[data-small] {
+  --orb: 24px;
+  font-size: var(--text-xs);
 }
 
-.badge[data-tone="problem"] {
-  background: color-mix(in srgb, var(--git-dirty) 24%, transparent);
-  color: var(--text-primary);
+.orb > * {
+  position: relative;
 }
 
-.badge[data-tone="ask"] {
-  background: var(--accent);
+/* Listening: the accent, and a halo that swells with the speaker's voice. */
+.orb[data-tone="listening"] {
+  background: var(--accent-fill);
   color: var(--text-inverse);
 }
 
-.spinner {
-  flex: 0 0 auto;
-  width: 20px;
-  height: 20px;
-  margin: 2px;
+.orb[data-tone="listening"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
   border-radius: 50%;
-  border: 2px solid var(--border);
+  background: var(--accent);
+  opacity: 0.24;
+  transform: scale(calc(1.12 + var(--level, 0) * 0.55));
+  /* Slower than the level arrives, so the halo breathes with the voice
+     instead of flickering with every report of it. */
+  transition: transform 260ms ease-out;
+}
+
+/* A question, and Cortex speaking: tonal, so the one solid disc on a card
+   is always the open microphone. */
+.orb[data-tone="ask"],
+.orb[data-tone="speaking"] {
+  background: var(--accent-light);
+  color: var(--text-primary);
+}
+
+.orb[data-tone="ask"] {
+  font-size: var(--text-base);
+}
+
+.orb[data-tone="speaking"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1.5px solid var(--accent);
+  opacity: 0;
+  animation: speak 1.8s ease-out infinite;
+}
+
+@keyframes speak {
+  0% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.45);
+  }
+}
+
+.orb[data-tone="done"] {
+  background: color-mix(in srgb, var(--git-clean) 18%, var(--bg-panel));
+  color: color-mix(in srgb, var(--git-clean) 70%, var(--text-primary));
+}
+
+.orb[data-tone="problem"] {
+  background: color-mix(in srgb, var(--git-dirty) 20%, var(--bg-panel));
+  color: color-mix(in srgb, var(--git-dirty) 62%, var(--text-primary));
+}
+
+/* Working: the same disc, its rim turning. */
+.orb[data-tone="busy"] {
+  background: none;
+  border: 2px solid var(--bg-active);
   border-top-color: var(--accent);
   animation: spin 800ms linear infinite;
 }
@@ -172,142 +406,967 @@
   }
 }
 
-.heard {
-  margin: 0;
+/* ── Listening ────────────────────────────────────────────────────────── */
+
+/* The last seconds of the microphone's level, newest on the right. Each bar
+   keeps its height and the row moves along by one as a new bar arrives. */
+.wave {
+  display: block;
+  overflow: hidden;
+  height: 28px;
+  border-radius: var(--radius-md);
+}
+
+.bars {
   display: flex;
-  align-items: baseline;
+  align-items: center;
+  gap: 3px;
+  height: 100%;
+  padding: 0;
+  /* As long as a bar lasts (PER_BAR reports of the level), so the row moves
+     along steadily and never jumps. */
+  animation: travel-a 240ms linear;
+}
+
+.bars[data-step="1"] {
+  animation-name: travel-b;
+}
+
+@keyframes travel-a {
+  from {
+    transform: translateX(calc(100% / var(--bars, 32)));
+  }
+}
+
+@keyframes travel-b {
+  from {
+    transform: translateX(calc(100% / var(--bars, 32)));
+  }
+}
+
+.wave i {
+  flex: 1;
+  min-width: 2px;
+  max-width: 6px;
+  margin: 0 auto;
+  height: calc(3px + var(--h, 0) * 22px);
+  border-radius: 999px;
+  background: var(--accent);
+  opacity: calc(0.6 + var(--h, 0) * 0.4);
+  /* The newest bar grows as its moment is heard. */
+  transition: height 160ms ease-out;
+}
+
+/* The microphone has closed: what was said stays drawn, greyed, with a slow
+   sweep over it while it is turned into words. Without motion it is still
+   the sentence that is being worked on. */
+/* Nothing heard yet: the row is grey, not the colour of a live microphone. */
+.wave[data-unheard] i {
+  background: var(--text-tertiary);
+}
+
+.wave[data-frozen] {
+  position: relative;
+  overflow: hidden;
+}
+
+.wave[data-frozen] .bars {
+  animation: none;
+}
+
+.wave[data-frozen] i {
+  background: var(--text-tertiary);
+  opacity: calc(0.35 + var(--h, 0) * 0.4);
+}
+
+.wave[data-frozen]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 16%, transparent), transparent);
+  transform: translateX(-100%);
+  animation: sweep 2.6s ease-in-out infinite;
+}
+
+@keyframes sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* The microphone open for an answer: a band over what is being answered.
+   Its disc sits in the same 32px slot as the card's own mark, so the two
+   columns of text below one another start on one edge. */
+.ear {
+  display: flex;
+  align-items: center;
   gap: var(--space-2);
+  margin: calc(-1 * var(--pad)) calc(-1 * var(--pad)) 0;
+  padding: var(--space-3) var(--pad);
+  border-bottom: 1px solid var(--border);
+  border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
+  background: var(--accent-light);
+  animation: drop var(--motion-slow) ease-out;
+  transition: background-color var(--motion-slow) ease-out;
+}
+
+@keyframes drop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.ear .orb {
+  margin: 0 8px 0 4px;
+}
+
+
+
+.ear .text strong {
+  font-size: var(--text-sm);
+}
+
+.ear .wave {
+  flex: 0 0 54px;
+  height: 24px;
+  border: 0;
+  background: none;
+}
+
+.ear .bars {
+  gap: 2px;
+  padding: 0;
+}
+
+.ear .wave i {
+  height: calc(3px + var(--h, 0) * 18px);
+}
+
+/* The band's buttons, in room that is kept when they change. */
+.outs {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  min-height: var(--btn-height);
+}
+
+.ear .close {
+  margin: 0 -6px 0 calc(-1 * var(--space-1));
+  /* The band's only way out, on a tinted ground: a step stronger. */
   color: var(--text-secondary);
 }
 
-.heard span {
+/* The struck-through microphone with the key that presses it. */
+.close[data-keyed] {
+  width: auto;
+  min-width: 28px;
+  gap: 5px;
+  padding: 0 0 0 6px;
+}
+
+/* ...its key ends on the content's right edge, like Discard after it. */
+.ear .close[data-keyed] {
+  margin-right: 0;
+}
+
+/* With no key drawn (a touch screen) it is an icon again, on the ✕'s axis. */
+:global(:root[data-viewport="phone"]) .ear .close[data-keyed] {
+  margin-right: -6px;
+  padding: 0;
+}
+
+.close[data-keyed] .cap {
+  margin-right: 0;
+}
+
+.outs > :global(.btn-ghost):last-child {
+  margin-right: calc(-1 * var(--btn-pad-x) + 2px);
+}
+
+/* A shortcut in the hint: words and caps on one line. */
+.keyed {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ear :global(.btn-secondary) {
+  background: var(--bg-panel);
+}
+
+/* Dictating: the band is the whole card, small, so the note being dictated
+   into stays in view. */
+.ear[data-alone] {
+  margin-bottom: calc(-1 * var(--pad));
+  border-bottom: 0;
+  border-radius: calc(var(--radius-lg) - 1px);
+}
+
+/* The answer is being turned into words: the band goes quiet, and the card
+   under it rests until Cortex knows what was said. */
+.ear[data-busy] {
+  background: var(--bg-app);
+}
+
+/* ── What was heard ───────────────────────────────────────────────────── */
+
+/* One quiet line under the outcome, on the title's edge: the outcome is the
+   news and this is the receipt. */
+.heard {
+  margin: calc(-1 * var(--space-1)) 0 0;
+  padding-left: calc(var(--orb) + var(--space-3));
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--text-secondary);
   overflow-wrap: anywhere;
-  min-width: 0;
+  text-wrap: pretty;
+}
+
+.said {
+  color: var(--text-tertiary);
+}
+
+/* The sentence itself opens the correction: a target the size of what was
+   misheard, not of the small word after it. */
+.quote[data-fixable] {
+  border-radius: 3px;
+  cursor: text;
+}
+
+.quote[data-fixable]:hover {
+  background: var(--bg-hover);
+  box-shadow: 0 0 0 2px var(--bg-hover);
+  color: var(--text-primary);
+}
+
+/* A long thought, three lines at a time; all of it on request. */
+.heard p {
+  margin: 0;
+}
+
+.clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+
+.clamp[data-whole] {
+  display: block;
+  max-height: 9em;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.more .mend:first-child {
+  margin-left: -5px;
+}
+
+/* The last word and Fix travel together. */
+.tail {
+  white-space: nowrap;
+}
+
+/* Nothing was done with it, so what was heard is the thing to check. */
+.heard[data-strong] {
+  font-size: var(--text-sm);
+}
+
+.heard[data-strong] .quote {
+  color: var(--text-primary);
+}
+
+/* A correction in running text: Fix after what was heard, Undo after what
+   was done. Set on the text's own baseline. */
+.mend {
+  position: relative;
+  margin-left: var(--space-1);
+  padding: 1px 5px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--link);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  /* Small type on a quiet line: the underline is what says it can be pressed. */
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  text-underline-offset: 2px;
+}
+
+.mend svg {
+  margin-right: 3px;
+  vertical-align: -1px;
+}
+
+.mend:hover {
+  background: var(--bg-hover);
+}
+
+.mend:focus-visible,
+.link:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 1px;
 }
 
 .link {
-  flex: 0 0 auto;
   border: 0;
   padding: 0;
   background: none;
-  color: var(--accent);
+  color: var(--link);
   font: inherit;
   cursor: pointer;
   text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
+/* Correcting it: the sentence in a box as wide as the text column, still
+   labelled as what was heard and growing with it. The two ways out of the
+   box sit underneath on the card's edge, where every card keeps its
+   actions; the card's own step aside until the box closes. */
 .fix {
   display: flex;
-  gap: var(--space-2);
+  flex-direction: column;
+  gap: var(--space-3);
 }
 
-.fix input {
-  flex: 1;
-  min-width: 0;
-  padding: 5px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-left: calc(var(--orb) + var(--space-3));
+  font-size: var(--text-xs);
+}
+
+
+.fix textarea {
+  display: block;
+  width: 100%;
+  min-height: var(--btn-height);
+  max-height: 7.5em;
+  resize: none;
+  padding: 5px var(--space-2);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-md);
   background: var(--bg-app);
   color: var(--text-primary);
   font: inherit;
+  font-size: var(--text-sm);
+  line-height: 1.4;
 }
+
+.fix textarea:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -1px;
+}
+
+.panel[data-fixing] .rest > .actions {
+  display: none;
+}
+
+/* ── Actions ──────────────────────────────────────────────────────────── */
 
 .actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
 }
 
-.actions :global(.btn) {
-  gap: 6px;
+.actions:empty {
+  display: none;
 }
+
+.spacer {
+  flex: 1;
+}
+
+/* A key on a button: the app's one keycap, tucked to the button's end. */
+.cap {
+  margin: 0 0 0 2px;
+}
+
+/* A key on a button is a quiet tonal chip with no edge of its own: a bordered
+   cap inside a bordered button read as a button within a button, and seven of
+   them on a briefing competed with the words. Full keycaps stay where a key
+   stands in running text. */
+.panel :global(.btn) .cap:not(span),
+.panel :global(.btn) span.cap kbd,
+.receipt .cap,
+.close .cap {
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-tertiary);
+}
+
+/* On the accent the chip is a deeper shade of the button itself, so the key
+   has more contrast than the label beside it, never less. */
+.panel :global(.btn-primary):not(:disabled) .cap:not(span),
+.panel :global(.btn-primary):not(:disabled) span.cap kbd {
+  color: color-mix(in srgb, var(--btn-fg) 80%, transparent);
+}
+
+/* A whole shortcut on a button is a row of caps: only the caps are drawn. */
+span.cap {
+  border: 0;
+  background: none;
+  flex-wrap: nowrap;
+}
+
+/* A hint is shown only while its key would do what it says: not while the
+   keyboard is in a field, nor (for Enter) on another button, nor while a
+   correction is being typed, nor on a button that is off. It keeps its
+   place, so nothing moves under the pointer when it goes. The correction
+   box's own keys always work in it. */
+/* A card first drawn while a key would not reach has no hint for it at all,
+   so no button carries a hole for the card's whole life. */
+.panel[data-letters="none"] .cap:not(.esc):not(.own):not(.chord),
+.panel[data-enter="none"] .cap.enter:not(.own),
+.panel[data-esc="none"] .cap.esc:not(.own) {
+  display: none;
+}
+
+/* The shortcut that ends a recording, in Enter's place while Enter would not
+   reach: it works from anywhere. */
+.cap.chord {
+  display: none;
+}
+
+.panel[data-enter="none"] :global(.btn):not(:disabled) .cap.chord {
+  display: inline-flex;
+}
+
+.panel[data-letters="off"] .cap:not(.esc):not(.own),
+.panel[data-enter="off"] .cap.enter:not(.own),
+.panel[data-esc="off"] .cap.esc:not(.own) {
+  visibility: hidden;
+}
+
+/* A button at rest (its work is under way, or the card is waiting on a
+   spoken answer) has no key to show. It keeps the width it had
+   (useKeptWidths), so its word sits centred in the same box. */
+:global(.btn):disabled .cap,
+.rest[inert] .cap {
+  display: none;
+}
+
+.failed {
+  flex-basis: 100%;
+  color: var(--danger-text);
+  font-size: var(--text-xs);
+}
+
+/* ── Lists ────────────────────────────────────────────────────────────── */
 
 .options,
 .brief,
-.examples {
+.examples,
+.steps,
+.attached {
   list-style: none;
   margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+}
+
+/* One outlined group, a hairline between its rows; each row's label starts
+   on the title's edge. */
+.options {
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-md);
+  overflow-x: hidden;
+}
+
+.options li + li {
+  border-top: 1px solid var(--edge);
 }
 
 .options button {
   width: 100%;
   display: flex;
   align-items: flex-start;
-  gap: var(--space-2);
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-panel);
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3) var(--space-2) 9px;
+  border: 0;
+  background: none;
   color: var(--text-primary);
   font: inherit;
   cursor: pointer;
 }
 
-.options button:hover,
-.options button:focus-visible {
+.options button:hover {
   background: var(--bg-hover);
+}
+
+.options button:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.options .sub {
+  font-size: var(--text-xs);
 }
 
 .number {
   flex: 0 0 auto;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: var(--text-xs);
-  background: var(--bg-active);
-  color: var(--text-secondary);
+  margin-top: -1px;
+}
+
+/* The briefing: every item in order, the one being read marked out. The
+   marks are not controls, so they are drawn as marks: a dot, a tick, a clock,
+   centred under the card's own mark so every line starts on the title's edge. */
+.brief {
+  gap: 1px;
+  margin: 0 calc(-1 * var(--space-2));
 }
 
 .brief li {
   display: flex;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: 6px 8px;
-  border-radius: var(--radius-sm);
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: 6px var(--space-2);
+  border-radius: var(--radius-md);
   color: var(--text-secondary);
 }
 
-.brief li[data-current] {
-  background: var(--bg-hover);
-  color: var(--text-primary);
+.mark {
+  flex: 0 0 var(--orb);
+  height: calc(var(--text-sm) * 1.45);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-tertiary);
 }
 
-.brief li[data-state] span {
+.mark i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--text-tertiary);
+}
+
+.line {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+
+/* What the last answer did, with the way to take it back, under the item
+   it changed. One row carries it at a time, so the list keeps its height
+   as the answers move down it. */
+.receipt {
+  display: flex;
+  align-items: center;
+  min-height: 22px;
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  /* Quieter than the item it belongs to; its Undo keeps the link's colour. */
+  color: var(--text-tertiary);
+}
+
+.receipt .cap {
+  margin: 0 0 0 2px;
+}
+
+/* A word about the item in hand is news, not a receipt: at full strength. */
+.receipt[data-note] {
+  display: block;
+  min-height: 0;
+  color: var(--text-primary);
+  font-weight: 400;
+}
+
+.brief li[data-current] {
+  background: var(--accent-light);
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.brief li[data-current] .mark i {
+  width: 7px;
+  height: 7px;
+  background: var(--accent);
+}
+
+.brief li[data-state] {
+  color: var(--text-tertiary);
+}
+
+.what {
+  text-wrap: pretty;
+}
+
+.brief li[data-state="done"] .what {
   text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
 }
 
 .brief em {
   flex: 0 0 auto;
   font-style: normal;
+  font-weight: 400;
   font-size: var(--text-xs);
+  line-height: calc(var(--text-sm) * 1.45);
   color: var(--text-tertiary);
 }
 
+/* Whose turn it is, on the item being read. */
+.brief em[data-live] {
+  color: var(--link);
+  font-weight: 500;
+}
+
+
+/* Things to say: read, not pressed, so they are set as plain quotes. */
 .examples {
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: 6px;
+  gap: 2px;
+  padding-left: calc(var(--orb) + var(--space-3));
   color: var(--text-secondary);
 }
 
-.examples li {
-  padding: 2px 8px;
+/* What one sentence did, or will do, or is doing. */
+.steps {
+  gap: var(--space-1);
+  padding-left: calc(var(--orb) + var(--space-3));
+  color: var(--text-secondary);
+}
+
+.steps li {
+  position: relative;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+
+.steps li::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 0.6em;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--border-focus);
+}
+
+.steps[data-kind="plan"] {
+  counter-reset: step;
+}
+
+.steps[data-kind="plan"] li {
+  counter-increment: step;
+  color: var(--text-primary);
+}
+
+.steps[data-kind="plan"] li::before {
+  content: counter(step) ".";
+  top: 0;
+  left: 0;
+  width: auto;
+  height: auto;
+  background: none;
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.steps[data-kind="did"] li {
+  color: var(--text-primary);
+}
+
+.steps[data-kind="did"] li::before {
+  content: none;
+}
+
+.steps[data-kind="trail"] li:not([data-now])::before {
+  content: none;
+}
+
+.steps[data-kind="trail"] li > svg {
+  position: absolute;
+  left: -1px;
+  top: 0.22em;
+  color: var(--text-tertiary);
+}
+
+.steps[data-kind="did"] li > svg {
+  position: absolute;
+  left: -1px;
+  top: 0.22em;
+  color: var(--git-clean);
+}
+
+/* The assistant's trail: what it has done, and the step it is on now. */
+.steps[data-kind="trail"] li[data-now] {
+  color: var(--text-primary);
+}
+
+.steps[data-kind="trail"] li[data-now]::before {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 8%, transparent);
+  }
+}
+
+.attached {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.attached li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  height: 28px;
+  padding: 0 2px 0 8px;
   border: 1px solid var(--border);
   border-radius: 999px;
+  background: var(--bg-app);
+  color: var(--text-secondary);
   font-size: var(--text-xs);
 }
 
-@media (max-width: 640px) {
-  .panel {
-    bottom: calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
+.attached span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The picture itself, small: enough to tell the right one from the wrong. */
+.attached img {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  margin-left: -4px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.attached button {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-tertiary);
+  cursor: pointer;
+}
+
+.attached button:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+/* ── Phone ────────────────────────────────────────────────────────────── */
+
+/* Whatever follows the spacer keeps to the right, on a row of its own too. */
+.spacer + * {
+  margin-left: auto;
+}
+
+/* The briefing: what to do with this item on one row, the briefing itself
+   on the next. */
+.actions[data-row="session"] {
+  margin-top: calc(-1 * var(--space-1));
+  /* A row of words alone carries its buttons' unseen height: taken back,
+     so the card's foot is as deep as under a row of outlined buttons. */
+  margin-bottom: -6px;
+}
+
+/* One label for a pointer, a shorter one for a thumb. */
+.narrow {
+  display: none;
+}
+
+:global(:root[data-viewport="phone"]) .wide {
+  display: none;
+}
+
+:global(:root[data-viewport="phone"]) .narrow {
+  display: inline;
+}
+
+:global(:root[data-viewport="phone"]) .actions[data-row="session"] {
+  margin-bottom: 0;
+}
+
+/* A button with no outline is set by its words: they, not its padding,
+   keep to the card's edges. */
+.actions > :global(.btn-ghost):first-child {
+  margin-left: calc(-1 * var(--btn-pad-x));
+}
+
+.spacer ~ :global(.btn-ghost):last-child {
+  margin-right: calc(-1 * var(--btn-pad-x));
+}
+
+/* ── Closing by itself ────────────────────────────────────────────────── */
+
+/* How long a card has before it closes by itself: a track across the foot
+   of the card with the time left drawn over it, running out. It lies in the
+   card's own bottom margin, clear of the buttons and of the border, and
+   takes no room: nothing moves when it comes or goes. */
+.fuse {
+  position: absolute;
+  left: var(--pad);
+  right: var(--pad);
+  bottom: 6px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.fuse i {
+  display: block;
+  height: 100%;
+  border-radius: 1px;
+  background: var(--text-tertiary);
+  transform-origin: left;
+  animation: drain var(--ms) linear forwards;
+}
+
+/* Someone is at the card: the count has stopped and will start over, so the
+   line is whole. */
+.fuse[data-paused] i {
+  animation: none;
+}
+
+@keyframes drain {
+  to {
+    transform: scaleX(0);
   }
+}
+
+/* With motion off the time left is still shown: the line shortens once a
+   second, like a clock's hand, instead of sliding. */
+:global(:root[data-animations="off"]) .panel .fuse:not([data-paused]) i {
+  animation: drain var(--ms) steps(var(--ticks), end) forwards !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel .fuse:not([data-paused]) i {
+    animation: drain var(--ms) steps(var(--ticks), end) forwards !important;
+  }
+}
+
+:global(:root[data-viewport="phone"]) .panel {
+  --btn-height: var(--tap-target);
+  --btn-pad-x: 14px;
+  bottom: calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
+  max-height: calc(100dvh - 2 * var(--space-3) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+}
+
+/* Over a card the band also carries a hint, Finish and the way to stop
+   listening: a meter of seven bars leaves the hint its line. */
+.ear:not([data-alone]) .wave {
+  flex-basis: 32px;
+}
+
+.ear:not([data-alone]) .wave i:nth-last-child(n + 8) {
+  display: none;
+}
+
+/* A short meter on a phone: five bars still say the microphone hears you. */
+:global(:root[data-viewport="phone"]) .ear .wave {
+  flex-basis: 22px;
+}
+
+:global(:root[data-viewport="phone"]) .ear .wave i:nth-last-child(n + 6) {
+  display: none;
+}
+
+/* On a phone every control is a full --tap-target, drawn at its own size. */
+:global(:root[data-viewport="phone"]) .close {
+  width: var(--tap-target);
+  height: var(--tap-target);
+  margin: -6px -12px -6px -8px;
+}
+
+:global(:root[data-viewport="phone"]) .mend::after,
+:global(:root[data-viewport="phone"]) .attached button::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--tap-target);
+  height: var(--tap-target);
+  transform: translate(-50%, -50%);
+}
+
+:global(:root[data-viewport="phone"]) .attached button {
+  position: relative;
+}
+
+/* A field under 16px makes a phone zoom the page when it takes focus. */
+:global(:root[data-viewport="phone"]) .fix textarea {
+  padding-block: 10px;
+  font-size: 16px;
+}
+
+/* Every option is a full target, a one-line one centred in it. */
+:global(:root[data-viewport="phone"]) .options button {
+  min-height: var(--tap-target);
+  align-items: center;
+}
+
+/* No keyboard, no keycap: the options are simply numbered. */
+:global(:root[data-viewport="phone"]) .number {
+  border-color: transparent;
+  background: none;
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The answers share the row: a yes or a no is a wide target, and the four
+   answers to a briefing item sit side by side. */
+:global(:root[data-viewport="phone"]) .actions[data-row="confirm"] > :global(.btn-primary),
+:global(:root[data-viewport="phone"]) .actions[data-row="confirm"] > :global(.btn-secondary),
+:global(:root[data-viewport="phone"]) .actions[data-row="answers"] > :global(.btn) {
+  flex: 1;
+  padding: 0 var(--space-2);
+}
+
+:global(:root[data-viewport="phone"]) .actions[data-row="confirm"] .spacer {
+  display: none;
+}
+
+/* On a phone the main button of any row takes the room the row has left:
+   Finish, Yes, Redo with this, Open the note. */
+:global(:root[data-viewport="phone"]) .actions > :global(.btn-primary) {
+  flex: 1;
+}
+
+/* ...and the text button after it ends on the content's right edge, where
+   the timer and the meter end. */
+:global(:root[data-viewport="phone"]) .actions > :global(.btn-primary) ~ :global(.btn-ghost):has(+ .spacer:last-child),
+:global(:root[data-viewport="phone"]) .actions > :global(.btn-primary) ~ :global(.btn-ghost):last-child {
+  margin-right: calc(-1 * var(--btn-pad-x));
+}
+
+:global(:root[data-viewport="phone"]) .actions:has(> :global(.btn-primary)) > .spacer {
+  display: none;
 }
 
 .announce {
@@ -317,42 +1376,5 @@
   margin: -1px;
   overflow: hidden;
   clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.rule {
-  width: 100%;
-  margin: 0;
-  border: 0;
-  border-top: 1px solid var(--border);
-}
-
-.steps {
-  margin: 0;
-  padding-left: 1.4em;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  color: var(--text-secondary);
-}
-
-.attached {
-  list-style: none;
-  margin: 8px 0 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
-  color: var(--text-muted);
-}
-.attached li {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-}
-.attached span {
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }

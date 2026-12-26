@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { BriefItem } from "./brief.ts";
-import { ANSWER_WITHIN, CannotUndo, createTalk, HEARD_WITHIN, OPEN_WITHIN, MIC_LONGEST, MIC_SILENT, STUCK_AFTER, type VoiceActions, type VoiceView } from "./voiceTalk.ts";
+import { ANSWER_WARNING, ANSWER_WITHIN, CannotUndo, createTalk, HEARD_WITHIN, OPEN_WITHIN, MIC_LONGEST, MIC_SILENT, STUCK_AFTER, type VoiceActions, type VoiceView } from "./voiceTalk.ts";
 import { emptyLedger, trusted, TRUST_AFTER, type Ledger } from "./voiceTrust.ts";
 import { defaultVoicePrefs, type VoicePrefs } from "./voicePrefs.ts";
 import type { SpokenBrief } from "./voiceBrief.ts";
@@ -33,6 +33,7 @@ function rig(o: { prefs?: Partial<VoicePrefs>; voice?: boolean; tasks?: BriefIte
   const spoken: string[] = [];
   const views: VoiceView[] = [];
   const timers: { run: () => void; ms: number }[] = [];
+  const closing: (number | null | "paused")[] = [];
   const state = {
     ledger: emptyLedger as Ledger,
     prefs: { ...defaultVoicePrefs, speak: false, ...o.prefs } as VoicePrefs,
@@ -167,6 +168,7 @@ function rig(o: { prefs?: Partial<VoicePrefs>; voice?: boolean; tasks?: BriefIte
     hush: () => {},
     ledger: { read: () => state.ledger, write: (next) => (state.ledger = next) },
     view: (next) => views.push(next),
+    closing: (ms, paused) => closing.push(paused ? "paused" : ms),
     status: () => ({ available: true, ready: state.ready, served: false }),
     now: () => state.now,
     assistant: {
@@ -235,7 +237,7 @@ function rig(o: { prefs?: Partial<VoicePrefs>; voice?: boolean; tasks?: BriefIte
       t.run();
     }
   };
-  return { talk, did, spoken, views, state, view, hear, begin, holdDone, elapse, settle, actions: () => actions, slow: (until: Promise<void>) => void (slowly = until) };
+  return { talk, did, spoken, views, closing, state, view, hear, begin, holdDone, elapse, settle, actions: () => actions, slow: (until: Promise<void>) => void (slowly = until) };
 }
 const phase = (v: VoiceView) => v.phase;
 const title = (v: VoiceView) => ("title" in v ? v.title : "");
@@ -279,6 +281,10 @@ test("no in any wording leaves the task alone and resets trust", async () => {
 test("a question nobody answers is withdrawn", async () => {
   const r = rig();
   await r.hear("I finished the quarterly report");
+  // Its last seconds are counted down on the panel.
+  assert.equal(r.closing.at(-1), null);
+  r.elapse(ANSWER_WITHIN - ANSWER_WARNING);
+  assert.equal(r.closing.at(-1), ANSWER_WARNING);
   r.elapse(ANSWER_WITHIN);
   assert.equal(title(r.view()), "No answer, so nothing was changed");
   // A late "okay" has nothing to accept.
@@ -430,17 +436,22 @@ test("without a voice the briefing is a list worked by hand", async () => {
   await r.settle();
   v = r.view();
   assert.ok(v.phase === "briefing" && v.index === 1 && v.done.includes(report.id) && v.undo);
+  // Undo is offered on the row it would give back.
+  assert.deepEqual(v.last, { id: report.id, label: "Done" });
   assert.deepEqual(r.did, ["done Write the quarterly report"]);
   // A button is not a guess: nothing is learned from it.
   assert.equal(r.state.ledger.kinds.done?.streak ?? 0, 0);
   r.talk.undo();
   await r.settle();
   v = r.view();
-  assert.ok(v.phase === "briefing" && !v.done.includes(report.id));
+  assert.ok(v.phase === "briefing" && !v.done.includes(report.id) && !v.last);
   // A click meant for the item that was on screen acts on that item.
   r.talk.session("snooze", report.id);
   await r.settle();
   assert.match(r.did.at(-1)!, /^snooze Write the quarterly report/);
+  v = r.view();
+  assert.ok(v.phase === "briefing" && v.last?.id === report.id);
+  assert.match(v.last.label, /^Snoozed until /);
 });
 
 test("a spoken briefing takes answers and survives an item that fails", async () => {
@@ -1976,4 +1987,144 @@ test("when the assistant fails, the words are not lost", async () => {
   r.talk.saveHeard();
   await r.settle();
   assert.deepEqual(r.did, ["note Find me a recipe for paella"]);
+});
+
+test("closing only the microphone keeps the card it was open over, and uses nothing that was said", async () => {
+  // Over a question: the question waits again, with its time to answer.
+  const q = rig({ voice: true, prefs: { speak: true } });
+  await q.begin("I finished the quarterly report");
+  await q.settle();
+  assert.equal(q.state.open, 1, "the answer microphone");
+  q.talk.quiet();
+  assert.equal(q.state.open, 0);
+  assert.equal(phase(q.view()), "confirm");
+  assert.equal(q.talk.inspect().asking, true);
+  assert.deepEqual(q.did, []);
+  q.elapse(ANSWER_WITHIN);
+  await q.settle();
+  assert.equal(q.talk.inspect().asking, false, "unanswered, it still times out");
+
+  // Over a result (the follow-up microphone): the result stays, with its Undo.
+  const f = rig({ voice: true, prefs: { speak: true, followUp: true } });
+  await f.hear("Sara called about the venue");
+  await f.settle();
+  assert.equal(f.state.open, 1, "follow-up microphone");
+  f.talk.quiet();
+  assert.equal(f.state.open, 0);
+  const shown = f.view();
+  assert.ok(shown.phase === "result" && shown.undo);
+
+  // With nothing under it, closing the microphone closes voice.
+  const m = rig();
+  await m.talk.start();
+  m.talk.quiet();
+  assert.equal(phase(m.view()), "idle");
+});
+
+test("an answer called off while it is turned into words is not used, and the question waits again", async () => {
+  const q = rig({ voice: true, prefs: { speak: true } });
+  await q.begin("I finished the quarterly report");
+  await q.settle();
+  assert.equal(q.state.open, 1, "the answer microphone");
+  q.state.next = "yes";
+  // The recorder never answers: the question must not wait for it.
+  q.state.mic = "hang";
+  void q.talk.stop();
+  q.talk.quiet();
+  await q.settle();
+  assert.equal(phase(q.view()), "confirm", "back at once");
+  assert.equal(q.talk.inspect().asking, true);
+  assert.equal(q.talk.inspect().busy, false, "and its buttons answer");
+  assert.deepEqual(q.did, [], "the yes was not used");
+  q.state.mic = "";
+  q.talk.answer(true);
+  await q.settle();
+  assert.deepEqual(q.did, ["done Write the quarterly report"]);
+
+  // In a briefing it is not taken for silence, which would move on.
+  const b = rig({ voice: true, prefs: { speak: true } });
+  b.talk.brief("today");
+  await b.settle();
+  assert.equal(b.state.open, 1, "listening after the first item");
+  b.state.next = "done";
+  const ended = b.talk.stop();
+  b.talk.quiet();
+  await ended;
+  await b.settle();
+  const v = b.view();
+  assert.ok(v.phase === "briefing" && v.index === 0 && !v.done.length);
+  assert.deepEqual(b.did, []);
+});
+
+test("a question is not withdrawn under the pointer or the keyboard, and gets its time again in full", async () => {
+  const r = rig();
+  await r.hear("I finished the quarterly report");
+  assert.equal(phase(r.view()), "confirm");
+  r.talk.stay();
+  r.elapse(ANSWER_WITHIN - ANSWER_WARNING);
+  r.elapse(ANSWER_WITHIN);
+  await r.settle();
+  assert.equal(phase(r.view()), "confirm", "someone is at it");
+  assert.equal(r.closing.at(-1), null);
+  r.talk.leave();
+  r.elapse(ANSWER_WITHIN);
+  await r.settle();
+  assert.equal(title(r.view()), "No answer, so nothing was changed");
+});
+
+test("giving a correction up does not start a result closing that was going to stay", async () => {
+  const r = rig();
+  await r.hear("Mark the zeppelin done");
+  const shown = r.view();
+  assert.ok(shown.phase === "result" && shown.tone === "problem", "a problem stays until closed");
+  assert.notEqual(typeof r.closing.at(-1), "number");
+  r.talk.hold();
+  r.talk.release();
+  assert.notEqual(typeof r.closing.at(-1), "number", "still not counting");
+  r.elapse(5000);
+  r.elapse(9000);
+  await r.settle();
+  assert.equal(r.view(), shown);
+
+  // One that was closing by itself gets its time again.
+  const s = rig();
+  await s.hear("Sara called about the venue");
+  assert.equal(s.closing.at(-1), 9000);
+  s.talk.hold();
+  assert.equal(s.closing.at(-1), null);
+  s.talk.release();
+  assert.equal(s.closing.at(-1), 9000);
+});
+
+test("a result does not close under the pointer or the keyboard, and gets its time again in full", async () => {
+  const r = rig();
+  await r.hear("Sara called about the venue");
+  assert.equal(phase(r.view()), "result");
+  // The panel is told when the count to closing starts and stops.
+  assert.equal(r.closing.at(-1), 9000);
+  r.talk.stay();
+  assert.equal(r.closing.at(-1), "paused", "the count waits, and the panel is told");
+  r.elapse(9000);
+  await r.settle();
+  assert.equal(phase(r.view()), "result", "someone is at it");
+  r.talk.leave();
+  assert.equal(r.closing.at(-1), 9000);
+  r.elapse(9000);
+  await r.settle();
+  assert.equal(phase(r.view()), "idle");
+  assert.equal(r.closing.at(-1), null);
+
+  // A result that arrives while someone is already in the panel waits too.
+  const s = rig();
+  s.talk.stay();
+  await s.hear("Sara called about the venue");
+  assert.equal(s.closing.at(-1), "paused", "the line is there from the start, waiting");
+  s.elapse(9000);
+  await s.settle();
+  assert.equal(phase(s.view()), "result");
+  s.talk.leave();
+  assert.equal(s.closing.at(-1), 9000);
+  s.elapse(9000);
+  await s.settle();
+  assert.equal(phase(s.view()), "idle");
 });

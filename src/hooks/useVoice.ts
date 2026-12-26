@@ -74,6 +74,9 @@ export function useVoice(actions: VoiceActions) {
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
   const [view, setView] = useState<VoiceView>({ phase: "idle" });
+  /** A result counting down to closing by itself: for how long, and which count this is. */
+  const [closing, setClosing] = useState<{ ms: number; count: number; paused: boolean } | null>(null);
+  const counts = useRef(0);
   /** null while unknown, false when a model must be downloaded first. */
   const [ready, setReady] = useState<boolean | null>(null);
   /** False when this build (or the computer serving the vault) has no speech engine. */
@@ -88,6 +91,21 @@ export function useVoice(actions: VoiceActions) {
   const [attachments, setAttachments] = useState<string[]>([]);
   const attached = useRef<string[]>([]);
   attached.current = attachments;
+  /** A small picture of each, by path, so the panel can show which is which. */
+  const [thumbs, setThumbs] = useState<Record<string, string>>({});
+  useEffect(() => {
+    // One that has gone (sent, or removed) gives its picture back.
+    setThumbs((all) => {
+      const gone = Object.keys(all).filter((path) => !attachments.includes(path));
+      if (!gone.length) return all;
+      const kept = { ...all };
+      for (const path of gone) {
+        URL.revokeObjectURL(kept[path]);
+        delete kept[path];
+      }
+      return kept;
+    });
+  }, [attachments]);
 
   const level = useMemo(() => {
     let now = { level: 0, seconds: 0 };
@@ -136,6 +154,7 @@ export function useVoice(actions: VoiceActions) {
           if (next.phase === "listening") level.set({ level: 0, seconds: 0 });
           setView(next);
         },
+        closing: (ms, paused) => setClosing((was) => (ms ? { ms, count: ++counts.current, paused: !!paused } : was && null)),
         level: (raw, seconds) => level.set({ level: meter(raw), seconds }),
         cue: earcon,
         background: () => !document.hasFocus(),
@@ -177,6 +196,8 @@ export function useVoice(actions: VoiceActions) {
   const attach = useCallback(
     async (file: File) => {
       const path = await commands.saveAsset(file.name.replace(/\.[^.]+$/, "") + ".jpg", await shrink(file));
+      const picture = URL.createObjectURL(file);
+      setThumbs((all) => ({ ...all, [path]: picture }));
       setAttachments((all) => [...all, path].slice(-6));
       attached.current = [...attached.current, path].slice(-6);
       if (talk.view().phase === "idle" || talk.view().phase === "result") void talk.start();
@@ -226,14 +247,19 @@ export function useVoice(actions: VoiceActions) {
       brief: talk.brief,
       hold: talk.hold,
       release: talk.release,
+      stay: talk.stay,
+      leave: talk.leave,
+      quiet: talk.quiet,
+      closing,
       open: talk.open,
       assistant: assistantAvailable && prefs.assistant,
       assistantAvailable,
       attachments,
+      thumbs,
       attach,
       detach,
     }),
-    [view, ready, available, level, refreshStatus, talk, assistantAvailable, prefs.assistant, attachments, attach, detach],
+    [view, closing, ready, available, level, refreshStatus, talk, assistantAvailable, prefs.assistant, attachments, thumbs, attach, detach],
   );
 }
 
