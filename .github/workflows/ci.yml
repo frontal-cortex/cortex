@@ -34,7 +34,14 @@ jobs:
         with:
           components: clippy
 
+      # The speech engine's build script downloads its libraries to
+      # ~/.cache/sherpa-rs and links them from there. A restored target folder
+      # skips that script, so the download is cached with it: without it a
+      # cached run cannot link ("unable to find library -lonnxruntime").
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: voice
+          cache-directories: /home/runner/.cache/sherpa-rs
 
       - uses: actions/setup-node@v4
         with:
@@ -46,10 +53,16 @@ jobs:
 
       # Rust 1.101 stopped creating target/<profile>/deps, and the speech
       # engine's build script (sherpa-rs-sys 0.6.8) still copies its libraries
-      # there and fails when the folder is missing. Drop this once a sherpa-rs
-      # release no longer needs it.
-      - name: Make the folder the speech engine copies into
-        run: mkdir -p target/debug/deps
+      # there and fails when the folder is missing. Drop the mkdir once a
+      # sherpa-rs release no longer needs it.
+      #
+      # On a cached run that script does not run, so nothing puts the libraries
+      # where test binaries look for them: point the loader at the download.
+      - name: Prepare for the speech engine's libraries
+        run: |
+          mkdir -p target/debug/deps
+          lib=$(find "$HOME/.cache/sherpa-rs" -type d -name lib 2>/dev/null | head -n 1)
+          if [ -n "$lib" ]; then echo "LD_LIBRARY_PATH=$lib" >> "$GITHUB_ENV"; fi
 
       - name: cargo test --workspace
         run: cargo test --workspace
