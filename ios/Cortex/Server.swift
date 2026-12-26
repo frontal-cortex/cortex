@@ -127,8 +127,9 @@ struct Server {
         return URLSession(configuration: config, delegate: NoRedirects(), delegateQueue: nil)
     }()
 
-    private func request(_ path: String, _ body: [String: Any]? = nil) async throws -> Data {
+    private func request(_ path: String, _ body: [String: Any]? = nil, timeout: TimeInterval? = nil) async throws -> Data {
         var req = URLRequest(url: connection.base.appending(path: "api/" + path))
+        if let timeout { req.timeoutInterval = timeout }
         if !connection.token.isEmpty {
             req.setValue(connection.token, forHTTPHeaderField: "X-Cortex-Token")
         }
@@ -168,8 +169,8 @@ struct Server {
         return (Server(connection: connection, vaultID: id), name)
     }
 
-    func call<T: Decodable>(_ name: String, _ args: [String: Any] = [:]) async throws -> T {
-        let data = try await request("invoke/" + name, args)
+    func call<T: Decodable>(_ name: String, _ args: [String: Any] = [:], timeout: TimeInterval? = nil) async throws -> T {
+        let data = try await request("invoke/" + name, args, timeout: timeout)
         return try JSONDecoder().decode(T.self, from: data)
     }
 

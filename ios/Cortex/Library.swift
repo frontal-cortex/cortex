@@ -33,6 +33,8 @@ struct Library: View {
                     }.frame(minHeight: 44)
                 }
                 Spacer(minLength: 0)
+                VoiceButton().labelStyle(.iconOnly).frame(width: 44, height: 44).contentShape(Rectangle())
+                    .simultaneousGesture(TapGesture().onEnded { focus = false })
                 Button {
                     focus = false
                     book.edit(nil)

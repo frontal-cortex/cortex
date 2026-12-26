@@ -102,10 +102,10 @@
 .btn-lg.btn-icon { width: var(--btn-height-lg); }
 
 .btn-primary {
-  --btn-bg: var(--accent);
+  --btn-bg: var(--accent-fill);
   --btn-fg: var(--text-inverse);
-  --btn-border: var(--accent);
-  --btn-hover-bg: color-mix(in srgb, var(--accent) 88%, var(--text-primary));
+  --btn-border: var(--accent-fill);
+  --btn-hover-bg: color-mix(in srgb, var(--accent-fill) 88%, var(--text-primary));
 }
 /* `btn-tonal` is the retired fourth variant's name, kept as an alias of
    secondary until its last user (TrackerView's Log today) is renamed. */

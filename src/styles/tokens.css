@@ -45,6 +45,11 @@
      white text. */
   --accent:       #1f66c1;
   --accent-light: #ebf2fc;
+  /* The accent as a fill behind --text-inverse (the primary button). The
+     same colour here; the dark theme's accent is lifted to read as text and
+     marks on a dark page, which leaves white on it short of 4.5:1, so there
+     the fill is a deeper step of the same blue. */
+  --accent-fill:  var(--accent);
   /* Links (wiki and web): the accent is the action colour — the primary
      button, the selection, today — so a link takes its own tone beside it:
      lighter and quieter than the accent, a touch toward indigo, and always
@@ -250,6 +255,7 @@
 
     --accent:       #3b8be6;
     --accent-light: #1c2c3e;
+    --accent-fill:  #2b70d1;
     --link:         #8eaee0;
     --danger-text:  #f28b82;
 
@@ -285,6 +291,7 @@
 
   --accent:       #3b8be6;
   --accent-light: #1c2c3e;
+  --accent-fill:  #2b70d1;
   --link:         #8eaee0;
   --danger-text:  #f28b82;
 
@@ -351,6 +358,7 @@
   --border-focus: var(--palette-muted, color-mix(in srgb, var(--palette-foreground) 50%, var(--palette-background)));
 
   --accent:       var(--palette-accent, var(--palette-blue));
+  --accent-fill:  var(--accent);
   --accent-light: color-mix(in srgb, var(--palette-accent, var(--palette-blue)) 18%, var(--palette-background));
   /* Links: the palette's blue taken a third of the way to the top text tone
      — lighter on a dark palette, deeper on a light one, and calmer either

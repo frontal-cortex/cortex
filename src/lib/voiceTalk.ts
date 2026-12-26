@@ -88,6 +88,9 @@ export interface TalkDeps {
   status: () => { available: boolean; ready: boolean | null; served: boolean };
   modelMissing?: () => void;
   timer?: { set: (run: () => void, ms: number) => unknown; clear: (id: unknown) => void };
+  /** A result has begun counting down to closing by itself (in so many
+   *  milliseconds), or has stopped counting. */
+  closing?: (ms: number | null, paused?: boolean) => void;
   now?: () => number;
   /** The assistant (Claude, on the computer that holds the vault), when this
    *  host has one. It is used only while the user has it switched on. */
@@ -119,6 +122,8 @@ export type BriefingView = {
   ended: boolean;
   note?: string;
   undo: boolean;
+  /** The item Undo would give back, and what was said when it was answered. */
+  last?: { id: string; label: string };
 };
 export type ResultView = {
   phase: "result";
@@ -190,6 +195,8 @@ type Queued = { run: Later; label?: string };
 
 /** A question nobody answers is withdrawn, so a late "okay" cannot accept it. */
 export const ANSWER_WITHIN = 45_000;
+/** ...and for this long before that, the panel is told the time is running out. */
+export const ANSWER_WARNING = 10_000;
 const UNDO_DEPTH = 20;
 /** An invited microphone that reports nothing for this long is closed. */
 export const MIC_SILENT = 12_000;
@@ -253,7 +260,8 @@ export function createTalk(deps: TalkDeps) {
     return u.id;
   };
   // `strikes`: replies in a row that were no answer. After three the list waits in silence.
-  let session: { brief: SpokenBrief; state: Session; reader: number; quiet: boolean; note?: string; strikes: number } | null = null;
+  // `said`: what Cortex answered when an item was done or snoozed, by item.
+  let session: { brief: SpokenBrief; state: Session; reader: number; quiet: boolean; note?: string; strikes: number; said: Record<string, string> } | null = null;
   /** Bumped by every new piece of work and by closing; older work then stays silent. */
   let turn = 0;
   let flow = 0;
@@ -283,8 +291,26 @@ export function createTalk(deps: TalkDeps) {
   let guarded = false;
   /** ...and this is the change the result it followed had made. */
   let justDid: number | undefined;
+  /** The recording being turned into words, the result it followed, and the
+   *  way to call it off: its words are then never used, whenever they arrive. */
+  let hearing: { follow: ResultView | null; toss: () => void } | null = null;
   let dismissTimer: unknown;
+  /** Stop counting down to closing, and say so. */
+  const unclose = () => {
+    timer.clear(dismissTimer);
+    deps.closing?.(null);
+  };
+  /** The result that is counting down to close, and whether the pointer or
+   *  the keyboard is in the panel, which stops the count. */
+  let lingering: ResultView | null = null;
+  let watched = false;
   let answerTimer: unknown;
+  /** Fires when a question has ANSWER_WARNING left, so the panel can show it running out. */
+  let warnTimer: unknown;
+  const unanswer = () => {
+    timer.clear(answerTimer);
+    timer.clear(warnTimer);
+  };
   /** The one queue of work that waits behind the question or work in hand.
    *  Invariant: each entry ends up run (`drain`) or, if it named something the
    *  user asked for, reported as not done (`forfeit`). It is never left
@@ -316,11 +342,11 @@ export function createTalk(deps: TalkDeps) {
    *  - work queued behind a question does not outlive the question (see also `run`). */
   const show = (next: VoiceView, raw = false) => {
     if (!raw && busy && flow !== turn) return false;
-    timer.clear(dismissTimer);
+    unclose();
     const asking = isQuestion(next) || (next.phase === "listening" && isQuestion(next.over)) || next.phase === "thinking";
     if (pending && !asking) {
       pending = null;
-      timer.clear(answerTimer);
+      unanswer();
     }
     if (session && (next.phase === "idle" || next.phase === "result")) session = null;
     view = next;
@@ -392,7 +418,7 @@ export function createTalk(deps: TalkDeps) {
 
   const settle = () => {
     pending = null;
-    timer.clear(answerTimer);
+    unanswer();
   };
 
   const owedNow = () => queue.flatMap((q) => (q.label ? [q.label] : [])).join("; ");
@@ -528,11 +554,18 @@ export function createTalk(deps: TalkDeps) {
       })();
     }
   };
+  const lingerFor = (next: ResultView) => (next.lines ? 20_000 : next.undo || next.tone === "info" ? 9000 : 5000);
+  /** A result that needs nothing more closes by itself: after long enough to
+   *  read it, longer when there is something to take back or an answer to
+   *  take in. It does not leave while someone is at it (`stay`). */
   const linger = (next: ResultView) => {
-    dismissTimer = timer.set(
-      () => view === next && show({ phase: "idle" }, true),
-      next.lines ? 20_000 : next.undo ? 9000 : 5000,
-    );
+    lingering = next;
+    unclose();
+    const ms = lingerFor(next);
+    // Someone is at it: the count waits, and the panel is told that it does.
+    if (watched) return void deps.closing?.(ms, true);
+    dismissTimer = timer.set(() => view === next && show({ phase: "idle" }, true), ms);
+    deps.closing?.(ms);
   };
   /** Nothing came of a follow-up: back to the result it followed, briefly. */
   const settleFollowUp = (prev: ResultView) => {
@@ -714,7 +747,9 @@ export function createTalk(deps: TalkDeps) {
   // ── Asking ────────────────────────────────────────────────────────────────
 
   const armAnswer = () => {
-    timer.clear(answerTimer);
+    unanswer();
+    // Nothing is withdrawn from under someone who is at it (`stay`).
+    if (watched) return;
     const asked = pending;
     answerTimer = timer.set(() => {
       if (pending !== asked || !asked) return;
@@ -727,6 +762,12 @@ export function createTalk(deps: TalkDeps) {
       if (session && !session.state.ended) return void show(sessionView(false), true);
       result("No answer, so nothing was changed", { tone: "info", actions: ["save-note"], raw: true });
     }, ANSWER_WITHIN);
+    // Its last seconds are shown running out, but only while it is plainly
+    // waiting: over speech or work the time would be given again anyway.
+    warnTimer = timer.set(() => {
+      if (pending !== asked || !asked || ear || starting || busy || editing || reading === asked) return;
+      if (view.phase === "confirm" || view.phase === "choose") deps.closing?.(ANSWER_WARNING);
+    }, ANSWER_WITHIN - ANSWER_WARNING);
   };
 
   /** Say a question, then listen for the answer. Only with "Answer out loud". */
@@ -1479,20 +1520,37 @@ export function createTalk(deps: TalkDeps) {
     const follow = followed;
     followed = null;
     if (away) deps.cue?.(false);
+    let toss = () => {};
+    const called = new Promise<"tossed">((done) => (toss = () => done("tossed")));
+    const mine = (hearing = { follow, toss });
     const ran = await run(async () => {
       show({ phase: "thinking" });
       let got: Awaited<ReturnType<Ear["stop"]>>;
+      let tossed = false;
+      // Once called off, its deadline cancels nothing: by then the recorder
+      // may be holding the next recording, which is not this one's to end.
+      const words = within(live.stop(), HEARD_WITHIN, () => void (tossed || live.cancel()));
+      // If it is called off, nobody waits for these any more.
+      words.catch(() => {});
       try {
-        got = await within(live.stop(), HEARD_WITHIN, () => live.cancel());
+        const first = await Promise.race([words, called]);
+        if (first === "tossed") {
+          // Called off: the wait ends here, whatever the recorder goes on to do.
+          tossed = true;
+          live.cancel();
+          got = { text: "", speech: false };
+        } else got = first;
       } catch (e) {
         pass(e);
+        if (hearing === mine) hearing = null;
         if (stale() || keepWaiting(message(e))) return;
         // What the follow-up microphone followed keeps its Undo.
         if (follow) return result(message(e), { tone: "problem", undo: follow.undo, undoId: follow.undoId });
         throw e;
       }
+      if (hearing === mine) hearing = null;
       if (stale()) return;
-      const said = got.text.trim();
+      const said = tossed ? "" : got.text.trim();
       if (!got.speech || !said) {
         if (follow) return settleFollowUp(follow);
         // Silence after Cortex asked: a briefing moves on, a question waits.
@@ -1501,8 +1559,10 @@ export function createTalk(deps: TalkDeps) {
           show(pending.view);
           return armAnswer();
         }
-        if (session && !session.state.ended && wasInvited) return sessionStep("next");
+        // Calling an answer off is not a "next".
+        if (session && !session.state.ended && wasInvited && !tossed) return sessionStep("next");
         if (session) return show(sessionView(false));
+        if (tossed) return void show({ phase: "idle" });
         // Nothing was heard, so there are no words to show or to fix.
         heard = "";
         return problem("I didn’t hear anything", "Check the microphone, then try again.");
@@ -1548,7 +1608,7 @@ export function createTalk(deps: TalkDeps) {
     starting = true;
     const attempt = ++attempts;
     stopWhenStarted = false;
-    timer.clear(dismissTimer);
+    unclose();
     deps.hush();
     // Whatever was being read stops for the speaker.
     if (session) session.reader++;
@@ -1616,6 +1676,10 @@ export function createTalk(deps: TalkDeps) {
 
   function sessionView(speaking: boolean): BriefingView {
     const s = session!;
+    // Undo takes back the newest change; when that is an answer given in this
+    // briefing, the panel offers it on that item's own row.
+    const top = undos[undos.length - 1]?.item;
+    const answered = !!top && (s.state.done.includes(top) || s.state.snoozed.includes(top)) && s.brief.items.some((e) => e.item.id === top);
     return {
       phase: "briefing",
       brief: s.brief,
@@ -1626,6 +1690,7 @@ export function createTalk(deps: TalkDeps) {
       ended: s.state.ended,
       note: s.note,
       undo: undos.length > 0,
+      last: answered ? { id: top, label: s.said[top] ?? (s.state.done.includes(top) ? "Done" : "Snoozed") } : undefined,
     };
   }
 
@@ -1738,12 +1803,14 @@ export function createTalk(deps: TalkDeps) {
         if (!o.undo) return sessionPause(o.title);
         next.session = { ...next.session, done: [...next.session.done, entry.item.id] };
         said = "Done";
+        s.said[entry.item.id] = said;
       } else if (next.effect === "snooze-current" && entry) {
         const o = await perform("snooze", entry.item, until, "told");
         const undoId = o.undo ? keep(o.undo) : undefined;
         if (session !== s) return result(o.title, { detail: o.detail, undo: !!o.undo, undoId, report: true });
         next.session = { ...next.session, snoozed: [...next.session.snoozed, entry.item.id] };
         said = o.title;
+        s.said[entry.item.id] = said;
       } else if (next.effect === "open-current" && entry) {
         session = null;
         a.open(entry.item.path);
@@ -1781,7 +1848,7 @@ export function createTalk(deps: TalkDeps) {
     show({ phase: "thinking", heard });
     const brief = await host().brief(scope);
     if (stale()) return;
-    const s: NonNullable<typeof session> = (session = { brief, state: startSession, reader: 0, quiet: false, strikes: 0 });
+    const s: NonNullable<typeof session> = (session = { brief, state: startSession, reader: 0, quiet: false, strikes: 0, said: {} });
     if (missed.length) s.note = NOT_DONE + missed.splice(0).join("; ");
     const reader = ++s.reader;
     show(sessionView(true));
@@ -1877,12 +1944,52 @@ export function createTalk(deps: TalkDeps) {
       }),
     /** Open a note a result wrote. */
     open: (path: string) => host().open(path),
+    /** The pointer or the keyboard is in the panel: a result does not close
+     *  under it. Nothing else changes: speech and microphones carry on. */
+    stay: () => {
+      watched = true;
+      unclose();
+      unanswer();
+      // A result that was closing waits, and says so.
+      if (!editing && lingering && view === lingering) deps.closing?.(lingerFor(lingering), true);
+    },
+    /** ...and it has left: the result gets its time again, in full. */
+    leave: () => {
+      if (!watched) return;
+      watched = false;
+      if (!editing && lingering && view === lingering) linger(lingering);
+      // A question gets its time to answer again, in full.
+      if (!editing && pending) armAnswer();
+    },
+    /** Close the microphone and keep what it was open over: nothing that was
+     *  said is used. A question waits again; a result or a briefing stays.
+     *  With nothing under it, closing the microphone closes voice. */
+    quiet: () => {
+      // Already handed in and being turned into words: those words are not
+      // used, and what the microphone was open over comes back at once, not
+      // when the recorder has finished with them.
+      if (!ear && hearing && (pending || hearing.follow || session)) return hearing.toss();
+      const follow = followed;
+      const under = pending?.view ?? follow ?? (session ? sessionView(false) : null);
+      if (!ear || !under) return dismiss();
+      quietMic();
+      ear.cancel();
+      ear = null;
+      followed = null;
+      stopWhenStarted = false;
+      if (pending) {
+        show(pending.view, true);
+        return armAnswer();
+      }
+      if (follow) return settleFollowUp(follow);
+      show(under, true);
+    },
     /** The user is editing in the panel: do not close it under them. */
     hold: () => {
       editing = true;
-      timer.clear(dismissTimer);
+      unclose();
       // The time to answer does not run while the words are being corrected.
-      timer.clear(answerTimer);
+      unanswer();
       // Nothing is read over someone typing...
       deps.hush();
       if (session) session.reader++;
@@ -1903,7 +2010,10 @@ export function createTalk(deps: TalkDeps) {
       if (!editing) return;
       editing = false;
       if (pending) armAnswer();
-      else if (view.phase === "result") linger(view);
+      // Only a result that was already on its way to closing goes back to
+      // it: one that stays until closed (a problem, an answer with a note)
+      // still does.
+      else if (lingering && view === lingering) linger(lingering);
     },
     /** A word from outside the window (`--voice start`, a compositor key). */
     trigger: (word: string) => {
