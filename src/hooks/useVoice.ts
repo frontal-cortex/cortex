@@ -106,6 +106,18 @@ export function useVoice(actions: VoiceActions) {
       return kept;
     });
   }, [attachments]);
+  // Switching vaults takes this hook away with pictures still attached: they
+  // are given back too, and one that arrives afterwards is never made.
+  const owned = useRef(thumbs);
+  owned.current = thumbs;
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      for (const picture of Object.values(owned.current)) URL.revokeObjectURL(picture);
+    };
+  }, []);
 
   const level = useMemo(() => {
     let now = { level: 0, seconds: 0 };
@@ -197,6 +209,7 @@ export function useVoice(actions: VoiceActions) {
   const attach = useCallback(
     async (file: File) => {
       const path = await commands.saveAsset(file.name.replace(/\.[^.]+$/, "") + ".jpg", await shrink(file));
+      if (gone.current) return;
       const picture = URL.createObjectURL(file);
       setThumbs((all) => ({ ...all, [path]: picture }));
       setAttachments((all) => [...all, path].slice(-6));

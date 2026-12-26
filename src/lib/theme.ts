@@ -45,10 +45,14 @@ export function applyAccent(choice: string, palette: Palette | null = lastPalett
   const set = (accent: string, bg: string) => {
     root.style.setProperty("--accent", accent);
     root.style.setProperty("--accent-light", `color-mix(in srgb, ${accent} 18%, ${bg})`);
+    // A chosen accent fills the primary button too, as it always did. Only
+    // the default blue has a deeper step for the dark theme (tokens.css).
+    root.style.setProperty("--accent-fill", accent);
   };
   if (!lastAccent) {
     root.style.removeProperty("--accent");
     root.style.removeProperty("--accent-light");
+    root.style.removeProperty("--accent-fill");
     return;
   }
   if (lastAccent.startsWith("#")) { set(lastAccent, "var(--bg-app)"); return; }

@@ -132,7 +132,7 @@ final class Workspace {
     var todayPath: String { journal.path(day) }
     var canGoBack: Bool { !history.isEmpty }
     /// The computer serving this vault, as voice reaches it; nil in the sample vault.
-    var voiceHost: VoiceHost? { server.map { ServerVoice(server: $0, user: journal.user.slug) } }
+    var voiceHost: VoiceHost? { server.map { ServerVoice(server: $0, user: journal.user.slug, collection: journal.isCollection) } }
     var ordered: [Entry] { entries.sorted { $0.modified > $1.modified } }
     var current: Entry? { entries.first { $0.path == selected?.path } }
 

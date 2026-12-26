@@ -28,11 +28,18 @@ private final class Computer: VoiceHost {
     var says = Transcript(text: " Water the garden ", speech: true)
     var lines: [Capture] = []
     var failing: String?
+    /// Fails taking a line back only, or holds it until released.
+    var keeping: String?
+    var holdRetract = false
+    var retracting: CheckedContinuation<Void, Never>?
     var holding: CheckedContinuation<Void, Never>?
     var hold = false
+    var heard: [Int] = []
+    var place = "today’s note"
 
     func status() async throws -> VoiceStatus { state }
     func transcribe(_ samples: [Float]) async throws -> Transcript {
+        heard.append(samples.count)
         if hold { await withCheckedContinuation { holding = $0 } }
         if let failing { throw Problem(failing) }
         return says
@@ -42,7 +49,8 @@ private final class Computer: VoiceHost {
         if !lines.contains(capture) { lines.append(capture) }
     }
     func retract(_ capture: Capture) async throws {
-        if let failing { throw Problem(failing) }
+        if holdRetract { await withCheckedContinuation { retracting = $0 } }
+        if let failing = failing ?? keeping { throw Problem(failing) }
         guard lines.contains(capture) else { throw Problem("That capture was not saved from this device.") }
         lines.removeAll { $0 == capture }
     }
@@ -154,6 +162,85 @@ final class VoiceTests: XCTestCase {
         let second = outcome(voice).capture!
         await voice.fix(second, to: "Water the garlic")
         XCTAssertEqual(computer.lines, [second])
+    }
+
+    func testACorrectionIsNeverLost() async {
+        let (voice, _, computer) = rig()
+        await voice.start()
+        await voice.finish()
+        let first = outcome(voice).capture!
+        // The connection drops before the corrected line is written: the
+        // first line stands and the correction can be tried again.
+        computer.failing = "The request timed out."
+        await voice.fix(first, to: "Water the garlic")
+        let failed = outcome(voice)
+        XCTAssertEqual(failed.title, "That couldn’t be corrected")
+        XCTAssertEqual(failed.heard, "Water the garlic")
+        XCTAssertEqual(computer.lines, [first])
+        // The first line cannot be removed: both are there, and that is said.
+        computer.failing = nil
+        computer.keeping = "The request timed out."
+        await voice.perform(failed.action!)
+        let half = outcome(voice)
+        XCTAssertEqual(half.title, "The first line is still there")
+        XCTAssertEqual(half.action, .takeBack(first))
+        XCTAssertEqual(computer.lines.map(\.text), ["Water the garden", "Water the garlic"])
+        computer.keeping = nil
+        await voice.perform(half.action!)
+        XCTAssertEqual(computer.lines.map(\.text), ["Water the garlic"])
+    }
+
+    func testACorrectionIsFinishedBehindAClosedCard() async {
+        let (voice, _, computer) = rig()
+        await voice.start()
+        await voice.finish()
+        let first = outcome(voice).capture!
+        computer.holdRetract = true
+        async let fixing: Void = voice.fix(first, to: "Water the garlic")
+        while computer.retracting == nil { await Task.yield() }
+        // The card is closed half way through: the note still ends up corrected.
+        voice.cancel()
+        computer.holdRetract = false
+        computer.retracting?.resume()
+        await fixing
+        XCTAssertEqual(voice.phase, .idle)
+        XCTAssertEqual(computer.lines.map(\.text), ["Water the garlic"])
+    }
+
+    func testALineStaysWithTheComputerItWasSaidTo() async {
+        let (voice, _, first) = rig()
+        let second = Computer()
+        await voice.start()
+        first.hold = true
+        async let finishing: Void = voice.finish()
+        while first.holding == nil { await Task.yield() }
+        // The phone is pointed at another computer while the first transcribes.
+        voice.host = { second }
+        first.hold = false
+        first.holding?.resume()
+        await finishing
+        XCTAssertEqual(first.lines.map(\.text), ["Water the garden"])
+        XCTAssertTrue(second.lines.isEmpty)
+        await voice.undo(outcome(voice).capture!)
+        XCTAssertTrue(first.lines.isEmpty)
+    }
+
+    func testARecordingIsNeverLongerThanTheComputerTakes() async {
+        let (voice, mic, computer) = rig()
+        computer.state = VoiceStatus(available: true, ready: true, maxSeconds: 2)
+        mic.samples = [Float](repeating: 0.2, count: 32_512)
+        await voice.start()
+        await voice.finish()
+        XCTAssertEqual(computer.heard, [32_000])
+    }
+
+    func testTheCardSaysWhereTheLineWent() async {
+        let (voice, _, computer) = rig()
+        computer.place = "your journal folder"
+        XCTAssertEqual(voice.place, "your journal folder")
+        await voice.start()
+        await voice.finish()
+        XCTAssertEqual(outcome(voice).title, "Saved to your journal folder")
     }
 
     func testSilenceSavesNothing() async {
@@ -277,5 +364,38 @@ final class VoiceTests: XCTestCase {
         waits[1].resume()
         while voice.open { await Task.yield() }
         XCTAssertEqual(asked, [9, 9])
+    }
+
+    func testAnOldCountNeverClosesANewRecording() async {
+        let (voice, _, _) = rig()
+        voice.closesByItself = true
+        var waits: [CheckedContinuation<Void, Never>] = []
+        voice.wait = { _ in await withCheckedContinuation { waits.append($0) } }
+        await voice.start()
+        await voice.finish()
+        // Speaking again with Fix open: the old result's count is not started again.
+        voice.fixing = "Water the garden"
+        await voice.start()
+        XCTAssertNil(voice.closing)
+        XCTAssertEqual(voice.phase, .listening)
+        for wait in waits { wait.resume() }
+        for _ in 0..<5 { await Task.yield() }
+        XCTAssertEqual(voice.phase, .listening)
+    }
+
+    func testAScreenReaderTurnedOnStopsTheCount() async {
+        let (voice, _, _) = rig()
+        voice.closesByItself = true
+        var waits: [CheckedContinuation<Void, Never>] = []
+        voice.wait = { _ in await withCheckedContinuation { waits.append($0) } }
+        await voice.start()
+        await voice.finish()
+        XCTAssertNotNil(voice.closing)
+        voice.closesByItself = false
+        XCTAssertNil(voice.closing)
+        while waits.isEmpty { await Task.yield() }
+        waits[0].resume()
+        for _ in 0..<5 { await Task.yield() }
+        XCTAssertTrue(voice.open)
     }
 }

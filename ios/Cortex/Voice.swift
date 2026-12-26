@@ -145,12 +145,24 @@ protocol VoiceHost {
     func transcribe(_ samples: [Float]) async throws -> Transcript
     func append(_ capture: Capture) async throws
     func retract(_ capture: Capture) async throws
+    /// Where a spoken line ends up, as the card says it.
+    var place: String { get }
+}
+
+extension VoiceHost {
+    var place: String { "today’s note" }
 }
 
 struct ServerVoice: VoiceHost {
     let server: Server
     /// The journal's folder for this person, as the desktop names it.
     let user: String
+    /// Daily notes are rows of a collection here. The computer adds a spoken
+    /// line to the journal folder all the same (its own voice does too), so
+    /// the card must not say it went to today's note.
+    var collection = false
+
+    var place: String { collection ? "your journal folder" : "today’s note" }
 
     func status() async throws -> VoiceStatus { try await server.call("voice_status") }
 
@@ -195,10 +207,12 @@ final class Voice {
     /// The one thing a result offers besides closing.
     enum Action: Equatable {
         case speak(String), save(Capture), takeBack(Capture), connect, settings
+        /// Writes the second line in place of the first.
+        case correct(Capture, with: Capture)
         var label: String {
             switch self {
             case .speak(let label): label
-            case .save, .takeBack: "Try again"
+            case .save, .takeBack, .correct: "Try again"
             case .connect: "Connect to desktop"
             case .settings: "Open Settings"
             }
@@ -243,11 +257,21 @@ final class Voice {
         }
     }
     /// Off while a screen reader is on: a card must not close before it is read.
-    @ObservationIgnored var closesByItself = true
+    @ObservationIgnored var closesByItself = true {
+        // A screen reader turned on while a result counts down: it stays.
+        didSet { if !closesByItself { closing = nil } }
+    }
 
     @ObservationIgnored private let ear: Ear
     /// The computer serving the vault now, or nil in the sample vault.
     @ObservationIgnored var host: () -> VoiceHost? = { nil }
+    /// The computer this recording was begun on. What was said to it is
+    /// written to it, taken back from it and corrected on it, even if the
+    /// phone has been pointed at another one since.
+    @ObservationIgnored private var desk: VoiceHost?
+    private var bound: VoiceHost? { desk ?? host() }
+    /// Where a spoken line goes, in the card's words.
+    var place: String { (phase == .idle ? host() : bound)?.place ?? "today’s note" }
     /// A line was written or taken back: what is on screen may be out of date.
     @ObservationIgnored var changed: () async -> Void = {}
     @ObservationIgnored var wait: (Double) async -> Void = { try? await Task.sleep(for: .seconds($0)) }
@@ -272,9 +296,11 @@ final class Voice {
         ear.drop()
         turn += 1
         let mine = turn
-        closing = nil
+        // In this order: giving a correction up starts the old result's count again.
         fixing = nil
-        guard let host = host() else {
+        closing = nil
+        desk = host()
+        guard let host = desk else {
             return show(Outcome(tone: .problem, title: "Voice needs your computer",
                                 detail: "The sample vault stays on this phone. Connect to a desktop vault to capture by voice.",
                                 action: .connect))
@@ -349,9 +375,11 @@ final class Voice {
 
     /// Ends the recording and saves what was said.
     func finish() async {
-        guard phase == .listening, let host = host() else { return }
+        guard phase == .listening, let host = bound else { return }
         let mine = turn
-        let samples = ear.close()
+        // Never longer than the computer takes: a last block over the limit
+        // would have the whole recording turned away.
+        let samples = Array(ear.close().prefix(Int(limit * Audio.rate)))
         let nothing = Outcome(tone: .info, title: "I didn’t catch that", detail: "Nothing was saved.", action: .speak("Try again"))
         // Too short to hold a word: not worth the computer's time.
         guard Double(samples.count) >= Audio.rate / 5 else { return show(nothing) }
@@ -370,7 +398,7 @@ final class Voice {
     /// Writes the line. A failure keeps the words on screen to try again: what
     /// was said is never lost to a dropped connection.
     func save(_ capture: Capture) async {
-        guard let host = host() else { return }
+        guard let host = bound else { return }
         turn += 1
         let mine = turn
         closing = nil
@@ -383,17 +411,17 @@ final class Voice {
         // Written whether or not anyone is still looking: say so if they are.
         await changed()
         guard mine == turn else { return }
-        show(Outcome(tone: .done, title: "Saved to today’s note", heard: capture.text, capture: capture,
+        show(Outcome(tone: .done, title: "Saved to \(host.place)", heard: capture.text, capture: capture,
                      action: .speak("Speak again")))
     }
 
     /// Takes the line back, exactly as it was written and only while it still is.
     func undo(_ capture: Capture) async {
-        guard let host = host() else { return }
+        guard let host = bound else { return }
         turn += 1
         let mine = turn
-        closing = nil
         fixing = nil
+        closing = nil
         phase = .working(title: "Taking it back", heard: capture.text)
         do { try await host.retract(capture) } catch {
             guard mine == turn else { return }
@@ -401,27 +429,44 @@ final class Voice {
         }
         await changed()
         guard mine == turn else { return }
-        show(Outcome(tone: .info, title: "Taken back", detail: "“\(capture.text)” was removed from today’s note."))
+        show(Outcome(tone: .info, title: "Taken back", detail: "“\(capture.text)” was removed from \(host.place)."))
     }
 
-    /// A misheard word: the line is taken back and the corrected one written.
+    /// A misheard word: the corrected line is written, then the first is taken back.
     func fix(_ capture: Capture, to text: String) async {
         let corrected = text.trimmed
         fixing = nil
-        guard !corrected.isEmpty, corrected != capture.text, let host = host() else { return }
+        guard !corrected.isEmpty, corrected != capture.text else { return }
+        await replace(capture, with: Capture(corrected))
+    }
+
+    /// Written first and taken back second, so that a dropped connection or a
+    /// closed card leaves both lines at worst and never neither: the corrected
+    /// words exist nowhere but here until they are written.
+    private func replace(_ capture: Capture, with corrected: Capture) async {
+        guard let host = bound else { return }
         turn += 1
         let mine = turn
         closing = nil
-        phase = .working(title: "Saving", heard: corrected)
-        do { try await host.retract(capture) } catch {
+        phase = .working(title: "Saving", heard: corrected.text)
+        do { try await host.append(corrected) } catch {
             guard mine == turn else { return }
-            var outcome = cannotRetract(error, capture, title: "That couldn’t be corrected")
-            outcome.action = nil
-            outcome.detail = (outcome.detail ?? "") + " The line is as it was."
+            // Tried again as the same line: one that did land is not written twice.
+            return show(Outcome(tone: .problem, title: "That couldn’t be corrected", detail: error.localizedDescription,
+                                heard: corrected.text, action: .correct(capture, with: corrected)))
+        }
+        // The second half is carried out whether or not anyone is still looking.
+        do { try await host.retract(capture) } catch {
+            await changed()
+            guard mine == turn else { return }
+            var outcome = cannotRetract(error, capture, title: "The first line is still there")
+            outcome.detail = "The corrected line was saved. " + (outcome.detail ?? "")
             return show(outcome)
         }
-        guard mine == turn else { await changed(); return }
-        await save(Capture(corrected))
+        await changed()
+        guard mine == turn else { return }
+        show(Outcome(tone: .done, title: "Saved to \(host.place)", heard: corrected.text, capture: corrected,
+                     action: .speak("Speak again")))
     }
 
     /// A line that was edited, moved or already taken back can never be taken
@@ -439,6 +484,7 @@ final class Voice {
         case .speak: await start()
         case .save(let capture): await save(capture)
         case .takeBack(let capture): await undo(capture)
+        case .correct(let capture, let corrected): await replace(capture, with: corrected)
         case .connect, .settings: cancel() // The card's owner opens them.
         }
     }
@@ -447,8 +493,8 @@ final class Voice {
     func cancel() {
         turn += 1
         ear.drop()
-        closing = nil
         fixing = nil
+        closing = nil
         phase = .idle
     }
 
@@ -469,7 +515,8 @@ final class Voice {
         closing = mine
         Task { [weak self] in
             await self?.wait(mine.seconds)
-            guard let self, self.closing == mine else { return }
+            // Only ever the result it was started for: never a card that has moved on.
+            guard let self, self.closing == mine, case .result = self.phase else { return }
             self.closing = nil
             self.phase = .idle
         }

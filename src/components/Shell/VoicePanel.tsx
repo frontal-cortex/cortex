@@ -1046,6 +1046,10 @@ export function VoicePanel({ voice, onSetup }: { voice: Voice; onSetup: () => vo
       const typing = on instanceof HTMLElement && (on.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(on.tagName));
       if (!typing && !root.current?.contains(on)) root.current?.focus({ preventScroll: true });
     }
+    // A focused button that its own answer removed sends no blur in WebKit or
+    // Firefox: without this the card would go on thinking it is being used,
+    // and a result drawn after it would never close by itself.
+    if (at.current.within && !root.current?.contains(document.activeElement)) attend({ within: false });
     const now = reachNow();
     setReach((r) => (r.letters === now.letters && r.enter === now.enter && r.esc === now.esc ? r : now));
     setBorn((b) => (b.letters === now.letters && b.enter === now.enter && b.esc === now.esc ? b : now));

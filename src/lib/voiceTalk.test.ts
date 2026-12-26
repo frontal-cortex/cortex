@@ -63,6 +63,8 @@ function rig(o: { prefs?: Partial<VoicePrefs>; voice?: boolean; tasks?: BriefIte
     asked: [] as { text: string; images: string[]; session?: string }[],
     pictures: [] as string[],
     cancels: 0,
+    /** How often a recorder was told to throw its recording away. */
+    dropped: 0,
     /** The assistant's work waits on this. */
     thinking: null as null | Promise<void>,
   };
@@ -154,6 +156,7 @@ function rig(o: { prefs?: Partial<VoicePrefs>; voice?: boolean; tasks?: BriefIte
           return { text, speech: !!text };
         },
         cancel: () => {
+          state.dropped++;
           if (!closed) state.open--;
           closed = true;
         },
@@ -1689,6 +1692,23 @@ test("transcribing that never answers is given up, and voice works again", async
   await q.settle();
   assert.equal(phase(q.view()), "confirm");
   assert.equal(q.talk.inspect().asking, true);
+});
+
+test("an answer called off while it is transcribed cannot end a later recording", async () => {
+  const q = rig();
+  await q.hear("I finished the quarterly report");
+  await q.talk.start();
+  q.state.mic = "hang";
+  void q.talk.stop();
+  await q.settle();
+  q.talk.quiet();
+  await q.settle();
+  assert.equal(phase(q.view()), "confirm");
+  assert.equal(q.state.dropped, 1, "called off once");
+  // Its deadline passes while the recorder may hold the next recording.
+  q.elapse(HEARD_WITHIN);
+  await q.settle();
+  assert.equal(q.state.dropped, 1, "the old deadline cancels nothing");
 });
 
 test("work whose host never comes back does not lock the panel: it says so, and closing lets go", async () => {

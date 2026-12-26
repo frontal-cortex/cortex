@@ -1527,7 +1527,9 @@ export function createTalk(deps: TalkDeps) {
       show({ phase: "thinking" });
       let got: Awaited<ReturnType<Ear["stop"]>>;
       let tossed = false;
-      const words = within(live.stop(), HEARD_WITHIN, () => live.cancel());
+      // Once called off, its deadline cancels nothing: by then the recorder
+      // may be holding the next recording, which is not this one's to end.
+      const words = within(live.stop(), HEARD_WITHIN, () => void (tossed || live.cancel()));
       // If it is called off, nobody waits for these any more.
       words.catch(() => {});
       try {

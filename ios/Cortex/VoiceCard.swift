@@ -53,7 +53,7 @@ struct VoiceCard: View {
         let meter = voice.meter
         head(.listening(open ? meter.level : 0), "Listening",
              !open ? "Opening the microphone." : meter.unheard ? "I can’t hear anything yet. Check the microphone."
-                : "Say a thought. It goes to today’s note.") {
+                : "Say a thought. It goes to \(voice.place).") {
             Text(clock(meter.seconds)).font(.footnote).monospacedDigit().foregroundStyle(theme.muted)
                 .accessibilityLabel("\(Int(meter.seconds)) seconds")
         }
@@ -132,7 +132,7 @@ struct VoiceCard: View {
                 HStack(spacing: 8) {
                     if let capture = outcome.capture {
                         Button("Undo") { Task { await voice.undo(capture) } }.buttonStyle(CardButton(.secondary))
-                            .accessibilityHint("Takes the line back out of today’s note")
+                            .accessibilityHint("Takes the line back out of \(voice.place)")
                     }
                     if let action = outcome.action {
                         if outcome.capture != nil { Spacer(minLength: 0) }
@@ -347,7 +347,8 @@ final class Microphone: Ear {
             let block = UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength))
             let loud = Audio.rms(block)
             let total = self.lock.withLock {
-                if self.samples.count < limit { self.samples.append(contentsOf: block) }
+                // Up to the limit and not a sample past it.
+                self.samples.append(contentsOf: block.prefix(max(0, limit - self.samples.count)))
                 return self.samples.count
             }
             Task { @MainActor in level(loud, Double(total) / rate) }

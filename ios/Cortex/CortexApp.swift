@@ -233,7 +233,7 @@ struct VoiceButton: View {
             Task { await voice.press() }
         }
         .foregroundStyle(live ? theme.accent : theme.ink)
-        .accessibilityHint(live ? "Saves what you said to today’s note" : "Says a thought into today’s note")
+        .accessibilityHint(live ? "Saves what you said to \(voice.place)" : "Says a thought into \(voice.place)")
     }
 }
 

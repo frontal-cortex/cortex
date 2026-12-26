@@ -22,7 +22,7 @@ The [iPhone Duo design guidelines](https://developer.apple.com/design/human-inte
 
 ## Voice
 
-Tap the microphone (beside **+** in the library, or in the bottom bar while reading) and say a thought. **Finish** sends the recording to the desktop, which turns it into words with the speech model chosen in its **Settings → Voice** and adds the line to today’s note. The card then shows what was heard, with **Undo** to take the line back and **Fix** to correct a misheard word. It closes by itself after nine seconds.
+Tap the microphone (beside **+** in the library, or in the bottom bar while reading) and say a thought. **Finish** sends the recording to the desktop, which turns it into words with the speech model chosen in its **Settings → Voice** and adds the line to today’s note. The card then shows what was heard, with **Undo** to take the line back and **Fix** to correct a misheard word. It closes by itself after nine seconds. If your daily notes are kept in a collection, a spoken line goes to the journal folder (`notes/journal`) instead, as it does on the desktop, and the card says so.
 
 - This is capture only. Spoken commands, questions, the briefing and the assistant are on the desktop and in the browser ([voice.md](../docs/voice.md)).
 - The words that ask for a note are not saved: “note that the garden needs water” is kept as “The garden needs water”.
