@@ -30,6 +30,9 @@ private final class Computer: VoiceHost {
     var failing: String?
     /// Fails taking a line back only, or holds it until released.
     var keeping: String?
+    /// Takes the line back, then loses the answer on the way to the phone.
+    var losing: String?
+    private var taken = Set<String>()
     var holdRetract = false
     var retracting: CheckedContinuation<Void, Never>?
     var holding: CheckedContinuation<Void, Never>?
@@ -51,8 +54,12 @@ private final class Computer: VoiceHost {
     func retract(_ capture: Capture) async throws {
         if holdRetract { await withCheckedContinuation { retracting = $0 } }
         if let failing = failing ?? keeping { throw Problem(failing) }
+        // Taking the same line back twice is answered as done, as the computer does.
+        if taken.contains(capture.id) { return }
         guard lines.contains(capture) else { throw Problem("That capture was not saved from this device.") }
         lines.removeAll { $0 == capture }
+        taken.insert(capture.id)
+        if let losing { throw Problem(losing) }
     }
 }
 
@@ -182,11 +189,30 @@ final class VoiceTests: XCTestCase {
         computer.keeping = "The request timed out."
         await voice.perform(failed.action!)
         let half = outcome(voice)
-        XCTAssertEqual(half.title, "The first line is still there")
+        XCTAssertEqual(half.title, "The first line may still be there")
         XCTAssertEqual(half.action, .takeBack(first))
         XCTAssertEqual(computer.lines.map(\.text), ["Water the garden", "Water the garlic"])
         computer.keeping = nil
         await voice.perform(half.action!)
+        XCTAssertEqual(computer.lines.map(\.text), ["Water the garlic"])
+    }
+
+    func testALostAnswerDoesNotClaimTheFirstLineIsThere() async {
+        let (voice, _, computer) = rig()
+        await voice.start()
+        await voice.finish()
+        let first = outcome(voice).capture!
+        // The first line is removed, but the phone never hears that it was.
+        computer.losing = "The request timed out."
+        await voice.fix(first, to: "Water the garlic")
+        let unsure = outcome(voice)
+        XCTAssertEqual(unsure.title, "The first line may still be there")
+        XCTAssertEqual(unsure.action, .takeBack(first))
+        XCTAssertEqual(computer.lines.map(\.text), ["Water the garlic"])
+        // Trying again finds it already gone, and leaves the corrected line alone.
+        computer.losing = nil
+        await voice.perform(unsure.action!)
+        XCTAssertEqual(outcome(voice).title, "Taken back")
         XCTAssertEqual(computer.lines.map(\.text), ["Water the garlic"])
     }
 

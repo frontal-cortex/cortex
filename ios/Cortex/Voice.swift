@@ -459,7 +459,8 @@ final class Voice {
         do { try await host.retract(capture) } catch {
             await changed()
             guard mine == turn else { return }
-            var outcome = cannotRetract(error, capture, title: "The first line is still there")
+            // Not known to be there: the answer may have been lost after it was removed.
+            var outcome = cannotRetract(error, capture, title: "The first line may still be there")
             outcome.detail = "The corrected line was saved. " + (outcome.detail ?? "")
             return show(outcome)
         }
