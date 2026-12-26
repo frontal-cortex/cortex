@@ -123,7 +123,7 @@ struct Editor: View {
                 }
                 Spacer()
                 if wide && !titleFocus && !draft.bodyFocused {
-                    NoteStatistics(text: draft.content).lineLimit(1).minimumScaleFactor(0.85)
+                    NoteStatistics(text: draft.content).lineLimit(1).minimumScaleFactor(0.85).padding(.horizontal, 12)
                 }
                 if titleFocus || draft.bodyFocused {
                     Button { titleFocus = false; draft.bodyFocused = false } label: {

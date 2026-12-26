@@ -12,13 +12,13 @@ This SwiftUI client uses [Cortex Serve](../docs/SERVE.md). The desktop holds the
 
 The sample uses the warm Gruvbox colors in the [web editor](../docs/screenshots/editor.png). A connected vault reads its theme, palette and accent from the host on refresh. Use **More → Appearance** to follow the system or choose the stock light or dark colors on this device. The setting does not change the desktop. The reader shares the web app’s bundled Ysabeau typeface and its SIL license. The system, serif and mono preferences use native equivalents. Other web fonts currently fall back to Ysabeau.
 
-The [iPhone Duo design guidelines](https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo) inform the native toolbars, adaptive columns and reserved space at the fold. In [T3 Code’s Device panel](https://t3.codes/docs/devices), use the fold control to compare the screens with the same note open.
+The [iPhone Duo design guidelines](https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo) inform the native toolbars, adaptive columns and reserved space at the fold. The list of notes and the page each run the full height of the display. Nothing is pinned to the foot of either, where the system keeps a band clear, so a note’s word count is its last line and scrolling text fades out at the top and bottom edges. In [T3 Code’s Device panel](https://t3.codes/docs/devices), use the fold control to compare the screens with the same note open.
 
 ## Connect a real vault
 
 1. Use a desktop build that supports vault IDs in Cortex Serve. Open the desired vault on the desktop and enable **Settings → Serve to my devices**. Follow the Tailscale command shown there. For an always-on host, use [the CLI instructions](../docs/SERVE.md#without-a-desktop-session) instead. Run only one host for a vault.
-2. With both devices on the same tailnet, tap the vault name or **Connect to desktop** and enter the HTTPS address from the host. Enter a pairing code only if the host requires it. The app uses Serve’s existing Tailscale identity and optional token header. The simulator also accepts HTTP on 127.0.0.1 for local testing.
-3. The address and code are stored together in this device’s Keychain. **Server → Disconnect and open sample vault** removes the saved connection. Pull down to refresh the library or reader. The app also refreshes on return to the foreground when neither the editor nor the connection sheet is open.
+2. With both devices on the same tailnet, tap the vault name and choose **Connect to desktop** (the same button ends the sample vault’s list of notes), then enter the HTTPS address from the host. Enter a pairing code only if the host requires it. The app uses Serve’s existing Tailscale identity and optional token header. The simulator also accepts HTTP on 127.0.0.1 for local testing.
+3. The address and code are stored together in this device’s Keychain. The vault name’s menu also holds **Appearance** and **Refresh**, and once connected its first item is **Server**. **Server → Disconnect and open sample vault** removes the saved connection. Pull down to refresh the library or reader. The app also refreshes on return to the foreground when neither the editor nor the connection sheet is open.
 
 ## Voice
 

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct Library: View {
     let wide: Bool
+    var lift: CGFloat = 0
     @Environment(Workspace.self) var book
     @Environment(\.cortex) var theme
     @State private var matches: [Entry] = []
@@ -25,13 +26,22 @@ struct Library: View {
         @Bindable var book = book
         VStack(spacing: 0) {
             HStack(spacing: 4) {
-                Button { book.panel = .connection } label: {
+                // What used to sit in a row pinned to the foot of the list.
+                Menu {
+                    Button(book.server == nil ? "Connect to desktop" : "Server", systemImage: "desktopcomputer") {
+                        book.panel = .connection
+                    }
+                    AppearanceMenu()
+                    Button("Refresh", systemImage: "arrow.clockwise") { Task { await book.run { try await book.refresh() } } }
+                } label: {
                     HStack(spacing: 8) {
-                        Image(systemName: "square.stack.3d.up").foregroundStyle(theme.muted)
+                        Image(systemName: "square.stack.3d.up").foregroundStyle(theme.muted).accessibilityHidden(true)
                         Text(book.name.isEmpty ? "Cortex" : book.name).fontWeight(.semibold).lineLimit(1)
-                        Image(systemName: "chevron.down").font(.caption2).foregroundStyle(theme.muted)
-                    }.frame(minHeight: 44)
+                        Image(systemName: "chevron.down").font(.caption2).foregroundStyle(theme.muted).accessibilityHidden(true)
+                    }.frame(minHeight: 44).contentShape(Rectangle()).foregroundStyle(theme.ink)
                 }
+                .accessibilityHint("Server, appearance and refresh")
+                .simultaneousGesture(TapGesture().onEnded { focus = false })
                 Spacer(minLength: 0)
                 VoiceButton().labelStyle(.iconOnly).frame(width: 44, height: 44).contentShape(Rectangle())
                     .simultaneousGesture(TapGesture().onEnded { focus = false })
@@ -97,6 +107,17 @@ struct Library: View {
                                 Text("No notes yet").foregroundStyle(theme.muted).padding()
                             }
                         }
+                        // The sample vault's way out, where the list ends.
+                        if book.server == nil {
+                            rule.padding(.horizontal, 6).padding(.vertical, 8)
+                            Button { book.panel = .connection } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: "desktopcomputer")
+                                    Text("Connect to desktop")
+                                    Spacer(minLength: 0)
+                                }.foregroundStyle(theme.muted).padding(.horizontal, 10).frame(minHeight: 44).contentShape(Rectangle())
+                            }
+                        }
                     } else if finding {
                         ProgressView().frame(maxWidth: .infinity).padding()
                     } else if matches.isEmpty {
@@ -116,21 +137,11 @@ struct Library: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .refreshable { await book.run { try await book.refresh() } }
-            rule
-            HStack {
-                Button { book.panel = .connection } label: {
-                    Label(book.server == nil ? "Connect to desktop" : "Server", systemImage: "desktopcomputer")
-                        .frame(minHeight: 44)
-                }
-                Spacer()
-                Menu {
-                    AppearanceMenu()
-                    Button("Refresh", systemImage: "arrow.clockwise") { Task { await book.run { try await book.refresh() } } }
-                } label: { Image(systemName: "gearshape").frame(width: 44, height: 44) }.accessibilityLabel("Settings")
-            }.padding(.leading, 15).font(.subheadline).foregroundStyle(theme.muted)
+            .edgeFade(theme.sidebar)
         }
         .font(.subheadline)
         .buttonStyle(.plain)
+        .padding(.top, -lift)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(theme.sidebar.ignoresSafeArea())
         .onChange(of: book.searchRequested, initial: true) {

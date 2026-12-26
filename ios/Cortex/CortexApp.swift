@@ -81,9 +81,12 @@ struct Desk: View {
                 let showList = wide ? fold != nil || (!book.hideSidebar && !typing) : !book.reading && book.draft == nil
                 let showPage = wide || book.reading || book.draft != nil
                 let layout = stacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+                // The band the system keeps clear at the top is deeper than a header
+                // needs. Each pane that starts there begins a little way into it.
+                let lift = min(8, area.safeAreaInsets.top / 3)
                 layout {
                     if showList {
-                        Library(wide: wide)
+                        Library(wide: wide, lift: lift)
                             .disabled(book.draft != nil)
                             .opacity(book.draft == nil ? 1 : 0.64)
                             .frame(width: wide && !stacked ? fold?.leading ?? min(320, max(246, area.size.width * 0.30)) : nil,
@@ -99,7 +102,7 @@ struct Desk: View {
                         if let draft = book.draft {
                             Editor(draft: draft, wide: wide)
                         } else if let note = book.selected {
-                            Reader(note: note, wide: wide).id(note.path)
+                            Reader(note: note, wide: wide, lift: stacked ? 0 : lift).id(note.path)
                         } else {
                             ContentUnavailableView("No note open", systemImage: "doc.text",
                                 description: Text("Choose a note or start a new one."))

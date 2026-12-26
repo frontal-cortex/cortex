@@ -53,3 +53,30 @@ struct Theme {
 extension EnvironmentValues {
     @Entry var cortex = Theme(.sample, appearance: .vault, scheme: .dark)
 }
+
+/// A list or a page runs to the top and the foot of the display, through the
+/// bands the system keeps clear there. Lines fade out inside those bands, so
+/// none ends hard against the glass or in a rounded corner.
+private struct EdgeFade: ViewModifier {
+    let color: Color
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            GeometryReader { area in
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [color, color.opacity(0)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: min(area.safeAreaInsets.top, 40))
+                    Spacer(minLength: 0)
+                    LinearGradient(colors: [color.opacity(0), color], startPoint: .top, endPoint: .bottom)
+                        .frame(height: min(area.safeAreaInsets.bottom, 40))
+                }
+                .ignoresSafeArea(edges: .vertical)
+            }
+            .allowsHitTesting(false).accessibilityHidden(true)
+        }
+    }
+}
+
+extension View {
+    func edgeFade(_ color: Color) -> some View { modifier(EdgeFade(color: color)) }
+}

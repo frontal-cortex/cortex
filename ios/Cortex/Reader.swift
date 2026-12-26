@@ -5,71 +5,72 @@ struct Reader: View {
     @Environment(\.cortex) var theme
     let note: Note
     let wide: Bool
+    var lift: CGFloat = 0
     @State private var links: [Entry] = []
     @State private var position: Int?
     private var daily: Bool { book.todayPath == note.path }
     private var starred: Bool { book.favorites.contains(note.path) }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Button { book.panel = .connection } label: {
-                    Text(book.name).fontWeight(.semibold).lineLimit(1).frame(minHeight: 44)
-                }.buttonStyle(.plain)
-                if let folder = book.current?.folder {
-                    Image(systemName: "chevron.right").font(.caption2)
-                    Text(folder).lineLimit(1)
+        // The page is the whole pane. The system keeps a band clear at the top
+        // and the foot of each display, so nothing is pinned against either:
+        // where the note is, its star and its length all scroll with it.
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 8) {
+                    Button { book.panel = .connection } label: {
+                        Text(book.name).fontWeight(.semibold).lineLimit(1).frame(minHeight: 44)
+                    }.buttonStyle(.plain)
+                    if let folder = book.current?.folder {
+                        Image(systemName: "chevron.right").font(.caption2)
+                        Text(folder).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    Button {
+                        Task { await book.run { try await book.favorite(note.path) } }
+                    } label: {
+                        Image(systemName: starred ? "star.fill" : "star").font(.body)
+                            .foregroundStyle(starred ? theme.accent : theme.muted).frame(width: 44, height: 44)
+                    }.accessibilityLabel(starred ? "Remove favorite" : "Add favorite")
                 }
-                Spacer(minLength: 0)
-                Button {
-                    Task { await book.run { try await book.favorite(note.path) } }
-                } label: {
-                    Image(systemName: starred ? "star.fill" : "star").font(.body)
-                        .foregroundStyle(starred ? theme.accent : theme.muted).frame(width: 44, height: 44)
-                }.accessibilityLabel(starred ? "Remove favorite" : "Add favorite")
-            }
-            .font(.subheadline).foregroundStyle(theme.muted).padding(.leading, 18).padding(.trailing, 4)
-            theme.border.frame(height: 1)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        if let icon = note.frontmatter["icon"]?.string, icon.count == 1 { Text(icon).font(.title2) }
-                        else if daily { Image(systemName: "calendar").font(.title2).foregroundStyle(theme.accent) }
-                        Text(daily && note.title == book.day ? "Today" : note.title)
-                            .font(theme.font(34, .largeTitle, bold: true)).accessibilityAddTraits(.isHeader)
-                    }.padding(.bottom, 6)
-                    NoteMetadata(note: note).padding(.bottom, wide ? 16 : 12)
-                    if note.body.trimmed.isEmpty {
-                        Button("Start writing…") { book.edit(note) }.padding(.vertical)
-                    }
-                    MarkdownBody(text: note.body) { changed in
-                        var updated = note
-                        updated.body = changed
-                        Task { await book.run { try await book.save(updated, original: note) } }
-                    }
-                    if !links.isEmpty {
-                        theme.border.frame(height: 1).padding(.vertical, 18)
-                        Label("Linked from", systemImage: "link").font(.subheadline.bold()).foregroundStyle(theme.muted)
-                        ForEach(links) { entry in
-                            Button(entry.title) { Task { await book.run { try await book.open(entry.path, linked: true) } } }
-                                .frame(minHeight: 44)
-                        }
+                // The star's glyph, not its touch area, lines up with the text below.
+                .font(.subheadline).foregroundStyle(theme.muted).padding(.trailing, -12)
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    if let icon = note.frontmatter["icon"]?.string, icon.count == 1 { Text(icon).font(.title2) }
+                    else if daily { Image(systemName: "calendar").font(.title2).foregroundStyle(theme.accent) }
+                    Text(daily && note.title == book.day ? "Today" : note.title)
+                        .font(theme.font(34, .largeTitle, bold: true)).accessibilityAddTraits(.isHeader)
+                }.padding(.bottom, 6)
+                NoteMetadata(note: note).padding(.bottom, wide ? 16 : 12)
+                if note.body.trimmed.isEmpty {
+                    Button("Start writing…") { book.edit(note) }.padding(.vertical)
+                }
+                MarkdownBody(text: note.body) { changed in
+                    var updated = note
+                    updated.body = changed
+                    Task { await book.run { try await book.save(updated, original: note) } }
+                }
+                if !links.isEmpty {
+                    theme.border.frame(height: 1).padding(.vertical, 18)
+                    Label("Linked from", systemImage: "link").font(.subheadline.bold()).foregroundStyle(theme.muted)
+                    ForEach(links) { entry in
+                        Button(entry.title) { Task { await book.run { try await book.open(entry.path, linked: true) } } }
+                            .frame(minHeight: 44)
                     }
                 }
-                .frame(maxWidth: 650, alignment: .leading)
-                .padding(.horizontal, wide ? 24 : 20).padding(.top, wide ? 18 : 12).padding(.bottom, 30)
-                .frame(maxWidth: .infinity)
+                if !note.body.trimmed.isEmpty { NoteStatistics(text: note.body).padding(.top, 28) }
             }
-            .scrollPosition(id: $position, anchor: .top)
-            .onAppear { position = book.readingAnchors[note.path] }
-            .onChange(of: position) { _, value in
-                if let value { book.readingAnchors[note.path] = value }
-            }
-            .refreshable { await book.run { try await book.refresh() } }
-            theme.border.frame(height: 1)
-            NoteStatistics(text: note.body)
-                .frame(maxWidth: .infinity, alignment: .trailing)
+            .frame(maxWidth: 650, alignment: .leading)
+            .padding(.horizontal, wide ? 24 : 20).padding(.top, -lift).padding(.bottom, 24)
+            .frame(maxWidth: .infinity)
         }
+        .scrollPosition(id: $position, anchor: .top)
+        .onAppear { position = book.readingAnchors[note.path] }
+        .onChange(of: position) { _, value in
+            if let value { book.readingAnchors[note.path] = value }
+        }
+        .refreshable { await book.run { try await book.refresh() } }
+        .edgeFade(theme.panel)
         .background(theme.panel)
         .task(id: book.revision) {
             let result = (try? await book.links(to: note)) ?? []
@@ -92,7 +93,7 @@ struct NoteStatistics: View {
     var body: some View {
         let words = text.split(whereSeparator: \.isWhitespace).count
         Text("\(words) words  ·  \(text.count) characters  ·  \(max(1, (words + 199) / 200)) min read")
-                .font(.caption).foregroundStyle(theme.muted).padding(.vertical, 6).padding(.horizontal, 12)
+                .font(.caption).foregroundStyle(theme.muted)
     }
 }
 
