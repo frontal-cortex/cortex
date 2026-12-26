@@ -93,6 +93,8 @@ export function useVoice(actions: VoiceActions) {
   attached.current = attachments;
   /** A small picture of each, by path, so the panel can show which is which. */
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
+  /** Every picture address made here and not yet given back. */
+  const owned = useRef(new Set<string>());
   useEffect(() => {
     // One that has gone (sent, or removed) gives its picture back.
     setThumbs((all) => {
@@ -101,6 +103,7 @@ export function useVoice(actions: VoiceActions) {
       const kept = { ...all };
       for (const path of gone) {
         URL.revokeObjectURL(kept[path]);
+        owned.current.delete(kept[path]);
         delete kept[path];
       }
       return kept;
@@ -108,14 +111,13 @@ export function useVoice(actions: VoiceActions) {
   }, [attachments]);
   // Switching vaults takes this hook away with pictures still attached: they
   // are given back too, and one that arrives afterwards is never made.
-  const owned = useRef(thumbs);
-  owned.current = thumbs;
   const gone = useRef(false);
   useEffect(() => {
     gone.current = false;
     return () => {
       gone.current = true;
-      for (const picture of Object.values(owned.current)) URL.revokeObjectURL(picture);
+      for (const picture of owned.current) URL.revokeObjectURL(picture);
+      owned.current.clear();
     };
   }, []);
 
@@ -211,6 +213,7 @@ export function useVoice(actions: VoiceActions) {
       const path = await commands.saveAsset(file.name.replace(/\.[^.]+$/, "") + ".jpg", await shrink(file));
       if (gone.current) return;
       const picture = URL.createObjectURL(file);
+      owned.current.add(picture);
       setThumbs((all) => ({ ...all, [path]: picture }));
       setAttachments((all) => [...all, path].slice(-6));
       attached.current = [...attached.current, path].slice(-6);
