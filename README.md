@@ -24,6 +24,10 @@ Connect [Gmail and Google Calendar](docs/google.md) from Home → More on deskto
 
 Enable [daily briefings and weekly reviews](docs/briefings.md) from Home for offline reminders from Tasks and dated Markdown checkboxes. Use Done and Undo on desktop or in a signed-in browser. Choose optional [Linux background reminders](docs/background-reminders.md) or a private [30-day check](docs/pilot.md). Run `cortex brief` for the same source data in a terminal.
 
+## iPhone Duo
+
+[Run the native SwiftUI client](ios/README.md) with a sample notebook or connect it to the desktop through [Cortex Serve](docs/SERVE.md). Capture a note on the outer display and unfold to read alongside the library.
+
 ## A look around
 
 | | |

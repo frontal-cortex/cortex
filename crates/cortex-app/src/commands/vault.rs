@@ -97,7 +97,7 @@ fn open_vault_blocking(ctx: &Arc<AppCtx>, path: String) -> Result<VaultInfo> {
     // Open / migrate the SQLite index, then re-index all notes
     let db = Db::open(&vault_path)?;
     cortex_core::index::index_vault(&vault_path, &db)?;
-    *ctx.db.0.lock().unwrap() = Some(db);
+    let mut session = ctx.vault_session.write().unwrap();
 
     let name = vault_path
         .file_name()
@@ -114,8 +114,10 @@ fn open_vault_blocking(ctx: &Arc<AppCtx>, path: String) -> Result<VaultInfo> {
     // Follow external edits (agents, editors, git) for as long as the vault is open.
     crate::watcher::start(ctx, vault_path.clone())?;
 
+    *ctx.db.0.lock().unwrap() = Some(db);
     *ctx.writer.lock().unwrap() = Some(writer);
     *ctx.vault.0.lock().unwrap() = Some(vault_path);
+    *session = Some(crate::serve_config::new_token());
 
     Ok(VaultInfo { path, name, has_remote })
 }
@@ -155,6 +157,8 @@ fn create_vault_blocking(path: String, template: Option<String>) -> Result<()> {
 /// Close the open vault — clears the in-memory vault path and index handle so
 /// the app returns to the landing screen (like signing out).
 pub fn close_vault(ctx: &AppCtx) -> Result<()> {
+    let mut session = ctx.vault_session.write().unwrap();
+    *session = None;
     crate::watcher::stop(ctx);
     *ctx.vault.0.lock().unwrap() = None;
     *ctx.db.0.lock().unwrap() = None;

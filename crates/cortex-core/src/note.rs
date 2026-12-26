@@ -32,15 +32,18 @@ pub struct NoteEntry {
 }
 
 fn split_frontmatter(content: &str) -> (Option<&str>, &str) {
-    let content = content.trim_start();
-    if !content.starts_with("---") {
+    let Some(after_open) = content.trim_start().strip_prefix("---") else {
         return (None, content);
-    }
-    let after_open = &content[3..];
+    };
     if let Some(close) = after_open.find("\n---") {
         let yaml = &after_open[..close];
         let body = &after_open[close + 4..];
-        (Some(yaml), body.trim_start())
+        // Consume only the closing line break and the optional separator
+        // written by serialize_note. Extra blank lines and indents are Markdown.
+        fn strip_break(s: &str) -> &str {
+            s.strip_prefix("\r\n").or_else(|| s.strip_prefix('\n')).unwrap_or(s)
+        }
+        (Some(yaml), strip_break(strip_break(body)))
     } else {
         (None, content)
     }
@@ -277,6 +280,21 @@ mod tests {
         let (same, n) = rewrite_wiki_links(body, "Nope", "X");
         assert_eq!((same.as_str(), n), (body, 0));
         assert_eq!(rewrite_wiki_links(body, "", "X").1, 0);
+    }
+
+    #[test]
+    fn leading_markdown_whitespace_survives_a_save() {
+        for body in ["    code", "\tcode", "\n\n    spaced", "plain"] {
+            for header in ["", "---\ntitle: Test\n---\n\n"] {
+                let source = format!("{header}{body}");
+                let note = parse_note("n.md", &source).unwrap();
+                assert_eq!(note.body, body);
+                let written = serialize_note(&note).unwrap();
+                assert_eq!(parse_note("n.md", &written).unwrap().body, body);
+            }
+        }
+        let crlf = "---\r\ntitle: Test\r\n---\r\n\r\n    code";
+        assert_eq!(parse_note("n.md", crlf).unwrap().body, "    code");
     }
 
     #[test]
