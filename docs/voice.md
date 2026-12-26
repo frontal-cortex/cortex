@@ -146,6 +146,8 @@ Settings → Voice shows the exact command for your install. Other words: `--voi
 
 When you serve the vault to your devices ([SERVE.md](SERVE.md)), the microphone button in the browser records on the phone and sends the audio to your own computer, which transcribes it with the model you downloaded there. Browsers only allow recording on a secure address (HTTPS or localhost).
 
+The [iPhone Duo app](../ios/README.md#voice) has a microphone too. It captures only: what you say is added to today's note, with Undo and Fix, and transcribed on your computer the same way. Commands, questions and the briefing are not in it.
+
 Which host can do this: the Linux desktop app, when it serves the vault itself, has the engine built in. The standalone `cortex serve` command has it only when built with `cargo build -p cortex-cli --features voice`, with `libsherpa-onnx-c-api.so` and `libonnxruntime.so` on its library path; without that, the phone is told voice is not available. A paired device that is not signed in can capture by voice but cannot complete tasks or add to a named note.
 
 In a browser Cortex only speaks with a voice that runs on the device itself. If the browser offers network voices only, Cortex stays silent there, so that task names are never sent to a speech service.

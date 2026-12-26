@@ -216,6 +216,27 @@ final class CortexTests: XCTestCase {
         XCTAssertTrue(workspace.error?.contains("Note removed") == true)
         let updated: [Entry] = try await host.call("list_notes")
         XCTAssertFalse(updated.contains { $0.path == note.path })
+
+        // Voice: a spoken line is written once, however often it is sent, and
+        // is taken back exactly as it was written.
+        let heard = ServerVoice(server: host, user: journal.user.slug)
+        // The test host has no model installed: it says so and takes no recording.
+        let engine = try await heard.status()
+        XCTAssertFalse(engine.ready)
+        let line = Capture("Water the garden")
+        try await heard.append(line)
+        try await heard.append(line) // A retry after a lost answer.
+        let written = try await host.read(journal.path(line.date)).body
+        XCTAssertEqual(written.components(separatedBy: "- \(line.time) Water the garden").count, 2)
+        try await heard.retract(line)
+        let after = try await host.read(journal.path(line.date)).body
+        XCTAssertFalse(after.contains("Water the garden"))
+        do {
+            try await heard.retract(Capture("Never said"))
+            XCTFail("Took back a line this phone never wrote")
+        } catch let problem as Problem {
+            XCTAssertTrue(problem.message.contains("not saved from this device"))
+        }
     }
     #endif
 }
