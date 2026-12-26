@@ -5,6 +5,7 @@
 // are sent to Anthropic, so it runs only when the user has switched it on.
 
 import { invoke } from "./transport";
+import type { AssistantModel } from "./voicePrefs";
 
 export interface AssistantReply {
   /** What to read aloud: a sentence or three. */
@@ -36,8 +37,8 @@ let current: string | null = null;
 export const assistant = {
   status: () => invoke<{ available: boolean; hint: string }>("assistant_status"),
 
-  async ask(text: string, o: { images?: string[]; session?: string; today?: string; onStep?: (text: string) => void } = {}): Promise<AssistantReply> {
-    const { id } = await invoke<{ id: string }>("assistant_start", { text, images: o.images ?? [], session: o.session ?? null, today: o.today ?? null });
+  async ask(text: string, o: { images?: string[]; session?: string; today?: string; model?: AssistantModel; onStep?: (text: string) => void } = {}): Promise<AssistantReply> {
+    const { id } = await invoke<{ id: string }>("assistant_start", { text, images: o.images ?? [], session: o.session ?? null, today: o.today ?? null, model: o.model ?? null });
     current = id;
     let after = 0;
     let session = o.session;

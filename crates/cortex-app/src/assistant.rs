@@ -71,10 +71,48 @@ fn claude() -> Option<PathBuf> {
         .filter(|p| p.is_absolute())
 }
 
+/// The models the assistant may run on, by Claude Code's own names for the
+/// latest of each. The name goes on a command line: only these, never a string
+/// a client made up.
+pub const MODELS: [&str; 4] = ["opus", "fable", "sonnet", "haiku"];
+/// What runs when a client names none: the careful one, for research and
+/// notes that are kept.
+pub const DEFAULT_MODEL: &str = "opus";
+
+fn model(asked: Option<&str>) -> Result<&'static str> {
+    let Some(asked) = asked else { return Ok(DEFAULT_MODEL) };
+    MODELS.iter().copied().find(|known| *known == asked).ok_or_else(|| err("That model cannot be chosen for the assistant."))
+}
+
+/// A model as a person reads it: "claude-opus-5-6" is "Claude Opus 5.6". The
+/// date some ids end in and any bracketed suffix are not part of the name.
+fn model_name(id: &str) -> String {
+    let mut words = vec!["Claude".to_string()];
+    let mut version = Vec::new();
+    for part in id.split('[').next().unwrap_or_default().split('-') {
+        if part.eq_ignore_ascii_case("claude") || part.is_empty() {
+        } else if part.chars().all(|c| c.is_ascii_digit()) {
+            if part.len() <= 2 {
+                version.push(part);
+            }
+        } else if part.chars().all(|c| c.is_ascii_alphabetic()) {
+            let mut letters = part.chars();
+            let first = letters.next().map(|c| c.to_ascii_uppercase()).unwrap_or_default();
+            words.push(format!("{first}{}", letters.as_str()));
+        }
+    }
+    if !version.is_empty() {
+        words.push(version.join("."));
+    }
+    words.join(" ")
+}
+
 pub fn status(_ctx: &AppCtx) -> Result<Value> {
     let found = claude();
     Ok(json!({
         "available": found.is_some(),
+        "models": MODELS,
+        "model": DEFAULT_MODEL,
         "hint": if found.is_some() { "" } else { "Install Claude Code and sign in to use the assistant." },
     }))
 }
@@ -91,6 +129,9 @@ pub struct Start {
     /// The user's date, for "today".
     #[serde(default)]
     pub today: Option<String>,
+    /// Which model carries it out: one of [`MODELS`]. Opus when not said.
+    #[serde(default)]
+    pub model: Option<String>,
 }
 
 /// The rules the assistant works under. Fixed text: nothing from the vault or
@@ -169,6 +210,7 @@ pub fn start(ctx: &Arc<AppCtx>, principal: &str, a: Start) -> Result<Value> {
     if text.chars().count() > MAX_TEXT || a.images.len() > MAX_IMAGES {
         return Err(err("That is too much for one request."));
     }
+    let model = model(a.model.as_deref())?;
     let root = ctx.vault_path()?;
     let exe = claude().ok_or_else(|| err("Install Claude Code and sign in to use the assistant."))?;
     let images = a.images.iter().map(|p| picture(&root, p)).collect::<Result<Vec<_>>>()?;
@@ -206,7 +248,7 @@ pub fn start(ctx: &Arc<AppCtx>, principal: &str, a: Start) -> Result<Value> {
     let ctx = ctx.clone();
     let session = a.session;
     std::thread::spawn(move || {
-        let outcome = run(&ctx, &root, &exe, &prompt, &text, session.as_deref(), &today, &job);
+        let outcome = run(&ctx, &root, &exe, model, &prompt, &text, session.as_deref(), &today, &job);
         if let Err(e) = outcome {
             job.push(json!({"kind": "done", "error": true, "say": e.to_string()}));
         }
@@ -238,7 +280,7 @@ fn step(root: &Path, name: &str, input: &Value) -> Option<String> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn run(ctx: &Arc<AppCtx>, root: &Path, exe: &Path, prompt: &str, asked: &str, session: Option<&str>, today: &str, job: &Arc<Job>) -> Result<()> {
+fn run(ctx: &Arc<AppCtx>, root: &Path, exe: &Path, model: &str, prompt: &str, asked: &str, session: Option<&str>, today: &str, job: &Arc<Job>) -> Result<()> {
     // What was already waiting to be committed is committed as itself first,
     // so the assistant's commit holds only what the assistant did.
     {
@@ -267,6 +309,10 @@ fn run(ctx: &Arc<AppCtx>, root: &Path, exe: &Path, prompt: &str, asked: &str, se
         }
     }
     cmd.args([
+        // Named here and not left to Claude Code's default, which this run
+        // (no settings read) would otherwise pick by itself.
+        "--model",
+        model,
         "--print",
         "--output-format",
         "stream-json",
@@ -337,6 +383,11 @@ fn run(ctx: &Arc<AppCtx>, root: &Path, exe: &Path, prompt: &str, asked: &str, se
             Some("system") if event["subtype"] == "init" => {
                 if let Some(id) = event["session_id"].as_str() {
                     job.push(json!({"kind": "session", "id": id}));
+                }
+                // The model Claude Code says it is running, not the one that
+                // was asked for: if they differ, this is where it shows.
+                if let Some(running) = event["model"].as_str().filter(|m| !m.is_empty()) {
+                    job.push(json!({"kind": "step", "text": format!("Asking {}", model_name(running))}));
                 }
             }
             Some("assistant") => {
@@ -502,6 +553,26 @@ mod tests {
         for bad in ["secret.md", "assets/../secret.md", "/etc/passwd", "assets/missing.jpg", "assets//lunch.jpg", "../assets/lunch.jpg"] {
             assert!(picture(dir.path(), bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn only_a_known_model_reaches_the_command_line() {
+        assert_eq!(model(None).unwrap(), "opus");
+        for known in MODELS {
+            assert_eq!(model(Some(known)).unwrap(), known);
+        }
+        for bad in ["", "Opus", "opus --dangerously-skip-permissions", "claude-opus-5-6", "gpt"] {
+            assert!(model(Some(bad)).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_model_in_use_is_named_as_a_person_reads_it() {
+        assert_eq!(model_name("claude-opus-5-6"), "Claude Opus 5.6");
+        assert_eq!(model_name("claude-opus-4-1-20250805"), "Claude Opus 4.1");
+        assert_eq!(model_name("claude-sonnet-5-6[1m]"), "Claude Sonnet 5.6");
+        assert_eq!(model_name("claude-3-5-haiku-20241022"), "Claude Haiku 3.5");
+        assert_eq!(model_name("opus"), "Claude Opus");
     }
 
     #[test]

@@ -162,7 +162,8 @@ export function useVoice(actions: VoiceActions) {
         modelMissing: () => setReady(false),
         assistant: {
           available: () => helper.current,
-          ask: (text, o) => assistant.ask(text, o),
+          // The model chosen in Settings → Voice, read when the request is made.
+          ask: (text, o) => assistant.ask(text, { ...o, model: prefsRef.current.model }),
           cancel: () => assistant.cancel(),
           attachments: {
             peek: () => attached.current.length,

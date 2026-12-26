@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { isDesktop, listen } from "../../lib/transport";
 import { speechSupport, voice, canRecord, type VoiceStatus } from "../../lib/voiceHost";
-import { megabytes } from "../../lib/voicePrefs";
+import { ASSISTANT_MODELS, megabytes, type AssistantModel } from "../../lib/voicePrefs";
 import { assistant } from "../../lib/voiceAssistant";
 import { useVoicePrefs } from "../../hooks/useVoicePrefs";
 import { emptyLedger, parseLedger, trusted, TRUST_AFTER, type Policy, type TrustKind } from "../../lib/voiceTrust";
@@ -268,6 +268,23 @@ export function VoiceSettings() {
                 {helper && !helper.available && <span className={styles.muted}> {helper.hint}</span>}
               </span>
             </label>
+            {helper?.available && prefs.assistant && (
+              <>
+                <label className={styles.row}>
+                  <span>Assistant model</span>
+                  <Dropdown
+                    value={prefs.model}
+                    onChange={(model) => setPrefs({ model: model as AssistantModel })}
+                    options={ASSISTANT_MODELS.map((m) => ({ value: m.value, label: m.label }))}
+                  />
+                </label>
+                <p className={styles.muted}>
+                  Opus is the default: the most careful with research and notes you keep. Sonnet and Haiku answer
+                  sooner and use less of your Claude plan. The latest version of the one you pick is used, and each
+                  request names the model it is running on as it starts.
+                </p>
+              </>
+            )}
             <label className={styles.switchRow}>
               <input
                 type="checkbox"
