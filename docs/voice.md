@@ -68,6 +68,7 @@ What stays as before: Cortex's own commands (done, snooze, focus, reminders, the
 What the assistant can and cannot do is fixed by Cortex, not by anything it reads:
 
 - It can read and write files inside the vault (not `.git` or `.cortex`), search the web and read web pages. Nothing else: no programs, no files outside the vault, no mail, no purchases.
+- It can set up a collection's typed properties (the stages of a board, the choices of a select, which fields are numbers or dates), so a tracker it builds works when you open it. It does not write inside `.cortex` to do that: it hands the file to Cortex, which puts it in `.cortex/schemas/` only if it reads as a schema, and drops it otherwise and says so. App settings, who has access and installed packs stay out of its reach. Undo takes the properties back with the rest of the request.
 - It is told to create new notes freely, to add to an existing note only when you asked about that note, never to delete, and to ask before reorganising anything. Those are instructions to a language model, not locks: the lock is Undo.
 - Web pages and notes can contain text written to mislead it. It is told to treat them as information only, and it has no way to run anything, but it can read your notes and it can fetch web addresses, so a hostile page could in principle get it to reveal something from a note it has read. Do not point it at pages you do not trust while it is working with sensitive notes.
 - A paired device that is not signed in cannot use it.
