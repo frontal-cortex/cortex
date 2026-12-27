@@ -39,6 +39,8 @@ private final class Computer: VoiceHost {
     var hold = false
     var heard: [Int] = []
     var place = "today’s note"
+    var files: [String] = []
+    var refusing: String?
 
     func status() async throws -> VoiceStatus { state }
     func transcribe(_ samples: [Float]) async throws -> Transcript {
@@ -50,6 +52,11 @@ private final class Computer: VoiceHost {
     func append(_ capture: Capture) async throws {
         if let failing { throw Problem(failing) }
         if !lines.contains(capture) { lines.append(capture) }
+    }
+    func attach(name: String, data: Data) async throws -> String {
+        if let refusing { throw Problem(refusing) }
+        files.append(name)
+        return "assets/\(files.count)-\(name)"
     }
     func retract(_ capture: Capture) async throws {
         if holdRetract { await withCheckedContinuation { retracting = $0 } }
@@ -355,14 +362,142 @@ final class VoiceTests: XCTestCase {
         voice.host = { computer }
         computer.state = VoiceStatus(available: false, ready: false)
         await voice.start()
-        XCTAssertEqual(outcome(voice).title, "Voice isn’t available on that computer")
+        // A computer that cannot hear still takes what is typed.
+        XCTAssertEqual(voice.phase, .writing)
+        XCTAssertEqual(voice.notice?.contains("no speech engine"), true)
         XCTAssertEqual(mic.dropped, 1)
         computer.state = VoiceStatus(available: true, ready: false)
         await voice.start()
-        XCTAssertEqual(outcome(voice).title, "Voice needs a speech model")
+        XCTAssertEqual(voice.phase, .writing)
+        XCTAssertEqual(voice.notice?.contains("no speech model"), true)
         mic.refuse = true
         await voice.start()
         XCTAssertEqual(outcome(voice).action, .settings)
+        // A microphone that is refused leaves typing.
+        XCTAssertTrue(outcome(voice).typeable)
+        voice.write()
+        XCTAssertEqual(voice.phase, .writing)
+    }
+
+    func testAPhotoAndAFileGoWithWhatWasSaid() async {
+        let (voice, _, computer) = rig()
+        await voice.start()
+        voice.add(Attachment(name: "IMG 2041 (1).JPG", data: Data([1, 2, 3])))
+        voice.add(Attachment(name: "Q3 plan.pdf", data: Data([4])))
+        XCTAssertEqual(voice.attachments.map(\.name), ["IMG-2041--1.jpg", "Q3-plan.pdf"])
+        await voice.finish()
+        XCTAssertEqual(computer.files, ["IMG-2041--1.jpg", "Q3-plan.pdf"])
+        let saved = outcome(voice)
+        XCTAssertEqual(saved.detail, "With 2 attachments.")
+        // One line: the words, the picture as a picture and the file as a link.
+        XCTAssertEqual(saved.capture?.line,
+                       "Water the garden ![IMG-2041--1.jpg](assets/1-IMG-2041--1.jpg) [Q3-plan.pdf](assets/2-Q3-plan.pdf)")
+        XCTAssertFalse(saved.capture!.line.contains("\n"))
+        XCTAssertTrue(voice.attachments.isEmpty)
+        // A correction keeps what came with the words, and sends nothing twice.
+        await voice.fix(saved.capture!, to: "Water the roses")
+        XCTAssertEqual(outcome(voice).capture?.line,
+                       "Water the roses ![IMG-2041--1.jpg](assets/1-IMG-2041--1.jpg) [Q3-plan.pdf](assets/2-Q3-plan.pdf)")
+        XCTAssertEqual(computer.files.count, 2)
+        XCTAssertEqual(computer.lines.count, 1)
+    }
+
+    func testAPhotoNeedsNoWords() async {
+        let (voice, _, computer) = rig()
+        computer.says = Transcript(text: "", speech: false)
+        await voice.start()
+        voice.add(Attachment(name: "Photo.jpg", data: Data([1])))
+        await voice.finish()
+        let saved = outcome(voice)
+        XCTAssertEqual(saved.title, "Saved to today’s note")
+        XCTAssertEqual(saved.detail, "With a photo.")
+        XCTAssertNil(saved.heard)
+        XCTAssertEqual(saved.capture?.line, "![Photo.jpg](assets/1-Photo.jpg)")
+        // With nothing said and nothing attached there is nothing to save.
+        await voice.start()
+        await voice.finish()
+        XCTAssertEqual(outcome(voice).title, "I didn’t catch that")
+        XCTAssertEqual(computer.lines.count, 1)
+    }
+
+    func testAFileThatDidNotArriveIsTriedAgainAlone() async {
+        let (voice, _, computer) = rig()
+        await voice.start()
+        voice.add(Attachment(name: "one.png", data: Data([1])))
+        await voice.finish()
+        XCTAssertEqual(computer.files, ["one.png"])
+        // The second capture loses its second file on the way.
+        await voice.start()
+        voice.add(Attachment(name: "two.png", data: Data([2])))
+        computer.refusing = "The connection was lost."
+        await voice.finish()
+        let failed = outcome(voice)
+        XCTAssertEqual(failed.title, "That wasn’t saved")
+        XCTAssertEqual(failed.action, .keep("Water the garden"))
+        XCTAssertEqual(voice.attachments.count, 1)
+        XCTAssertEqual(computer.lines.count, 1)
+        computer.refusing = nil
+        await voice.perform(failed.action!)
+        XCTAssertEqual(computer.files, ["one.png", "two.png"])
+        XCTAssertEqual(outcome(voice).capture?.attached.map(\.path), ["assets/2-two.png"])
+        XCTAssertEqual(computer.lines.count, 2)
+    }
+
+    func testChoosingAPhotoKeepsWhatWasSaidSoFar() async {
+        let (voice, mic, computer) = rig()
+        await voice.start()
+        mic.level?(0.2, 1)
+        voice.pause()
+        XCTAssertEqual(voice.phase, .paused)
+        XCTAssertFalse(mic.recording)
+        // Nothing is thrown away, and a second press does not start over.
+        XCTAssertEqual(mic.dropped, 0)
+        await voice.press()
+        XCTAssertEqual(voice.phase, .paused)
+        voice.add(Attachment(name: "Photo.jpg", data: Data([1])))
+        await voice.resume()
+        XCTAssertEqual(voice.phase, .listening)
+        // The clock goes on from the second already spoken.
+        mic.level?(0.2, 0.5)
+        XCTAssertEqual(voice.meter.seconds, 1.5, accuracy: 0.001)
+        await voice.finish()
+        // Both halves are turned into words together.
+        XCTAssertEqual(computer.heard, [32_000])
+        XCTAssertEqual(outcome(voice).capture?.attached.count, 1)
+    }
+
+    func testWhatIsTypedIsSavedAsOneLine() async {
+        let (voice, mic, computer) = rig()
+        await voice.start()
+        voice.write()
+        XCTAssertEqual(voice.phase, .writing)
+        XCTAssertFalse(mic.recording)
+        // Nothing typed and nothing attached: nothing happens.
+        await voice.saveTyped()
+        XCTAssertEqual(voice.phase, .writing)
+        voice.draft = "Door code is 4417\nask Sam for the key "
+        await voice.saveTyped()
+        XCTAssertTrue(computer.heard.isEmpty)
+        let saved = outcome(voice)
+        XCTAssertEqual(saved.capture?.line, "Door code is 4417 ask Sam for the key")
+        XCTAssertEqual(voice.draft, "")
+        await voice.undo(saved.capture!)
+        XCTAssertTrue(computer.lines.isEmpty)
+    }
+
+    func testGivingUpDropsWhatWasAttached() async {
+        let (voice, _, _) = rig()
+        await voice.start()
+        voice.add(Attachment(name: "Photo.jpg", data: Data([1])))
+        for _ in 0..<10 { voice.add(Attachment(name: "more.jpg", data: Data([1]))) }
+        XCTAssertEqual(voice.attachments.count, Voice.mostAttachments)
+        voice.remove(voice.attachments[0].id)
+        XCTAssertEqual(voice.attachments.count, Voice.mostAttachments - 1)
+        voice.cancel()
+        XCTAssertTrue(voice.attachments.isEmpty)
+        // Nothing is attached to a capture that is not open.
+        voice.add(Attachment(name: "Photo.jpg", data: Data([1])))
+        XCTAssertTrue(voice.attachments.isEmpty)
     }
 
     func testAResultClosesByItselfButNotUnderACorrection() async {

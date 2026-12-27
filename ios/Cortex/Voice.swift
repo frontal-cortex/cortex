@@ -103,14 +103,21 @@ struct Capture: Equatable {
     let date: String
     let time: String
     let text: String
+    /// What was sent with the words.
+    let attached: [Attached]
 
-    init(_ text: String, now: Date = .now) {
+    init(_ text: String, attached: [Attached] = [], now: Date = .now) {
         id = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
         date = Journal.day(now)
         let parts = Calendar.current.dateComponents([.hour, .minute], from: now)
         time = String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
-        self.text = text.trimmed
+        // One line of the note, so that it can be found again and taken back.
+        self.text = text.split(whereSeparator: \.isNewline).map { String($0).trimmed }.filter { !$0.isEmpty }.joined(separator: " ")
+        self.attached = attached
     }
+
+    /// The words and what came with them, as the one line the note gets.
+    var line: String { ([text] + attached.map(\.reference)).filter { !$0.isEmpty }.joined(separator: " ") }
 
     /// The words to keep from a spoken sentence: what was said, without the
     /// words that asked for it to be kept ("note that …", "make a note of …"),
@@ -124,6 +131,49 @@ struct Capture: Equatable {
         if ["that", "this", "it"].contains(kept.lowercased().trimmingCharacters(in: .punctuationCharacters)) { return said }
         return kept.prefix(1).uppercased() + kept.dropFirst()
     }
+}
+
+/// A photograph or a file to go with a capture, held in memory until the
+/// capture is saved.
+struct Attachment: Identifiable, Equatable {
+    /// The largest file a capture takes.
+    static let largest = 25 * 1024 * 1024
+    let id = UUID()
+    let name: String
+    let data: Data
+    /// Where the computer put it, once it has been sent.
+    var path: String?
+
+    init(name: String, data: Data) {
+        self.name = Self.tidy(name)
+        self.data = data
+    }
+
+    var image: Bool { Attached.pictures.contains((name as NSString).pathExtension) }
+
+    /// A name the computer keeps as it is given: letters, digits, - and _,
+    /// with a plain extension, so the line that refers to it stays readable.
+    static func tidy(_ name: String) -> String {
+        let file = name as NSString
+        let plain: (String) -> String = { part in
+            String(part.map { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" ? $0 : "-" })
+        }
+        let stem = plain(file.deletingPathExtension).trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+        let kind = plain(file.pathExtension.lowercased()).replacingOccurrences(of: "-", with: "")
+        return (stem.isEmpty ? "file" : String(stem.prefix(60))) + "." + (kind.isEmpty ? "bin" : kind)
+    }
+}
+
+/// A file the computer holds for a capture, as the note refers to it.
+struct Attached: Equatable {
+    /// What a note shows as a picture (IMAGE_EXT in src/lib/assets.ts).
+    static let pictures: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "tif", "tiff"]
+    let path: String
+    let name: String
+
+    var image: Bool { Self.pictures.contains((path as NSString).pathExtension.lowercased()) }
+    /// As the desktop writes them: a picture is shown, anything else is a link.
+    var reference: String { (image ? "!" : "") + "[\(name)](\(path))" }
 }
 
 struct VoiceStatus: Decodable, Equatable {
@@ -145,6 +195,8 @@ protocol VoiceHost {
     func transcribe(_ samples: [Float]) async throws -> Transcript
     func append(_ capture: Capture) async throws
     func retract(_ capture: Capture) async throws
+    /// Keeps a file for a capture and says where it put it.
+    func attach(name: String, data: Data) async throws -> String
     /// Where a spoken line ends up, as the card says it.
     var place: String { get }
 }
@@ -172,11 +224,8 @@ struct ServerVoice: VoiceHost {
     }
 
     private func body(_ capture: Capture) async throws -> [String: Any] {
-        struct Vault: Decodable { let path: String }
-        let vault: Vault? = try await server.call("get_vault_info")
-        guard let vault else { throw Problem("Open a vault on the desktop first.") }
-        return ["vault": vault.path, "id": capture.id, "user": user, "date": capture.date,
-                "time": capture.time, "text": capture.text, "folder": false]
+        return ["vault": try await server.vaultPath(), "id": capture.id, "user": user, "date": capture.date,
+                "time": capture.time, "text": capture.line, "folder": false]
     }
 
     func append(_ capture: Capture) async throws {
@@ -185,6 +234,11 @@ struct ServerVoice: VoiceHost {
 
     func retract(_ capture: Capture) async throws {
         try await server.send("retract_capture", try await body(capture))
+    }
+
+    func attach(name: String, data: Data) async throws -> String {
+        // A photograph is a few megabytes over whatever network the phone has.
+        try await server.call("save_asset", ["name": name, "dataBase64": data.base64EncodedString()], timeout: 120)
     }
 }
 
@@ -209,10 +263,12 @@ final class Voice {
         case speak(String), save(Capture), takeBack(Capture), connect, settings
         /// Writes the second line in place of the first.
         case correct(Capture, with: Capture)
+        /// Sends what did not arrive, then writes the line.
+        case keep(String)
         var label: String {
             switch self {
             case .speak(let label): label
-            case .save, .takeBack, .correct: "Try again"
+            case .save, .takeBack, .correct, .keep: "Try again"
             case .connect: "Connect to desktop"
             case .settings: "Open Settings"
             }
@@ -227,12 +283,19 @@ final class Voice {
         /// The line this result wrote: it can be taken back or corrected.
         var capture: Capture?
         var action: Action?
+        /// The microphone let it down: the same thing can be typed.
+        var typeable = false
     }
     enum Phase: Equatable {
         case idle
         /// The microphone is being opened: the card is up, nothing is recorded yet.
         case opening
         case listening
+        /// The camera or a picker is up: the microphone is put down, and what
+        /// was said so far is kept.
+        case paused
+        /// The capture is being typed.
+        case writing
         /// The recording is being turned into words (`heard` nil), or the
         /// words are being written or taken back.
         case working(title: String, heard: String?)
@@ -247,6 +310,22 @@ final class Voice {
     private(set) var phase = Phase.idle
     private(set) var meter = Meter()
     private(set) var closing: Closing?
+    /// What goes with the capture in hand: kept through a problem, gone once
+    /// it is saved or given up.
+    private(set) var attachments: [Attachment] = []
+    static let mostAttachments = 6
+    /// The words being typed, when a capture is written and not spoken.
+    var draft = ""
+    /// Why typing was offered, when voice could not be used.
+    private(set) var notice: String?
+    /// The capture button is being held down: whatever shows the capture
+    /// waits until it is let go, so nothing comes up under the finger.
+    var held = false
+    /// A way to attach something, asked for before the capture is on screen.
+    enum Want: Equatable { case camera, photos, file }
+    var wants: Want?
+    /// What was said before the microphone was put down for a picker.
+    @ObservationIgnored private var banked: [Float] = []
     /// The correction being typed, while Fix is open.
     var fixing: String? {
         didSet {
@@ -286,26 +365,52 @@ final class Voice {
     init(ear: Ear) { self.ear = ear }
 
     var open: Bool { phase != .idle }
-
-    /// The microphone button: opens the microphone, or ends the recording.
-    func press() async {
-        if phase == .listening { await finish() } else if phase == .opening { cancel() } else { await start() }
+    /// Listening or working: nothing else is started under it.
+    var busy: Bool {
+        switch phase {
+        case .idle, .result: false
+        case .opening, .listening, .paused, .writing, .working: true
+        }
     }
 
+    /// The capture button: opens the microphone, or ends the recording.
+    func press() async {
+        switch phase {
+        case .listening: await finish()
+        case .opening: cancel()
+        // Something is in hand that a second press must not throw away.
+        case .paused, .writing, .working: return
+        case .idle, .result: await start()
+        }
+    }
+
+    /// A new capture, spoken. What was attached to one that failed stays with it.
     func start() async {
         ear.drop()
         turn += 1
-        let mine = turn
         // In this order: giving a correction up starts the old result's count again.
         fixing = nil
         closing = nil
+        banked = []
+        draft = ""
+        notice = nil
         desk = host()
-        guard let host = desk else {
-            return show(Outcome(tone: .problem, title: "Voice needs your computer",
-                                detail: "The sample vault stays on this phone. Connect to a desktop vault to capture by voice.",
-                                action: .connect))
-        }
+        guard desk != nil else { return show(homeless) }
         meter = Meter()
+        await listen()
+    }
+
+    private var homeless: Outcome {
+        Outcome(tone: .problem, title: "Capture needs your computer",
+                detail: "The sample vault stays on this phone. Connect to a desktop vault to capture by voice, photo or text.",
+                action: .connect)
+    }
+
+    /// Opens the microphone, for a new capture or to go on with one.
+    private func listen() async {
+        guard let host = desk else { return }
+        turn += 1
+        let mine = turn
         phase = .opening
         // Asked while the microphone opens, so a computer without voice is
         // said at once and not after a sentence has been spoken to it.
@@ -317,7 +422,7 @@ final class Voice {
             guard let self, mine == self.turn, self.phase == .opening else { return }
             self.turn += 1
             self.show(Outcome(tone: .problem, title: "The microphone did not open",
-                              detail: "Nothing was recorded.", action: .speak("Try again")))
+                              detail: "Nothing was recorded.", action: .speak("Try again"), typeable: true))
         }
         do {
             try await ear.open(level: { [weak self] raw, seconds in self?.heard(raw, seconds, turn: mine) },
@@ -327,51 +432,105 @@ final class Voice {
             guard mine == turn else { return }
             if error is MicrophoneRefused {
                 return show(Outcome(tone: .problem, title: "Microphone access is off",
-                                    detail: "Allow the microphone for Cortex in Settings to capture by voice.", action: .settings))
+                                    detail: "Allow the microphone for Cortex in Settings to capture by voice.",
+                                    action: .settings, typeable: true))
             }
             return show(Outcome(tone: .problem, title: "The microphone could not be opened",
-                                detail: error.localizedDescription, action: .speak("Try again")))
+                                detail: error.localizedDescription, action: .speak("Try again"), typeable: true))
         }
         guard mine == turn else { return ear.drop() }
         phase = .listening
         let answer = await status
-        guard mine == turn else { return }
-        let unusable: Outcome?
+        guard mine == turn, phase == .listening || phase == .opening else { return }
         switch answer {
         case .failure(let error):
-            unusable = Outcome(tone: .problem, title: "Your computer can’t be reached",
-                               detail: error.localizedDescription, action: .speak("Try again"))
+            ear.drop()
+            show(Outcome(tone: .problem, title: "Your computer can’t be reached",
+                         detail: error.localizedDescription, action: .speak("Try again")))
+        // A computer that cannot hear still takes what is typed and attached.
         case .success(let status) where !status.available:
-            unusable = Outcome(tone: .problem, title: "Voice isn’t available on that computer",
-                               detail: "The Cortex serving this vault was built without a speech engine. The Linux desktop app has one.")
+            write(because: "That computer’s Cortex has no speech engine, so this one is typed. The Linux desktop app has one.")
         case .success(let status) where !status.ready:
-            unusable = Outcome(tone: .problem, title: "Voice needs a speech model",
-                               detail: "Download one in Settings → Voice on the computer, then speak again.", action: .speak("Try again"))
+            write(because: "That computer has no speech model yet, so this one is typed. Download one in Settings → Voice there.")
         case .success(let status):
             limit = Double(status.maxSeconds ?? 300)
-            unusable = nil
-        }
-        if let unusable, phase == .listening || phase == .opening {
-            ear.drop()
-            show(unusable)
         }
     }
 
     private func heard(_ raw: Float, _ seconds: Double, turn mine: Int) {
         guard mine == turn, phase == .listening || phase == .opening else { return }
-        meter.report(raw, at: seconds)
+        // The clock goes on from what was said before a picker was opened.
+        let total = seconds + Double(banked.count) / Audio.rate
+        meter.report(raw, at: total)
         // A recording has a length the computer will take: at the limit it is
         // handed in, not thrown away.
-        if seconds >= limit, phase == .listening { Task { await finish() } }
+        if total >= limit, phase == .listening { Task { await finish() } }
     }
 
     /// Half a sentence is never transcribed or saved.
     private func lost(turn mine: Int) {
         guard mine == turn, phase == .listening || phase == .opening else { return }
         ear.drop()
+        banked = []
         show(Outcome(tone: .problem, title: "The microphone stopped",
-                     detail: "Nothing was done with what it caught. Say it again.", action: .speak("Speak again")))
+                     detail: "Nothing was done with what it caught. Say it again.", action: .speak("Speak again"), typeable: true))
     }
+
+    // ── Attachments ─────────────────────────────────────────────────────────
+
+    var full: Bool { attachments.count >= Self.mostAttachments }
+
+    func add(_ item: Attachment) {
+        guard open, !full else { return }
+        attachments.append(item)
+    }
+
+    func remove(_ id: Attachment.ID) {
+        attachments.removeAll { $0.id == id }
+    }
+
+    /// The camera or a picker is opening. The microphone is put down for it,
+    /// and what was said so far is kept to go on from.
+    func pause() {
+        switch phase {
+        case .listening: banked += ear.close()
+        case .opening:
+            turn += 1
+            ear.drop()
+        default: return
+        }
+        phase = .paused
+    }
+
+    /// The picker is gone: listening goes on from where it was.
+    func resume() async {
+        guard phase == .paused else { return }
+        await listen()
+    }
+
+    // ── Typing ──────────────────────────────────────────────────────────────
+
+    /// Typing in place of speaking. The microphone is put down and nothing it
+    /// caught is used.
+    func write(because why: String? = nil) {
+        turn += 1
+        ear.drop()
+        banked = []
+        fixing = nil
+        closing = nil
+        if desk == nil { desk = host() }
+        guard desk != nil else { return show(homeless) }
+        notice = why
+        phase = .writing
+    }
+
+    /// Saves what was typed, and what is attached to it.
+    func saveTyped() async {
+        guard phase == .writing else { return }
+        await keep(draft)
+    }
+
+    // ── Saving ──────────────────────────────────────────────────────────────
 
     /// Ends the recording and saves what was said.
     func finish() async {
@@ -379,20 +538,50 @@ final class Voice {
         let mine = turn
         // Never longer than the computer takes: a last block over the limit
         // would have the whole recording turned away.
-        let samples = Array(ear.close().prefix(Int(limit * Audio.rate)))
-        let nothing = Outcome(tone: .info, title: "I didn’t catch that", detail: "Nothing was saved.", action: .speak("Try again"))
-        // Too short to hold a word: not worth the computer's time.
-        guard Double(samples.count) >= Audio.rate / 5 else { return show(nothing) }
+        let samples = Array((banked + ear.close()).prefix(Int(limit * Audio.rate)))
+        banked = []
+        // Too short to hold a word: not worth the computer's time. A
+        // photograph needs no words to be kept.
+        guard Double(samples.count) >= Audio.rate / 5 else { return await keep("") }
         phase = .working(title: "Transcribing", heard: nil)
         let transcript: Transcript
         do { transcript = try await host.transcribe(samples) } catch {
             guard mine == turn else { return }
             return show(Outcome(tone: .problem, title: "That couldn’t be turned into words",
-                                detail: error.localizedDescription + " Nothing was saved.", action: .speak("Speak again")))
+                                detail: error.localizedDescription + " Nothing was saved.", action: .speak("Speak again"), typeable: true))
         }
         guard mine == turn else { return }
-        guard transcript.speech, !transcript.text.trimmed.isEmpty else { return show(nothing) }
-        await save(Capture(Capture.words(of: transcript.text)))
+        await keep(transcript.speech ? Capture.words(of: transcript.text) : "")
+    }
+
+    /// Sends what is attached, then writes the line. A file that did not
+    /// arrive is tried again without sending the others twice.
+    func keep(_ said: String) async {
+        guard let host = bound else { return }
+        let words = Capture(said).text
+        guard !words.isEmpty || !attachments.isEmpty else {
+            if phase == .writing { return }
+            return show(Outcome(tone: .info, title: "I didn’t catch that", detail: "Nothing was saved.", action: .speak("Try again")))
+        }
+        turn += 1
+        let mine = turn
+        closing = nil
+        let waiting = attachments.filter { $0.path == nil }
+        if !waiting.isEmpty {
+            phase = .working(title: waiting.count == 1 ? "Sending the attachment" : "Sending \(waiting.count) attachments", heard: words)
+        }
+        for item in waiting {
+            do {
+                let path = try await host.attach(name: item.name, data: item.data)
+                guard mine == turn else { return }
+                if let at = attachments.firstIndex(where: { $0.id == item.id }) { attachments[at].path = path }
+            } catch {
+                guard mine == turn else { return }
+                return show(Outcome(tone: .problem, title: "That wasn’t saved", detail: error.localizedDescription,
+                                    heard: words.isEmpty ? nil : words, action: .keep(words)))
+            }
+        }
+        await save(Capture(words, attached: attachments.compactMap { item in item.path.map { Attached(path: $0, name: item.name) } }))
     }
 
     /// Writes the line. A failure keeps the words on screen to try again: what
@@ -406,13 +595,23 @@ final class Voice {
         do { try await host.append(capture) } catch {
             guard mine == turn else { return }
             return show(Outcome(tone: .problem, title: "That wasn’t saved", detail: error.localizedDescription,
-                                heard: capture.text, action: .save(capture)))
+                                heard: capture.text.isEmpty ? nil : capture.text, action: .save(capture)))
         }
+        // In the note now: nothing is left in hand to send again.
+        attachments = []
+        draft = ""
         // Written whether or not anyone is still looking: say so if they are.
         await changed()
         guard mine == turn else { return }
-        show(Outcome(tone: .done, title: "Saved to \(host.place)", heard: capture.text, capture: capture,
-                     action: .speak("Speak again")))
+        show(saved(capture, to: host))
+    }
+
+    private func saved(_ capture: Capture, to host: VoiceHost) -> Outcome {
+        let with = capture.attached
+        let came = with.isEmpty ? nil : with.count > 1 ? "With \(with.count) attachments."
+            : with[0].image ? "With a photo." : "With a file."
+        return Outcome(tone: .done, title: "Saved to \(host.place)", detail: came,
+                       heard: capture.text.isEmpty ? nil : capture.text, capture: capture, action: .speak("Speak again"))
     }
 
     /// Takes the line back, exactly as it was written and only while it still is.
@@ -429,7 +628,8 @@ final class Voice {
         }
         await changed()
         guard mine == turn else { return }
-        show(Outcome(tone: .info, title: "Taken back", detail: "“\(capture.text)” was removed from \(host.place)."))
+        show(Outcome(tone: .info, title: "Taken back",
+                     detail: capture.text.isEmpty ? "It was removed from \(host.place)." : "“\(capture.text)” was removed from \(host.place)."))
     }
 
     /// A misheard word: the corrected line is written, then the first is taken back.
@@ -437,7 +637,7 @@ final class Voice {
         let corrected = text.trimmed
         fixing = nil
         guard !corrected.isEmpty, corrected != capture.text else { return }
-        await replace(capture, with: Capture(corrected))
+        await replace(capture, with: Capture(corrected, attached: capture.attached))
     }
 
     /// Written first and taken back second, so that a dropped connection or a
@@ -466,8 +666,7 @@ final class Voice {
         }
         await changed()
         guard mine == turn else { return }
-        show(Outcome(tone: .done, title: "Saved to \(host.place)", heard: corrected.text, capture: corrected,
-                     action: .speak("Speak again")))
+        show(saved(corrected, to: host))
     }
 
     /// A line that was edited, moved or already taken back can never be taken
@@ -486,6 +685,7 @@ final class Voice {
         case .save(let capture): await save(capture)
         case .takeBack(let capture): await undo(capture)
         case .correct(let capture, let corrected): await replace(capture, with: corrected)
+        case .keep(let words): await keep(words)
         case .connect, .settings: cancel() // The card's owner opens them.
         }
     }
@@ -494,6 +694,11 @@ final class Voice {
     func cancel() {
         turn += 1
         ear.drop()
+        banked = []
+        attachments = []
+        draft = ""
+        notice = nil
+        wants = nil
         fixing = nil
         closing = nil
         phase = .idle

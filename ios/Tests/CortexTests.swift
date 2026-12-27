@@ -155,8 +155,12 @@ final class CortexTests: XCTestCase {
         XCTAssertTrue(workspace.entries.contains { $0.path == "notes/broken.md" })
         XCTAssertTrue(workspace.error?.contains("broken") == true)
         XCTAssertNil(workspace.selected)
-        XCTAssertFalse(workspace.reading)
+        // A vault opens on Home, whether or not a note could be read.
+        XCTAssertTrue(workspace.atHome)
+        XCTAssertTrue(workspace.reading)
         try await workspace.open("notes/welcome.md")
+        XCTAssertFalse(workspace.atHome)
+        XCTAssertFalse(workspace.canGoBack)
         XCTAssertEqual(workspace.selected?.path, "notes/welcome.md")
         let revision = workspace.revision
         try await workspace.refresh()
@@ -237,6 +241,69 @@ final class CortexTests: XCTestCase {
         } catch let problem as Problem {
             XCTAssertTrue(problem.message.contains("not saved from this device"))
         }
+
+        // A photograph goes with a capture: the computer keeps the file, the
+        // line refers to it, it reads back as it was sent, and the whole line
+        // is taken back as one.
+        let pixels = Data([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4])
+        let kept = try await heard.attach(name: Attachment(name: "White board.JPG", data: pixels).name, data: pixels)
+        XCTAssertTrue(kept.hasPrefix("assets/White-board-"))
+        XCTAssertTrue(kept.hasSuffix(".jpg"))
+        let pictured = Capture("Whiteboard from planning", attached: [Attached(path: kept, name: "White-board.jpg")])
+        try await heard.append(pictured)
+        let shown = try await host.read(journal.path(pictured.date)).body
+        XCTAssertTrue(shown.contains("- \(pictured.time) Whiteboard from planning ![White-board.jpg](\(kept))"))
+        XCTAssertEqual(Markdown.pictures(in: shown.components(separatedBy: "\n").first { $0.contains(kept) } ?? "").paths, [kept])
+        let back = await workspace.asset(kept)
+        XCTAssertEqual(back, pixels)
+        try await heard.retract(pictured)
+        let cleared = try await host.read(journal.path(pictured.date)).body
+        XCTAssertFalse(cleared.contains("Whiteboard from planning"))
+
+        // Home: a task added on the phone is a dated line in today's note, and
+        // the computer's briefing hands it back as the task to do first.
+        workspace.showHome()
+        await workspace.loadAgenda()
+        XCTAssertNil(workspace.agendaProblem)
+        let before = workspace.agenda?.count ?? -1
+        try await workspace.addTask("Confirm the workshop venue", due: date)
+        await workspace.loadAgenda()
+        XCTAssertEqual(workspace.agenda?.count, before + 1)
+        let task = try XCTUnwrap(workspace.agenda?.dueToday.first { $0.title == "Confirm the workshop venue" })
+        XCTAssertEqual(task.path, journal.path(date))
+        XCTAssertEqual(workspace.agenda?.label(task), "Due today")
+        let text = try await host.read(task.path).body
+        XCTAssertTrue(text.contains("- [ ] Confirm the workshop venue @due(\(date))"))
+        do {
+            try await workspace.addTask("Two\nlines", due: date)
+            XCTFail("A task was written across two lines")
+        } catch is Problem {}
+        // Not today takes it off Home on this phone only, until it is brought back.
+        workspace.postpone(task)
+        XCTAssertFalse(workspace.agenda?.dueToday.contains(task) ?? true)
+        XCTAssertEqual(workspace.agenda?.postponed, [task])
+        workspace.bringBack(task)
+        XCTAssertTrue(workspace.agenda?.dueToday.contains(task) ?? false)
+        // A paired phone is nobody in particular, so the computer will not mark
+        // a task done for it. Done opens the note, and Back leads home again.
+        XCTAssertFalse(workspace.canFinish)
+        do {
+            let _: Completion = try await host.call("finish_commitment", [
+                "vault": try await host.vaultPath(), "date": date, "id": task.id, "revision": task.revision ?? ""
+            ])
+            XCTFail("A task was completed for a phone the computer cannot name")
+        } catch let problem as Problem {
+            XCTAssertTrue(problem.message.contains("signed-in identity"))
+        }
+        try await workspace.finish(task)
+        XCTAssertEqual(workspace.selected?.path, task.path)
+        XCTAssertFalse(workspace.atHome)
+        XCTAssertTrue(workspace.canGoBack)
+        try await workspace.back()
+        XCTAssertTrue(workspace.atHome)
+        XCTAssertFalse(workspace.canGoBack)
+        let unchanged = try await host.read(task.path).body
+        XCTAssertEqual(unchanged, text)
     }
     #endif
 }

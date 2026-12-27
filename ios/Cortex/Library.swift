@@ -4,6 +4,7 @@ struct Library: View {
     let wide: Bool
     var lift: CGFloat = 0
     @Environment(Workspace.self) var book
+    @Environment(Voice.self) private var voice
     @Environment(\.cortex) var theme
     @State private var matches: [Entry] = []
     @State private var position: String?
@@ -11,9 +12,9 @@ struct Library: View {
     @State private var searchError: String?
     @FocusState private var focus: Bool
 
-    private var isToday: Bool { book.selected?.path == book.todayPath }
+    private var isToday: Bool { book.shownPath == book.todayPath }
     private var selectedRow: String? {
-        guard let path = book.selected?.path else { return nil }
+        guard let path = book.shownPath else { return book.atHome ? "home" : nil }
         if !book.query.trimmed.isEmpty { return "search-" + path }
         if isToday { return "today" }
         if !book.collapsed.contains("recent"), book.recent.contains(path) { return "recent-" + path }
@@ -43,15 +44,7 @@ struct Library: View {
                 .accessibilityHint("Server, appearance and refresh")
                 .simultaneousGesture(TapGesture().onEnded { focus = false })
                 Spacer(minLength: 0)
-                VoiceButton().labelStyle(.iconOnly).frame(width: 44, height: 44).contentShape(Rectangle())
-                    .simultaneousGesture(TapGesture().onEnded { focus = false })
-                Button {
-                    focus = false
-                    book.edit(nil)
-                } label: {
-                    Image(systemName: "plus").frame(width: 44, height: 44).contentShape(Rectangle())
-                }.accessibilityLabel("New note").foregroundStyle(theme.accent)
-            }.padding(.leading, 14)
+            }.padding(.horizontal, 14)
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(theme.muted)
                 TextField("Search notes", text: $book.query, prompt: Text("Search…").foregroundStyle(theme.muted))
@@ -71,6 +64,22 @@ struct Library: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if book.query.trimmed.isEmpty {
+                        Button {
+                            focus = false
+                            book.showHome()
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "house").foregroundStyle(theme.accent)
+                                Text("Home")
+                                Spacer()
+                            }.padding(.horizontal, 10).frame(minHeight: 44).contentShape(Rectangle())
+                        }
+                        .background(book.atHome ? theme.active : .clear, in: RoundedRectangle(cornerRadius: 6))
+                        .overlay(alignment: .leading) {
+                            if book.atHome { Capsule().fill(theme.accent).frame(width: 3).padding(.vertical, 7) }
+                        }
+                        .accessibilityAddTraits(book.atHome ? .isSelected : [])
+                        .id("home")
                         Button {
                             focus = false
                             Task { await book.run { try await book.today() } }
@@ -147,6 +156,9 @@ struct Library: View {
         .onChange(of: book.searchRequested, initial: true) {
             if book.searchRequested { focus = true; book.searchRequested = false }
         }
+        // Speak and New note are in the toolbar: either one ends a search being typed.
+        .onChange(of: voice.open) { _, open in if open { focus = false } }
+        .onChange(of: book.draft == nil) { _, closed in if !closed { focus = false } }
         .task(id: SearchKey(query: book.query, vault: book.name, version: book.revision)) {
             let text = book.query.trimmed
             matches = []

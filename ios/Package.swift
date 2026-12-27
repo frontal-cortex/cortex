@@ -8,7 +8,7 @@ let package = Package(
     platforms: [.macOS(.v14)],
     targets: [
         .target(name: "Cortex", path: "Cortex",
-                exclude: ["Assets.xcassets", "CortexApp.swift", "Library.swift", "Reader.swift", "Sheets.swift", "Theme.swift", "VoiceCard.swift"]),
+                exclude: ["Assets.xcassets", "CortexApp.swift", "Home.swift", "Library.swift", "Reader.swift", "Sheets.swift", "Theme.swift", "VoiceCard.swift"]),
         .testTarget(name: "CortexTests", dependencies: ["Cortex"], path: "Tests")
     ]
 )

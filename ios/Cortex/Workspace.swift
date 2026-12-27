@@ -130,11 +130,38 @@ final class Workspace {
     var query = ""
     var day = Journal.day()
     var todayPath: String { journal.path(day) }
-    var canGoBack: Bool { !history.isEmpty }
+    var canGoBack: Bool { !history.isEmpty || underHome }
+    /// Home has the page's place. The note behind it stays loaded.
+    private(set) var atHome = false
+    /// The note showing was opened from Home, so Back returns there.
+    private var underHome = false
+    private var brief: Brief?
+    private(set) var agenda: Agenda?
+    private(set) var agendaProblem: String?
+    private(set) var choices = HomeChoices()
+    private var choicesKey: String?
+    /// The last task marked done here, while it can still be taken back.
+    private(set) var undo: Completion?
+    /// Done or Undo is waiting on a yes: the note has edits not yet in its history.
+    var consent: Consent?
+    /// Notes opened on any device, as the computer remembers them.
+    private var visited: [String] = []
+    /// A paired phone the computer cannot name opens the note instead.
+    var canFinish: Bool { server?.person ?? true }
+    /// The note the list should mark, which is none while Home is showing.
+    var shownPath: String? { atHome ? nil : selected?.path }
+    func recentNotes(omit: String?) -> [Entry] { Agenda.recent(entries, opened: recent + visited, omit: omit) }
     /// The computer serving this vault, as voice reaches it; nil in the sample vault.
     var voiceHost: VoiceHost? { server.map { ServerVoice(server: $0, user: journal.user.slug, collection: journal.isCollection) } }
     var ordered: [Entry] { entries.sorted { $0.modified > $1.modified } }
     var current: Entry? { entries.first { $0.path == selected?.path } }
+
+    struct Consent: Identifiable {
+        enum Step { case done(Commitment), undo(revision: String) }
+        let id = UUID()
+        let step: Step
+        let path: String
+    }
 
     func run(_ action: () async throws -> Void) async {
         guard !busy else { return }
@@ -173,14 +200,23 @@ final class Workspace {
         favorites = book.favorites
         reset()
         selected = book.notes[todayPath] ?? ordered.first.flatMap { book.notes[$0.path] }
-        reading = selected != nil
         revealSelection()
+        showHome()
     }
 
     private func reset() {
+        pictures = [:]
         reading = false
         selected = nil
         history = []
+        atHome = false
+        underHome = false
+        brief = nil
+        agenda = nil
+        agendaProblem = nil
+        undo = nil
+        consent = nil
+        visited = []
         readingAnchors = [:]
         libraryAnchor = nil
         expandedFolders = []
@@ -232,9 +268,10 @@ final class Workspace {
         preferences = prefs
         journal = daily
         selected = detail
-        if switching { reading = detail != nil }
         if switching || path != detail?.path { revealSelection() }
-        if detail == nil { reading = false; hideSidebar = false }
+        // A vault opens on Home, as it does on the desktop.
+        if switching { showHome() }
+        if detail == nil && !atHome { reading = false; hideSidebar = false }
         if let readFailure { error = readFailure }
     }
 
@@ -260,10 +297,12 @@ final class Workspace {
         return note
     }
 
-    func open(_ path: String, linked: Bool = false) async throws {
+    func open(_ path: String, linked: Bool = false, fromHome: Bool = false) async throws {
         let note = try await read(path)
-        if linked, let previous = selected?.path, previous != path { history.append(previous) }
+        if linked, !atHome, let previous = selected?.path, previous != path { history.append(previous) }
         if !linked { history = [] }
+        if !linked { underHome = fromHome }
+        atHome = false
         selected = note
         revealSelection()
         reading = true
@@ -281,7 +320,10 @@ final class Workspace {
     }
 
     func back() async throws {
-        guard let previous = history.last else { reading = false; return }
+        guard let previous = history.last else {
+            if underHome { showHome() } else { reading = false }
+            return
+        }
         selected = try await read(previous)
         history.removeLast()
         revealSelection()
@@ -315,11 +357,169 @@ final class Workspace {
         edit(note)
     }
 
-    private func updateSample(_ edit: (inout Sample) -> Void) throws {
+    private func updateSample(_ edit: (inout Sample) throws -> Void) throws {
         guard var book = sample else { throw Problem("Open a vault first.") }
-        edit(&book)
+        try edit(&book)
         try book.persist()
         sample = book
+    }
+
+    // MARK: Pictures
+
+    @ObservationIgnored private var pictures: [String: Data] = [:]
+
+    /// A file under the vault's `assets`, as a note's picture refers to it.
+    /// The few most recently shown are kept so a note scrolled back to does
+    /// not fetch them again.
+    func asset(_ path: String) async -> Data? {
+        if let kept = pictures[path] { return kept }
+        guard let server, let uri: String = try? await server.call("read_asset", ["relPath": path], timeout: 60),
+              let comma = uri.firstIndex(of: ","), let data = Data(base64Encoded: String(uri[uri.index(after: comma)...])) else { return nil }
+        if pictures.count >= 16 { pictures.removeAll() }
+        pictures[path] = data
+        return data
+    }
+
+    // MARK: Home
+
+    func showHome() {
+        atHome = true
+        underHome = false
+        history = []
+        reading = true
+    }
+
+    /// Reads the open tasks again. Home shows what it had until they arrive.
+    func loadAgenda() async {
+        let today = Journal.day()
+        let vault = server?.vaultID
+        do {
+            let next: Brief
+            var key: String?
+            if let server {
+                async let seen: [String]? = try? server.call("get_recent_notes")
+                let path = try await server.vaultPath()
+                next = try await server.call("read_brief", ["vault": path, "at": today], timeout: 30)
+                key = path
+                let opened = await seen ?? []
+                guard self.server?.vaultID == vault else { return }
+                visited = opened
+            } else if let sample {
+                next = sample.brief(today: today)
+            } else { return }
+            if agenda == nil || key != choicesKey { choices = .saved(for: key, today: today) }
+            choicesKey = key
+            brief = next
+            agenda = Agenda(next, choices: choices)
+            agendaProblem = nil
+        } catch is CancellationError {
+        } catch {
+            if Task.isCancelled { return }
+            agendaProblem = error.localizedDescription
+        }
+    }
+
+    private func choose(_ change: (inout HomeChoices) -> Void) {
+        change(&choices)
+        choices.remember(for: choicesKey)
+        if let brief { agenda = Agenda(brief, choices: choices) }
+    }
+
+    /// Makes this the task Home shows first, or lets Home choose again.
+    func pin(_ item: Commitment) { choose { $0.focus = $0.focus == item.key ? nil : item.key } }
+
+    /// Not today: off Home until tomorrow. The task and its due date are untouched.
+    func postpone(_ item: Commitment) {
+        guard let today = agenda?.today else { return }
+        choose { $0.hidden[item.id] = Agenda.day(today, offset: 1) }
+    }
+
+    func bringBack(_ item: Commitment) { choose { $0.hidden[item.id] = nil } }
+
+    /// Shows the task's note, with Back leading home again.
+    func visit(_ item: Commitment) async throws { try await open(item.path, fromHome: true) }
+
+    private func tasksChanged() async throws {
+        if server != nil { return try await refresh() }
+        guard let sample else { return }
+        entries = sample.entries
+        if let path = selected?.path { selected = sample.notes[path] }
+    }
+
+    /// Ticks the task where it is written. `checkpoint` is the answer to a
+    /// question the computer asked first: the note has edits not yet saved to
+    /// its history, and marking the task done would save them too.
+    func finish(_ item: Commitment, checkpoint: Bool = false) async throws {
+        guard let today = agenda?.today else { return }
+        let done: Completion
+        if let server {
+            guard canFinish, item.actionable == true, let revision = item.revision else {
+                return try await visit(item)
+            }
+            var job: [String: Any] = ["vault": try await server.vaultPath(), "date": today, "id": item.id, "revision": revision]
+            if checkpoint { job["checkpoint"] = true }
+            do { done = try await server.call("finish_commitment", job, timeout: 30) }
+            catch let problem as Problem where !checkpoint && problem.message.hasPrefix("Checkpoint required:") {
+                consent = Consent(step: .done(item), path: item.path)
+                return
+            }
+        } else {
+            var result: Completion?
+            try updateSample { result = try $0.finish(item, today: today) }
+            guard let result else { return }
+            done = result
+        }
+        undo = done
+        // The task leaves Home at once. The notes follow when they have been read again.
+        if var brief {
+            brief.queue.removeAll { $0.id == item.id }
+            brief.upcoming?.removeAll { $0.id == item.id }
+            brief.remaining.removeAll { $0.id == item.id }
+            self.brief = brief
+            agenda = Agenda(brief, choices: choices)
+        }
+        try await tasksChanged()
+    }
+
+    /// Opens the last finished task again.
+    func takeBack(revision: String? = nil) async throws {
+        guard let done = undo else { return }
+        if let server {
+            var job: [String: Any] = ["vault": try await server.vaultPath(), "undo": done.tip]
+            if let revision { job["checkpointRevision"] = revision }
+            do { let _: Completion = try await server.call("finish_commitment", job, timeout: 30) }
+            catch let problem as Problem where revision == nil {
+                guard let asked = problem.message.firstMatch(of: #/^Checkpoint required: ([a-f0-9]{64}) (.+)$/#) else { throw problem }
+                consent = Consent(step: .undo(revision: String(asked.1)), path: String(asked.2))
+                return
+            }
+        } else {
+            try updateSample { try $0.reopen(done) }
+        }
+        undo = nil
+        try await tasksChanged()
+    }
+
+    func forgetUndo() { undo = nil }
+
+    /// Writes a dated task into today's note.
+    func addTask(_ text: String, due: String) async throws {
+        let line = text.trimmed
+        guard !line.isEmpty else { return }
+        guard !line.contains(where: \.isNewline), !line.contains("@due("), !line.contains("@completed(") else {
+            throw Problem("Write the task as one line, and choose its day below.")
+        }
+        day = Journal.day()
+        if let server {
+            let capture = Capture(line)
+            try await server.send("append_capture", [
+                "vault": try await server.vaultPath(), "id": capture.id, "user": journal.user.slug,
+                "date": capture.date, "time": capture.time, "text": capture.text, "folder": false, "due": due
+            ])
+        } else {
+            try updateSample { $0.add(task: line, due: due, to: todayPath, day: day) }
+        }
+        try await tasksChanged()
     }
 
     func favorite(_ path: String) async throws {
@@ -351,6 +551,8 @@ final class Workspace {
         entries.removeAll { $0.path == note.path }
         entries.append(note.entry(at: .now))
         selected = note
+        atHome = false
+        underHome = false
         revealSelection()
         reading = true
     }

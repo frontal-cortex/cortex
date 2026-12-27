@@ -203,8 +203,55 @@ struct MarkdownBody: View {
         } else if value.trimmed.isEmpty {
             Color.clear.frame(height: 10)
         } else {
-            Text(Markdown.inline(value.hasPrefix("- ") ? "•  " + value.dropFirst(2) : value))
-                .lineSpacing(3).padding(.vertical, 2).textSelection(.enabled)
+            let (words, pictures) = Markdown.pictures(in: value)
+            if pictures.isEmpty {
+                prose(value)
+            } else {
+                // A photograph captured with a line is shown under its words.
+                VStack(alignment: .leading, spacing: 6) {
+                    if !words.isEmpty && words != "-" { prose(words) }
+                    ForEach(pictures, id: \.self) { Picked(path: $0) }
+                }
+            }
+        }
+    }
+
+    private func prose(_ value: String) -> some View {
+        Text(Markdown.inline(value.hasPrefix("- ") ? "•  " + value.dropFirst(2) : value))
+            .lineSpacing(3).padding(.vertical, 2).textSelection(.enabled)
+    }
+}
+
+/// A picture kept in the vault, fetched from the computer when it comes into view.
+private struct Picked: View {
+    let path: String
+    @Environment(Workspace.self) private var book
+    @Environment(\.cortex) private var theme
+    @State private var picture: UIImage?
+    @State private var missing = false
+
+    var body: some View {
+        Group {
+            if let picture {
+                Image(uiImage: picture).resizable().scaledToFit()
+                    .frame(maxWidth: 440, maxHeight: 360, alignment: .leading)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .accessibilityLabel("Picture")
+            } else {
+                HStack(spacing: 8) {
+                    if missing { Image(systemName: "photo").foregroundStyle(theme.muted) } else { ProgressView() }
+                    Text(missing ? "This picture is on your computer." : "Loading the picture").font(.footnote).foregroundStyle(theme.muted)
+                }
+                .frame(maxWidth: 440, minHeight: 64)
+                .background(theme.active.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+            }
+        }
+        .padding(.vertical, 4)
+        .task(id: path) {
+            guard picture == nil else { return }
+            if let data = await book.asset(path), let image = UIImage(data: data) {
+                picture = await image.byPreparingForDisplay() ?? image
+            } else { missing = true }
         }
     }
 }

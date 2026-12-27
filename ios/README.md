@@ -5,7 +5,7 @@ This SwiftUI client uses [Cortex Serve](../docs/SERVE.md). The desktop holds the
 ## Try it
 
 1. Open [Cortex.xcodeproj](Cortex.xcodeproj) in Xcode 27.1 or later. Select the **Cortex** scheme and the iPhone Duo simulator. For a physical phone, choose your development team under Signing & Capabilities and use a bundle identifier available to that team.
-2. Run the app. **Sample vault** is an editable local notebook. Changes to it stay on the phone and never upload. Tap **Today** for the journal, the square and pencil for a new note, or the star to mark a favorite.
+2. Run the app. It opens on [Home](#home) in the **Sample vault**, an editable local notebook. Changes to it stay on the phone and never upload. Tap **Today** for the journal, the square and pencil for a new note, or the star to mark a favorite.
 3. On the outer screen, tap the sidebar icon for Recent, Favorites and the notes tree. Choose a note to open it. Unfold for a side-by-side library and reader when there is enough room. Tap the pencil to edit in place. The active line reveals its Markdown markers. The keyboard hides the sidebar on a fully open Duo and the draft and caret follow you between screens. Tap **Save** to keep changes or **Cancel** to return to the reader.
 
 ## Appearance and layout
@@ -20,15 +20,39 @@ The [iPhone Duo design guidelines](https://developer.apple.com/design/human-inte
 2. With both devices on the same tailnet, tap the vault name and choose **Connect to desktop** (the same button ends the sample vault’s list of notes), then enter the HTTPS address from the host. Enter a pairing code only if the host requires it. The app uses Serve’s existing Tailscale identity and optional token header. The simulator also accepts HTTP on 127.0.0.1 for local testing.
 3. The address and code are stored together in this device’s Keychain. The vault name’s menu also holds **Appearance** and **Refresh**, and once connected its first item is **Server**. **Server → Disconnect and open sample vault** removes the saved connection. Pull down to refresh the library or reader. The app also refreshes on return to the foreground when neither the editor nor the connection sheet is open.
 
-## Voice
+## Home
 
-Tap the microphone (beside **+** in the library, or in the bottom bar while reading) and say a thought. **Finish** sends the recording to the desktop, which turns it into words with the speech model chosen in its **Settings → Voice** and adds the line to today’s note. The card then shows what was heard, with **Undo** to take the line back and **Fix** to correct a misheard word. It closes by itself after nine seconds. If your daily notes are kept in a collection, a spoken line goes to the journal folder (`notes/journal`) instead, as it does on the desktop, and the card says so.
+The app opens on **Home**, as the desktop does: the date and a greeting, the task to do next, up to three more under **Also on your list**, and the notes opened last. The house in the toolbar and the **Home** row at the top of the list return to it.
 
-- This is capture only. Spoken commands, questions, the briefing and the assistant are on the desktop and in the browser ([voice.md](../docs/voice.md)).
+- Tasks are the ones the desktop’s [briefing](../docs/briefings.md) finds in the vault: dated checkboxes such as `- [ ] Renew the domain @due(2026-12-18)` and task notes. Home leads with the same one the desktop would. Late work and today’s come first, and tomorrow’s when there is room.
+- **Add a task** writes a dated checkbox into today’s note. **Write a note** starts a new page.
+- **Done** ticks the task where it is written and adds the day it was finished. **Undo** opens it again. The desktop marks a task done only for someone it can name, so this needs a Tailscale sign-in. With a pairing code alone the phone opens the note, where you can tick the box yourself. If the note has edits not yet in its history, the desktop asks before saving a version of it.
+- A task in the journal offers **Not today**, which keeps it off Home on this phone until tomorrow without changing its due date. Open **1 task back tomorrow** under the list to bring it back sooner. **Make my focus** in a task’s menu puts that task first until you unpin it. Both choices stay on this phone.
+- **All tasks** lists everything open: due today, overdue, coming up and tasks with no deadline.
+- Tap a task’s title to read its note. **Back** returns to Home.
+
+The weekly review, snoozing for longer, hidden tasks and briefing settings are on the desktop and in the browser.
+
+## Capture
+
+The capture button in the toolbar (a microphone with a plus) takes a thought by voice, by photo, by file or typed. However it is given, it is saved to the desktop as one line of today’s note.
+
+- **Hold to talk.** Hold the button, speak, and let go: the recording is sent to the desktop, turned into words there and saved. While you hold it, **Camera**, **Type** and **File** come out beside the button. Slide onto one and let go to take a photo, type instead, or attach a file. What you said before sliding to the camera or a file is kept, and listening goes on when you come back. Let go anywhere else and it keeps listening without your finger.
+- **Tap for hands-free.** A tap opens the microphone and leaves it open until you press **Finish**. The same camera, photo library, file and keyboard buttons are under the waveform.
+- **Attachments.** Up to six photos or files go with a capture. A photo is sent as a JPEG no longer than 2,560 points on its long side; a file can be up to 25 MB. They are kept in the vault’s `assets` folder and the line refers to them: a picture is shown under its words when you read the note, here and on the desktop, and any other file is a link. A photo needs no words to be saved.
+- **Typing.** **Type** swaps the microphone for a text field. If the desktop has no speech engine or no speech model, capture opens on the text field and says why, so photos, files and typed lines still work.
+- **Afterwards.** You see what was saved, with **Undo** to take the whole line back and **Fix a word** to correct it. It closes by itself after nine seconds. Undo removes the line; a file already sent stays in `assets`.
+
+The desktop turns speech into words with the model chosen in its **Settings → Voice**. If your daily notes are kept in a collection, a captured line goes to the journal folder (`notes/journal`) instead, as it does on the desktop, and capture says so.
+
+On a closed phone, capture is a sheet that comes up over the lower half of the screen. Swipe it down to cancel a recording or put a result away. On an open phone the page beside the list becomes capture until you close it, and the list and the other toolbar buttons wait while it is listening.
+
+- Spoken words are saved as they are. Spoken commands, questions, the briefing and the assistant are on the desktop and in the browser ([voice.md](../docs/voice.md)).
 - The words that ask for a note are not saved: “note that the garden needs water” is kept as “The garden needs water”.
-- The desktop needs a build with the speech engine (the Linux desktop app has one) and a downloaded model. Without either, the card says which is missing. The sample vault has no desktop, so voice asks you to connect one.
-- The phone keeps no audio. A recording lives in memory until it is sent or cancelled, and a call or a lost microphone discards it. If saving fails, the card keeps the words so you can try again.
-- Voice is off while a note is being edited, because Save writes the whole note.
+- For speech the desktop needs a build with the speech engine (the Linux desktop app has one) and a downloaded model. The sample vault has no desktop, so capture asks you to connect one.
+- The phone keeps no audio. A recording lives in memory until it is sent or cancelled, and a call or a lost microphone discards it. If saving fails, the words stay on screen so you can try again.
+- Capture is off while a note is being edited, because Save writes the whole note.
+- The hold is read from the button the system draws in the toolbar. A tap never depends on it.
 
 ## What to expect
 

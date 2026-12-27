@@ -1,33 +1,112 @@
 import AVFoundation
+import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
-// The voice card: the desktop's card (src/components/Shell/VoicePanel.tsx) in
-// native controls. One column and the same three parts in every state: a head
-// (the mark, what it says, the way out), what it is about, and the actions.
+// Capture on the phone: the desktop's voice card (src/components/Shell/VoicePanel.tsx)
+// in native controls, with a photograph, a file or typed words where a phone
+// has them to give. On one column it is a sheet that comes up over the lower
+// half of the screen and is swiped away; beside the list, the page becomes it.
+// Either way it is one centred column: what is happening, what it is about,
+// what goes with it, and the actions.
 
-struct VoiceCard: View {
+/// The sheet a closed phone shows. Swiping it down is Cancel.
+struct VoiceSheet: View {
+    @Environment(Voice.self) private var voice
+    @Environment(\.cortex) private var theme
+
+    var body: some View {
+        VoiceStage(sheet: true)
+            // Typing is done over a keyboard, which needs the whole screen;
+            // a row of attachments needs a little more than half.
+            .presentationDetents(voice.fixing != nil || voice.phase == .writing ? [.large]
+                                 : voice.attachments.isEmpty ? [.medium] : [.fraction(0.74)])
+            .presentationDragIndicator(.visible)
+            .presentationBackground(theme.panel)
+    }
+}
+
+struct VoiceStage: View {
+    /// A sheet keeps its actions at the foot, under the thumb; a pane centres everything.
+    let sheet: Bool
     @Environment(Voice.self) private var voice
     @Environment(Workspace.self) private var book
     @Environment(\.cortex) private var theme
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openURL) private var openURL
     @FocusState private var typing: Bool
+    @State private var camera = false
+    @State private var photos = false
+    @State private var files = false
+    @State private var chosen: [PhotosPickerItem] = []
+    /// Something chosen that could not be attached.
+    @State private var trouble: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            switch voice.phase {
-            case .idle: EmptyView()
-            case .opening, .listening: listening
-            case .working(let title, let heard): working(title, heard)
-            case .result(let outcome): result(outcome)
+        GeometryReader { area in
+            // Half a screen, or the lower half of a phone folded flat, takes the smaller drawing.
+            let roomy = !sheet && area.size.height >= 460
+            ScrollView {
+                Group {
+                    switch voice.phase {
+                    case .idle: EmptyView()
+                    case .opening, .listening, .paused: listening(roomy).transition(.opacity)
+                    case .writing: writing(roomy).transition(.opacity)
+                    case .working(let title, let heard): working(title, heard, roomy).transition(.opacity)
+                    case .result(let outcome): result(outcome, roomy).transition(.opacity)
+                    }
+                }
+                .padding(.horizontal, 24)
+                .padding(.top, sheet ? 26 : 20).padding(.bottom, sheet ? 4 : 20)
+                .frame(maxWidth: 440)
+                .frame(maxWidth: .infinity, minHeight: area.size.height)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: step)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .overlay(alignment: .topTrailing) { close }
+        // A half sheet lies over the toolbar, so the room kept for it at the side is
+        // the sheet's to use. At full height the clock is up there: it keeps clear.
+        .ignoresSafeArea(.container, edges: sheet && voice.fixing == nil && voice.phase != .writing ? .horizontal : [])
+        .photosPicker(isPresented: $photos, selection: $chosen,
+                      maxSelectionCount: max(1, Voice.mostAttachments - voice.attachments.count), matching: .images)
+        .fileImporter(isPresented: $files, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result { attach(urls) }
+        }
+        .fullScreenCover(isPresented: $camera) {
+            Camera { image in
+                if let data = image.flatMap(Picture.shrunk) { voice.add(Attachment(name: "Photo.jpg", data: data)) }
+            }
+            .ignoresSafeArea()
+        }
+        .onChange(of: chosen) { _, items in
+            guard !items.isEmpty else { return }
+            chosen = []
+            Task { await attach(items) }
+        }
+        // Asked for from the capture button, before this was on screen.
+        .task(id: voice.wants) {
+            guard let want = voice.wants else { return }
+            // A sheet that is still coming up cannot put a picker over itself yet.
+            if sheet { try? await Task.sleep(for: .milliseconds(550)) }
+            guard !Task.isCancelled, voice.wants == want else { return }
+            voice.wants = nil
+            switch want {
+            case .camera: camera = true
+            case .photos: photos = true
+            case .file: files = true
             }
         }
-        .padding(16)
-        .frame(maxWidth: 460, alignment: .leading)
-        .background(theme.panel, in: RoundedRectangle(cornerRadius: 14))
-        .overlay { RoundedRectangle(cornerRadius: 14).stroke(theme.border.mix(with: theme.ink, by: 0.12)) }
-        .overlay(alignment: .bottom) { fuse }
-        .shadow(color: .black.opacity(0.28), radius: 18, y: 8)
+        // The microphone is put down while something is chosen, and picked up after.
+        .onChange(of: camera || photos || files) { _, choosing in
+            if choosing {
+                trouble = nil
+                voice.pause()
+            } else { Task { await voice.resume() } }
+        }
+        .foregroundStyle(theme.ink)
+        .background(theme.panel)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Voice")
         .onChange(of: voiceOver, initial: true) { _, on in voice.closesByItself = !on }
@@ -36,11 +115,23 @@ struct VoiceCard: View {
         }
     }
 
-    /// What a screen reader is told when the card changes.
+    /// Which of the three drawings is up: one fades into the next.
+    private var step: Int {
+        switch voice.phase {
+        case .idle: 0
+        case .opening, .listening, .paused: 1
+        case .working: 2
+        case .result: 3
+        case .writing: 4
+        }
+    }
+
+    /// What a screen reader is told when the stage changes.
     private var announcement: String {
         switch voice.phase {
-        case .idle, .opening: ""
+        case .idle, .opening, .paused: ""
         case .listening: "Listening"
+        case .writing: voice.notice ?? ""
         case .working(let title, _): title
         case .result(let outcome): [outcome.title, outcome.detail].compactMap { $0 }.joined(separator: ". ")
         }
@@ -48,100 +139,194 @@ struct VoiceCard: View {
 
     // ── Listening ───────────────────────────────────────────────────────────
 
-    @ViewBuilder private var listening: some View {
+    private func listening(_ roomy: Bool) -> some View {
         let open = voice.phase == .listening
+        let paused = voice.phase == .paused
         let meter = voice.meter
-        head(.listening(open ? meter.level : 0), "Listening",
-             !open ? "Opening the microphone." : meter.unheard ? "I can’t hear anything yet. Check the microphone."
-                : "Say a thought. It goes to \(voice.place).") {
-            Text(clock(meter.seconds)).font(.footnote).monospacedDigit().foregroundStyle(theme.muted)
-                .accessibilityLabel("\(Int(meter.seconds)) seconds")
-        }
-        Wave(meter: meter, frozen: false)
-        HStack(spacing: 8) {
-            Button("Finish") { Task { await voice.finish() } }
-                .buttonStyle(CardButton(.primary, wide: true)).disabled(!open)
-                .keyboardShortcut(.defaultAction)
-                .accessibilityHint("Stops listening and saves what you said")
+        return column(.listening(open ? meter.level : 0), paused ? "Paused" : "Listening",
+                      paused ? "Listening goes on when you are back." : !open ? "Opening the microphone."
+                        : meter.unheard ? "I can’t hear anything yet. Check the microphone."
+                        : "Say a thought. It goes to \(voice.place).", roomy) {
+            VStack(spacing: roomy ? 10 : 6) {
+                Wave(meter: meter, frozen: paused, height: roomy ? 84 : 52)
+                Text(clock(meter.seconds)).font(roomy ? .title3 : .callout).monospacedDigit().foregroundStyle(theme.muted)
+                    .accessibilityLabel("\(Int(meter.seconds)) seconds")
+            }
+            extras(roomy) {
+                Tool("Type instead", "keyboard") { voice.write() }
+            }
+        } actions: {
             Button("Cancel") { voice.cancel() }
-                .buttonStyle(CardButton(.ghost)).keyboardShortcut(.cancelAction)
+                .buttonStyle(CardButton(.secondary)).keyboardShortcut(.cancelAction)
+            if paused {
+                Button("Go on") { Task { await voice.resume() } }.buttonStyle(CardButton(.primary, wide: true))
+            } else {
+                Button("Finish") { Task { await voice.finish() } }
+                    .buttonStyle(CardButton(.primary, wide: true)).disabled(!open)
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityHint("Stops listening and saves what you said")
+            }
+        }
+    }
+
+    // ── Writing ─────────────────────────────────────────────────────────────
+
+    private func writing(_ roomy: Bool) -> some View {
+        @Bindable var voice = voice
+        return column(nil, "Write it down", voice.notice ?? "It goes to \(voice.place).", roomy) {
+            TextField("A thought, a reminder, a caption", text: $voice.draft, axis: .vertical)
+                .lineLimit(2...6).focused($typing)
+                .padding(.horizontal, 12).padding(.vertical, 11)
+                .background(theme.sidebar, in: RoundedRectangle(cornerRadius: 10))
+                .overlay { RoundedRectangle(cornerRadius: 10).stroke(theme.accent, lineWidth: 1.5) }
+                .onAppear { typing = true }
+            extras(roomy) {
+                // Speaking starts the words again, so it is offered before any are typed.
+                if voice.draft.trimmed.isEmpty, voice.notice == nil {
+                    Tool("Speak instead", "mic") { Task { await voice.start() } }
+                }
+            }
+        } actions: {
+            Button("Cancel") { voice.cancel() }
+                .buttonStyle(CardButton(.secondary)).keyboardShortcut(.cancelAction)
+            Button("Save") { Task { await voice.saveTyped() } }
+                .buttonStyle(CardButton(.primary, wide: true))
+                .disabled(voice.draft.trimmed.isEmpty && voice.attachments.isEmpty)
+        }
+    }
+
+    // ── What goes with it ───────────────────────────────────────────────────
+
+    /// What is attached, and the ways to attach more or to change how the words are given.
+    @ViewBuilder private func extras<Other: View>(_ roomy: Bool, @ViewBuilder other: () -> Other) -> some View {
+        if !voice.attachments.isEmpty {
+            let row = HStack(spacing: 12) {
+                ForEach(voice.attachments) { item in
+                    Thumb(item: item) { voice.remove(item.id) }
+                }
+            }
+            .padding(.top, 8).padding(.horizontal, 8)
+            // In the middle while they fit, and a row to scroll when they do not.
+            ViewThatFits(in: .horizontal) {
+                row
+                ScrollView(.horizontal) { row }.scrollIndicators(.hidden)
+            }
+            .padding(.top, roomy ? 18 : 10)
+        }
+        if let trouble {
+            Text(trouble).font(.footnote).foregroundStyle(theme.late).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true).padding(.top, 8)
+        }
+        HStack(spacing: roomy ? 16 : 12) {
+            if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                Tool("Take a photo", "camera") { camera = true }.disabled(voice.full)
+            }
+            Tool("Choose a photo", "photo.on.rectangle") { photos = true }.disabled(voice.full)
+            Tool("Attach a file", "paperclip") { files = true }.disabled(voice.full)
+            other()
+        }
+        .padding(.top, roomy ? 20 : 12)
+    }
+
+    private func attach(_ items: [PhotosPickerItem]) async {
+        for item in items {
+            guard let data = try? await item.loadTransferable(type: Data.self),
+                  let small = UIImage(data: data).flatMap(Picture.shrunk) else {
+                trouble = "A photo couldn’t be read."
+                continue
+            }
+            voice.add(Attachment(name: "Photo.jpg", data: small))
+        }
+    }
+
+    private func attach(_ urls: [URL]) {
+        for url in urls {
+            let allowed = url.startAccessingSecurityScopedResource()
+            defer { if allowed { url.stopAccessingSecurityScopedResource() } }
+            guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
+                trouble = "“\(url.lastPathComponent)” couldn’t be read."
+                continue
+            }
+            // A picture in a form only a phone reads is sent as one any note shows.
+            if ["heic", "heif"].contains(url.pathExtension.lowercased()), let small = UIImage(data: data).flatMap(Picture.shrunk) {
+                voice.add(Attachment(name: url.deletingPathExtension().lastPathComponent + ".jpg", data: small))
+            } else if data.count > Attachment.largest {
+                trouble = "“\(url.lastPathComponent)” is over 25 MB, which is more than a capture takes."
+            } else {
+                voice.add(Attachment(name: url.lastPathComponent, data: data))
+            }
         }
     }
 
     // ── Working ─────────────────────────────────────────────────────────────
 
-    @ViewBuilder private func working(_ title: String, _ heard: String?) -> some View {
-        head(.busy, title, heard.map { "“\($0)”" } ?? "Turning what you said into words.") { EmptyView() }
-        if heard == nil {
-            // What was said stays drawn, greyed, while it is turned into words.
-            Wave(meter: voice.meter, frozen: true)
-            HStack {
-                Spacer()
+    private func working(_ title: String, _ heard: String?, _ roomy: Bool) -> some View {
+        column(.busy, title, heard == nil ? "Turning what you said into words." : nil, roomy) {
+            if let heard {
+                if !heard.isEmpty { quote(heard, roomy) }
+            } else {
+                // What was said stays drawn, greyed, while it is turned into words.
+                Wave(meter: voice.meter, frozen: true, height: roomy ? 84 : 52)
+            }
+        } actions: {
+            if heard == nil {
                 // The words are not written yet: this throws them away.
-                Button("Discard") { voice.cancel() }.buttonStyle(CardButton(.ghost)).keyboardShortcut(.cancelAction)
+                Button("Discard") { voice.cancel() }
+                    .buttonStyle(CardButton(.secondary, wide: true)).keyboardShortcut(.cancelAction)
             }
         }
     }
 
     // ── Result ──────────────────────────────────────────────────────────────
 
-    @ViewBuilder private func result(_ outcome: Voice.Outcome) -> some View {
-        @Bindable var voice = voice
-        head(outcome.tone == .done ? .done : outcome.tone == .problem ? .problem : .info, outcome.title, outcome.detail) {
-            Button { voice.cancel() } label: {
-                Image(systemName: "xmark").font(.footnote.weight(.semibold)).foregroundStyle(theme.muted)
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
-            }
-            .accessibilityLabel("Close").keyboardShortcut(.cancelAction)
-            .padding(.vertical, -6).padding(.trailing, -12)
-        }
+    @ViewBuilder private func result(_ outcome: Voice.Outcome, _ roomy: Bool) -> some View {
+        let mark: Orb.Mark = outcome.tone == .done ? .done : outcome.tone == .problem ? .problem : .info
         if let draft = voice.fixing, let capture = outcome.capture {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Heard").font(.footnote).foregroundStyle(theme.muted)
+            column(nil, "Fix what was heard", "The line in \(voice.place) is replaced.", roomy) {
                 TextField("What you said", text: Binding(get: { draft }, set: { voice.fixing = $0 }), axis: .vertical)
                     .lineLimit(1...4).focused($typing).submitLabel(.done)
-                    .padding(.horizontal, 10).padding(.vertical, 9)
-                    .background(theme.sidebar, in: RoundedRectangle(cornerRadius: 8))
-                    .overlay { RoundedRectangle(cornerRadius: 8).stroke(theme.accent, lineWidth: 1.5) }
+                    .padding(.horizontal, 12).padding(.vertical, 11)
+                    .background(theme.sidebar, in: RoundedRectangle(cornerRadius: 10))
+                    .overlay { RoundedRectangle(cornerRadius: 10).stroke(theme.accent, lineWidth: 1.5) }
                     .onSubmit { Task { await voice.fix(capture, to: draft) } }
                     .onAppear { typing = true }
-            }
-            .padding(.leading, 44)
-            HStack(spacing: 8) {
+            } actions: {
+                Button("Cancel") { voice.fixing = nil }.buttonStyle(CardButton(.secondary))
                 Button("Redo with this") { Task { await voice.fix(capture, to: draft) } }
                     .buttonStyle(CardButton(.primary, wide: true))
                     .disabled(draft.trimmed.isEmpty || draft.trimmed == capture.text)
-                Button("Cancel") { voice.fixing = nil }.buttonStyle(CardButton(.ghost))
             }
         } else {
-            if let heard = outcome.heard {
-                // The words can be read again, and pressed to correct them.
-                Button { if outcome.capture != nil { voice.fixing = heard } } label: {
-                    let fix = outcome.capture == nil ? Text("")
-                        : Text("  \(Image(systemName: "pencil")) \(Text("Fix").underline())").foregroundStyle(theme.link)
-                    Text("\(Text("Heard ").foregroundStyle(theme.muted))\(Text("“\(heard)”").foregroundStyle(theme.prose))\(fix)")
-                        .font(.footnote).multilineTextAlignment(.leading).lineLimit(4)
-                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).disabled(outcome.capture == nil)
-                .accessibilityLabel("Heard: \(heard)")
-                .accessibilityHint(outcome.capture == nil ? "" : "Corrects a word that was heard wrong")
-                .padding(.leading, 44)
-            }
-            if outcome.capture != nil || outcome.action != nil {
-                HStack(spacing: 8) {
-                    if let capture = outcome.capture {
-                        Button("Undo") { Task { await voice.undo(capture) } }.buttonStyle(CardButton(.secondary))
-                            .accessibilityHint("Takes the line back out of \(voice.place)")
-                    }
-                    if let action = outcome.action {
-                        if outcome.capture != nil { Spacer(minLength: 0) }
-                        Button { perform(action) } label: {
-                            if case .speak = action { Label(action.label, systemImage: "mic") } else { Text(action.label) }
+            column(mark, outcome.title, outcome.detail, roomy) {
+                if let heard = outcome.heard, !heard.isEmpty {
+                    // The words can be read again, and pressed to correct them.
+                    Button { if outcome.capture != nil { voice.fixing = heard } } label: {
+                        VStack(spacing: 6) {
+                            quote(heard, roomy)
+                            if outcome.capture != nil {
+                                Label("Fix a word", systemImage: "pencil").font(.footnote.weight(.medium)).foregroundStyle(theme.link)
+                            }
                         }
-                        .buttonStyle(CardButton(outcome.capture != nil ? .ghost : .primary))
-                        .keyboardShortcut(outcome.capture != nil ? nil : .defaultAction)
+                        .frame(maxWidth: .infinity).contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain).disabled(outcome.capture == nil)
+                    .accessibilityLabel("Heard: \(heard)")
+                    .accessibilityHint(outcome.capture == nil ? "" : "Corrects a word that was heard wrong")
+                }
+            } actions: {
+                if outcome.typeable {
+                    Button("Type instead") { voice.write() }.buttonStyle(CardButton(.secondary, wide: true))
+                }
+                if let capture = outcome.capture {
+                    Button("Undo") { Task { await voice.undo(capture) } }.buttonStyle(CardButton(.secondary, wide: true))
+                        .accessibilityHint("Takes the line back out of \(voice.place)")
+                }
+                if let action = outcome.action {
+                    Button { perform(action) } label: {
+                        if case .speak = action { Label(action.label, systemImage: "mic") } else { Text(action.label) }
+                    }
+                    .buttonStyle(CardButton(outcome.capture != nil ? .secondary : .primary, wide: true))
+                    .keyboardShortcut(outcome.capture != nil ? nil : .defaultAction)
                 }
             }
         }
@@ -161,31 +346,411 @@ struct VoiceCard: View {
 
     // ── Parts ───────────────────────────────────────────────────────────────
 
-    private func head<Meta: View>(_ mark: Orb.Mark, _ title: String, _ sub: String?, @ViewBuilder meta: () -> Meta) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Orb(mark: mark).padding(.top, 1)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.body.weight(.semibold)).foregroundStyle(theme.ink)
+    /// The one shape every state has: a mark, what it says, what it is about, the actions.
+    private func column<Middle: View, Actions: View>(
+        _ mark: Orb.Mark?, _ title: String, _ sub: String?, _ roomy: Bool,
+        @ViewBuilder middle: () -> Middle, @ViewBuilder actions: () -> Actions
+    ) -> some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            if let mark { Orb(mark: mark, size: roomy ? 64 : 40).padding(.bottom, roomy ? 18 : 10) }
+            VStack(spacing: 4) {
+                Text(title).font(theme.font(roomy ? 30 : 23, .title2, bold: true)).foregroundStyle(theme.ink)
                 if let sub {
-                    Text(sub).font(.subheadline).foregroundStyle(theme.muted).lineLimit(3)
+                    Text(sub).font(roomy ? .body : .subheadline).foregroundStyle(theme.muted).lineLimit(4)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .multilineTextAlignment(.center)
             .accessibilityElement(children: .combine)
-            meta()
+            middle().padding(.top, roomy ? 26 : 14)
+            // A sheet's actions stay at its foot however little is above them.
+            if sheet { Spacer(minLength: 14) } else { Color.clear.frame(height: roomy ? 30 : 16) }
+            HStack(spacing: 10) { actions() }
+            fuse.frame(height: 2).padding(.top, 10)
+            if !sheet { Spacer(minLength: 0) }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func quote(_ heard: String, _ roomy: Bool) -> some View {
+        Text("“\(heard)”").font(roomy ? .title3 : .body).foregroundStyle(theme.prose)
+            .multilineTextAlignment(.center).lineLimit(4).fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// A result is closed here, by swiping a sheet down, or by itself.
+    @ViewBuilder private var close: some View {
+        if case .result = voice.phase, voice.fixing == nil {
+            Button { voice.cancel() } label: {
+                Image(systemName: "xmark").font(.footnote.weight(.bold)).foregroundStyle(theme.muted)
+                    .frame(width: 30, height: 30).background(theme.ink.opacity(0.08), in: Circle())
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Close").keyboardShortcut(.cancelAction)
+            .padding(.top, sheet ? 6 : 8).padding(.trailing, 8)
         }
     }
 
-    /// A thin line along the foot of the card that runs out as a result closes.
+    /// A thin line under the actions that runs out as a result closes. Its
+    /// place is kept when there is none, so nothing moves when it starts.
     @ViewBuilder private var fuse: some View {
-        if let closing = voice.closing {
-            Fuse(seconds: closing.seconds).id(closing.id).padding(.horizontal, 16).padding(.bottom, 6)
-        }
+        if let closing = voice.closing { Fuse(seconds: closing.seconds).id(closing.id) } else { Color.clear }
     }
 
     private func clock(_ seconds: Double) -> String {
         String(format: "%d:%02d", Int(seconds) / 60, Int(seconds) % 60)
+    }
+}
+
+// ── Holding the capture button ──────────────────────────────────────────────
+
+/// A hold on the capture button. Holding it talks; letting go saves. While it
+/// is held the other ways to capture come out beside it, nearest first, and
+/// the finger slides onto one to take it.
+///
+/// The button is the system's own (a toolbar gives no gesture to SwiftUI), so
+/// the hold is a recogniser that takes a touch landing on the control the
+/// system drew for it, known by its name. A tap is still the button's. If the
+/// control is ever not found, the button works as a button and only the hold
+/// is missing.
+@MainActor @Observable
+final class Reach: NSObject, UIGestureRecognizerDelegate {
+    static let capturing = "Capture"
+    static let finishing = "Finish speaking"
+
+    enum Choice: Equatable {
+        case camera, photos, keyboard, file
+
+        var symbol: String {
+            switch self {
+            case .camera: "camera.fill"
+            case .photos: "photo.on.rectangle"
+            case .keyboard: "keyboard"
+            case .file: "paperclip"
+            }
+        }
+        var name: String {
+            switch self {
+            case .camera: "Camera"
+            case .photos: "Photo"
+            case .keyboard: "Type"
+            case .file: "File"
+            }
+        }
+        var release: String {
+            switch self {
+            case .camera: "Release to take a photo"
+            case .photos: "Release to choose a photo"
+            case .keyboard: "Release to type"
+            case .file: "Release to attach a file"
+            }
+        }
+    }
+
+    /// Nearest the button first: the camera, or the photo library where there is none.
+    static let offered: [Choice] = [UIImagePickerController.isSourceTypeAvailable(.camera) ? .camera : .photos, .keyboard, .file]
+
+    @ObservationIgnored weak var voice: Voice?
+    private static let holding = "cortex.capture.hold"
+    /// The button under the press in hand.
+    @ObservationIgnored private weak var button: UIView?
+
+    /// The button, on the screen.
+    var anchor = CGRect.zero
+    /// The button stands in a bar along the foot, with other buttons beside
+    /// it: the choices come out above them.
+    var raised = false
+    var finger = CGPoint.zero
+    var pressing = false
+    /// Held long enough, or slid far enough, for the choices to be out.
+    var active = false
+    var choice: Choice?
+
+    var home: CGPoint { CGPoint(x: anchor.midX, y: anchor.midY) }
+    var onButton: Bool { hypot(finger.x - home.x, finger.y - home.y) < 46 }
+
+    func spot(_ index: Int) -> CGPoint {
+        CGPoint(x: anchor.midX - (raised ? 0 : 72) - CGFloat(index) * 70, y: anchor.midY - (raised ? 78 : 0))
+    }
+
+    /// The choice under the finger, if it is on one.
+    func pick() -> Choice? {
+        Self.offered.indices.first { hypot(finger.x - spot($0).x, finger.y - spot($0).y) < 38 }.map { Self.offered[$0] }
+    }
+
+    /// Listens for the capture button being held. The system draws that
+    /// button again whenever the toolbar changes, so the hold is put on the
+    /// window, which stays, and takes only a touch that lands on the button.
+    func attach() {
+        for window in UIApplication.shared.connectedScenes.flatMap({ ($0 as? UIWindowScene)?.windows ?? [] })
+        where window.gestureRecognizers?.contains(where: { $0.name == Self.holding }) != true {
+            let hold = UILongPressGestureRecognizer(target: self, action: #selector(held))
+            hold.name = Self.holding
+            hold.minimumPressDuration = 0.22
+            // The finger travels to a choice: that is not the hold failing.
+            hold.allowableMovement = 10_000
+            hold.delegate = self
+            window.addGestureRecognizer(hold)
+        }
+    }
+
+    nonisolated func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        MainActor.assumeIsolated {
+            var view = touch.view
+            while let at = view {
+                if at is UIControl, let name = at.accessibilityLabel, name == Self.capturing || name == Self.finishing {
+                    button = at
+                    return true
+                }
+                view = at.superview
+            }
+            return false
+        }
+    }
+
+    nonisolated func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        true
+    }
+
+    @objc private func held(_ hold: UILongPressGestureRecognizer) {
+        guard let voice, let window = hold.view else { return }
+        // In the window, which is turned with the phone, as everything drawn is.
+        finger = hold.location(in: window)
+        switch hold.state {
+        case .began:
+            guard let button else { return }
+            anchor = button.convert(button.bounds, to: window)
+            choice = nil
+            pressing = true
+            // A capture already under way is only ever finished from here.
+            guard voice.phase == .idle || { if case .result = voice.phase { true } else { false } }() else { return }
+            voice.held = true
+            active = true
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            Task { await voice.start() }
+        case .changed:
+            guard active else { return }
+            let under = pick()
+            if under != choice {
+                choice = under
+                UISelectionFeedbackGenerator().selectionChanged()
+            }
+        case .ended, .cancelled, .failed:
+            guard pressing else { return }
+            let chosen = choice, home = onButton, out = active
+            pressing = false
+            active = false
+            choice = nil
+            guard out else {
+                if home, hold.state == .ended { Task { await voice.press() } }
+                return
+            }
+            voice.held = false
+            // Something else came up while it was held (no computer, no microphone): that is shown.
+            guard voice.phase == .listening || voice.phase == .opening else { return }
+            switch chosen {
+            case .keyboard: voice.write()
+            case .camera: ask(.camera, of: voice)
+            case .photos: ask(.photos, of: voice)
+            case .file: ask(.file, of: voice)
+            // Let go on the button: said and done. Anywhere else, it keeps listening.
+            case nil: if home, hold.state == .ended { Task { await voice.finish() } }
+            }
+        default: break
+        }
+    }
+
+    private func ask(_ want: Voice.Want, of voice: Voice) {
+        // What was said while it was held is kept, and gone on from afterwards.
+        voice.pause()
+        voice.wants = want
+    }
+}
+
+/// The choices beside a held capture button. Nothing here takes a touch: the
+/// finger that is down still belongs to the button.
+struct ReachChoices: View {
+    @Environment(Reach.self) private var reach
+    @Environment(Voice.self) private var voice
+    @Environment(\.cortex) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let first = reach.spot(0), last = reach.spot(Reach.offered.count - 1)
+        ZStack {
+            Color.black.opacity(0.36)
+            // The tray the choices sit in, coming out from the button.
+            RoundedRectangle(cornerRadius: 30)
+                .fill(theme.panel)
+                .overlay { RoundedRectangle(cornerRadius: 30).stroke(theme.border.mix(with: theme.ink, by: 0.12)) }
+                .shadow(color: .black.opacity(0.3), radius: 14, y: 6)
+                .frame(width: first.x - last.x + 84, height: 100)
+                .position(x: (first.x + last.x) / 2, y: first.y + 8)
+            // The button itself, lit, with a halo that follows the voice.
+            Circle().fill(theme.accent.opacity(0.22)).frame(width: 64, height: 64)
+                .scaleEffect(1 + CGFloat(voice.meter.level) * 0.5)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.26), value: voice.meter.level)
+                .position(reach.home)
+            Circle().fill(reach.choice == nil && reach.onButton ? theme.accent : theme.sidebar).frame(width: 54, height: 54)
+                .overlay {
+                    Image(systemName: "mic.fill").font(.system(size: 21, weight: .semibold))
+                        .foregroundStyle(reach.choice == nil && reach.onButton ? theme.onAccent : theme.muted)
+                }
+                .position(reach.home)
+            ForEach(Reach.offered.indices, id: \.self) { index in
+                let choice = Reach.offered[index]
+                let chosen = reach.choice == choice
+                VStack(spacing: 5) {
+                    Image(systemName: choice.symbol).font(.system(size: 21, weight: .medium))
+                        .foregroundStyle(chosen ? theme.onAccent : theme.ink)
+                        .frame(width: 56, height: 56)
+                        .background(chosen ? theme.accent : theme.ink.opacity(0.09), in: Circle())
+                        .scaleEffect(chosen ? 1.14 : 1)
+                    Text(choice.name).font(.caption2.weight(.semibold)).foregroundStyle(chosen ? theme.ink : theme.muted)
+                }
+                // The circle, not the label under it, sits on the spot.
+                .offset(y: 10)
+                .position(reach.spot(index))
+                .animation(reduceMotion ? nil : .spring(duration: 0.2), value: chosen)
+            }
+            // What letting go does now, over the row.
+            HStack(spacing: 8) {
+                if reach.choice == nil && reach.onButton {
+                    Text(clock).monospacedDigit().foregroundStyle(theme.muted)
+                }
+                Text(reach.choice?.release ?? (reach.onButton ? "Release to save" : "Release to keep listening"))
+            }
+            .font(.footnote.weight(.semibold)).foregroundStyle(theme.ink)
+            .padding(.horizontal, 14).frame(height: 36)
+            .background(theme.panel, in: Capsule())
+            .overlay { Capsule().stroke(theme.border.mix(with: theme.ink, by: 0.12)) }
+            .fixedSize()
+            .position(x: (first.x + last.x) / 2, y: first.y - 70)
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private var clock: String {
+        let seconds = Int(voice.meter.seconds)
+        return String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+}
+
+/// A round button for a way to add to the capture.
+private struct Tool: View {
+    let title: String
+    let symbol: String
+    let action: () -> Void
+    @Environment(\.cortex) private var theme
+    @Environment(\.isEnabled) private var enabled
+
+    init(_ title: String, _ symbol: String, action: @escaping () -> Void) {
+        self.title = title
+        self.symbol = symbol
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 18, weight: .medium))
+                .foregroundStyle(enabled ? theme.ink : theme.muted.opacity(0.5))
+                .frame(width: 46, height: 46).background(theme.ink.opacity(0.09), in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+    }
+}
+
+/// One thing attached: the picture, or the file's name, with a way to drop it.
+private struct Thumb: View {
+    let item: Attachment
+    let remove: () -> Void
+    @Environment(\.cortex) private var theme
+    @State private var picture: UIImage?
+
+    var body: some View {
+        Group {
+            if let picture {
+                Image(uiImage: picture).resizable().scaledToFill()
+            } else {
+                VStack(spacing: 3) {
+                    Image(systemName: item.image ? "photo" : "doc").font(.system(size: 17)).foregroundStyle(theme.muted)
+                    Text((item.name as NSString).pathExtension.uppercased()).font(.caption2.weight(.semibold))
+                        .foregroundStyle(theme.muted).lineLimit(1)
+                }
+            }
+        }
+        .frame(width: 56, height: 56)
+        .background(theme.ink.opacity(0.08))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay { RoundedRectangle(cornerRadius: 10).stroke(theme.border) }
+        .overlay(alignment: .topTrailing) {
+            Button(action: remove) {
+                Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(theme.panel)
+                    .frame(width: 20, height: 20).background(theme.ink, in: Circle())
+                    .frame(width: 34, height: 34).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).offset(x: 13, y: -13)
+            .accessibilityLabel("Remove \(item.name)")
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(item.name)
+        .task {
+            guard item.image, picture == nil else { return }
+            let data = item.data
+            picture = await Task.detached { UIImage(data: data)?.preparingThumbnail(of: CGSize(width: 168, height: 168)) }.value
+        }
+    }
+}
+
+enum Picture {
+    /// A photograph as any note can show it and a phone's network can send
+    /// it: a JPEG no longer than 2,560 points on its long side.
+    static func shrunk(_ image: UIImage) -> Data? {
+        let long = max(image.size.width, image.size.height)
+        guard long > 0 else { return nil }
+        let scale = min(1, 2560 / long)
+        let size = CGSize(width: (image.size.width * scale).rounded(), height: (image.size.height * scale).rounded())
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }.jpegData(compressionQuality: 0.85)
+    }
+}
+
+/// The phone's camera, for one photograph.
+private struct Camera: UIViewControllerRepresentable {
+    let taken: (UIImage?) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ picker: UIImagePickerController, context: Context) {}
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let owner: Camera
+        init(_ owner: Camera) { self.owner = owner }
+
+        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            owner.taken(info[.originalImage] as? UIImage)
+            owner.dismiss()
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            owner.dismiss()
+        }
     }
 }
 
@@ -208,15 +773,17 @@ private struct Fuse: View {
     }
 }
 
-/// The mark at the head of the card. The one solid disc is the open microphone.
+/// The mark at the head of the stage. The one solid disc is the open microphone.
 private struct Orb: View {
     enum Mark: Equatable { case listening(Float), busy, done, info, problem }
     let mark: Mark
+    var size: CGFloat = 40
     @Environment(\.cortex) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var turning = false
 
     var body: some View {
+        let glyph = size * 0.44
         ZStack {
             switch mark {
             case .listening(let level):
@@ -226,25 +793,25 @@ private struct Orb: View {
                     .scaleEffect(1.12 + CGFloat(level) * 0.55)
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.26), value: level)
                 Circle().fill(theme.accent)
-                Image(systemName: "mic.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(theme.onAccent)
+                Image(systemName: "mic.fill").font(.system(size: glyph, weight: .semibold)).foregroundStyle(theme.onAccent)
             case .busy:
-                Circle().stroke(theme.active, lineWidth: 2)
-                Circle().trim(from: 0, to: 0.25).stroke(theme.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                Circle().stroke(theme.active, lineWidth: 2.5)
+                Circle().trim(from: 0, to: 0.25).stroke(theme.accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                     .rotationEffect(.degrees(turning ? 360 : 0))
                     .animation(reduceMotion ? nil : .linear(duration: 0.8).repeatForever(autoreverses: false), value: turning)
                     .onAppear { turning = true }
             case .done:
                 Circle().fill(Color.green.opacity(0.18))
-                Image(systemName: "checkmark").font(.system(size: 14, weight: .bold)).foregroundStyle(Color.green.mix(with: theme.ink, by: 0.3))
+                Image(systemName: "checkmark").font(.system(size: glyph, weight: .bold)).foregroundStyle(Color.green.mix(with: theme.ink, by: 0.3))
             case .problem:
                 Circle().fill(Color.orange.opacity(0.2))
-                Image(systemName: "exclamationmark").font(.system(size: 15, weight: .bold)).foregroundStyle(Color.orange.mix(with: theme.ink, by: 0.38))
+                Image(systemName: "exclamationmark").font(.system(size: glyph, weight: .bold)).foregroundStyle(Color.orange.mix(with: theme.ink, by: 0.38))
             case .info:
                 Circle().fill(theme.active)
-                Image(systemName: "text.bubble").font(.system(size: 14, weight: .medium)).foregroundStyle(theme.muted)
+                Image(systemName: "text.bubble").font(.system(size: glyph, weight: .medium)).foregroundStyle(theme.muted)
             }
         }
-        .frame(width: 32, height: 32)
+        .frame(width: size, height: size)
         .accessibilityHidden(true)
     }
 }
@@ -254,6 +821,7 @@ private struct Orb: View {
 private struct Wave: View {
     let meter: Meter
     let frozen: Bool
+    var height: CGFloat = 52
     @Environment(\.cortex) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var stepped = Date.distantPast
@@ -263,13 +831,13 @@ private struct Wave: View {
             Canvas { context, size in
                 let row = meter.row
                 let pitch = size.width / CGFloat(row.count)
-                let width = min(6, max(2, pitch - 3))
+                let width = min(7, max(2, pitch - 4))
                 // The row slides one bar's width in the time a bar lasts.
                 let moved = frozen || reduceMotion ? 1 : min(1, time.date.timeIntervalSince(stepped) / 0.24)
                 let slide = pitch * CGFloat(1 - moved)
                 for (index, level) in row.enumerated() {
                     let tall = CGFloat(Meter.height(level))
-                    let height = 3 + tall * 22
+                    let height = 4 + tall * (size.height - 6)
                     let x = CGFloat(index) * pitch + (pitch - width) / 2 + slide
                     let bar = CGRect(x: x, y: (size.height - height) / 2, width: width, height: height)
                     let quiet = frozen || meter.unheard
@@ -278,17 +846,17 @@ private struct Wave: View {
                 }
             }
         }
-        .frame(height: 28)
+        .frame(height: height)
         .clipped()
         .onChange(of: meter.step) { stepped = .now }
         .accessibilityHidden(true)
     }
 }
 
-/// The card's buttons: one filled main action, soft tonal blocks for the
-/// others, and words alone for the way out. Each is a full tap target.
+/// The stage's buttons: one filled main action and soft tonal blocks for the
+/// others. Each is a full tap target.
 struct CardButton: ButtonStyle {
-    enum Kind { case primary, secondary, ghost }
+    enum Kind { case primary, secondary }
     let kind: Kind
     var wide = false
     @Environment(\.cortex) private var theme
@@ -300,16 +868,14 @@ struct CardButton: ButtonStyle {
     }
 
     func makeBody(configuration: Configuration) -> some View {
-        let fill: Color = !enabled ? theme.ink.opacity(kind == .ghost ? 0 : 0.05)
-            : kind == .primary ? theme.accent : kind == .secondary ? theme.ink.opacity(0.09) : .clear
-        let ink: Color = !enabled ? theme.muted.opacity(0.7)
-            : kind == .primary ? theme.onAccent : kind == .secondary ? theme.ink : theme.muted
+        let fill: Color = !enabled ? theme.ink.opacity(0.05) : kind == .primary ? theme.accent : theme.ink.opacity(0.09)
+        let ink: Color = !enabled ? theme.muted.opacity(0.7) : kind == .primary ? theme.onAccent : theme.ink
         configuration.label
-            .font(.body.weight(.medium)).foregroundStyle(ink).lineLimit(1)
-            .padding(.horizontal, kind == .ghost ? 10 : 16)
-            .frame(maxWidth: wide ? .infinity : nil, minHeight: 44)
-            .background(fill.opacity(configuration.isPressed ? 0.8 : 1), in: RoundedRectangle(cornerRadius: 10))
-            .contentShape(RoundedRectangle(cornerRadius: 10))
+            .font(.body.weight(.semibold)).foregroundStyle(ink).lineLimit(1)
+            .padding(.horizontal, 20)
+            .frame(maxWidth: wide ? .infinity : nil, minHeight: 50)
+            .background(fill.opacity(configuration.isPressed ? 0.8 : 1), in: RoundedRectangle(cornerRadius: 14))
+            .contentShape(RoundedRectangle(cornerRadius: 14))
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
     }

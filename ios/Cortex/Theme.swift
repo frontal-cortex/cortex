@@ -15,7 +15,7 @@ private extension Color {
 }
 
 struct Theme {
-    let panel, sidebar, ink, prose, muted, border, active, accent, link, tag, onAccent: Color
+    let panel, sidebar, ink, prose, muted, border, active, accent, link, tag, onAccent, late: Color
     let face: String?
 
     init(_ settings: Preferences, appearance: Appearance, scheme: ColorScheme) {
@@ -33,6 +33,7 @@ struct Theme {
         accent = requested ?? Color(rgb: dark ? 0x65a5ef : 0x1f66c1)
         link = Color(hex: custom?["blue"])?.mix(with: ink, by: 0.30) ?? Color(rgb: dark ? 0x8eaee0 : 0x3f6db0)
         tag = Color(hex: custom?["green"]) ?? Color(rgb: dark ? 0xb5cdab : 0x315e37)
+        late = Color(hex: custom?["red"]) ?? Color(rgb: dark ? 0xe58a6f : 0xa3401c)
         let rgb = accent.resolve(in: EnvironmentValues())
         onAccent = 0.2126 * rgb.linearRed + 0.7152 * rgb.linearGreen + 0.0722 * rgb.linearBlue > 0.18 ? .black : .white
         face = settings.prose_font

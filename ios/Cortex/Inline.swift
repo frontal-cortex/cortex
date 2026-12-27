@@ -34,6 +34,24 @@ enum Markdown {
 }
 
 extension Markdown {
+    /// The pictures a line shows (`![name](assets/…)`, as the desktop and a
+    /// capture write them), and the line without them.
+    static func pictures(in line: String) -> (text: String, paths: [String]) {
+        guard line.contains("](assets/") else { return (line, []) }
+        var paths: [String] = []
+        var text = ""
+        var rest = line[...]
+        while let found = rest.range(of: #"!\[[^\]]*\]\((assets/[^)\s]+)\)"#, options: .regularExpression) {
+            let whole = rest[found]
+            if let open = whole.range(of: "](") {
+                paths.append(String(whole[open.upperBound...].dropLast()))
+            }
+            text += rest[..<found.lowerBound]
+            rest = rest[found.upperBound...]
+        }
+        return ((text + rest).replacingOccurrences(of: "  ", with: " ").trimmingCharacters(in: .whitespaces), paths)
+    }
+
     enum Block: Equatable {
         case line(Int)
         case code(Int, String, String)

@@ -114,10 +114,14 @@ struct Preferences: Decodable, Equatable {
 struct Server {
     let connection: Connection
     let vaultID: String?
+    /// The computer knows who is asking, not only that the phone was paired.
+    /// It marks a task done only for a person it can name.
+    let person: Bool
 
-    init(connection: Connection, vaultID: String? = nil) {
+    init(connection: Connection, vaultID: String? = nil, person: Bool = false) {
         self.connection = connection
         self.vaultID = vaultID
+        self.person = person
     }
     private static let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
@@ -152,7 +156,7 @@ struct Server {
     func activeVault() async throws -> (server: Server, name: String) {
         struct Capabilities: Decodable {
             let authenticated, needsToken: Bool
-            let vault, vaultId: String?
+            let vault, vaultId, login: String?
         }
         let data = try await request("capabilities")
         guard let info = try? JSONDecoder().decode(Capabilities.self, from: data) else {
@@ -166,7 +170,16 @@ struct Server {
         guard let id = info.vaultId, !id.isEmpty else {
             throw Problem("Update Cortex on the desktop to connect this iPhone to a specific vault.")
         }
-        return (Server(connection: connection, vaultID: id), name)
+        return (Server(connection: connection, vaultID: id, person: info.login != nil), name)
+    }
+
+    /// Where the open vault is on the computer. Tasks and captures name it,
+    /// so neither lands in a vault opened since.
+    func vaultPath() async throws -> String {
+        struct Vault: Decodable { let path: String }
+        let vault: Vault? = try await call("get_vault_info")
+        guard let vault else { throw Problem("Open a vault on the desktop first.") }
+        return vault.path
     }
 
     func call<T: Decodable>(_ name: String, _ args: [String: Any] = [:], timeout: TimeInterval? = nil) async throws -> T {

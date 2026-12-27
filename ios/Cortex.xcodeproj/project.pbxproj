@@ -13,6 +13,8 @@
 		17D0B975284AF761AC978E5B /* Sheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BAD6E0A245A1B8C4DB12527 /* Sheets.swift */; };
 		1A8CFB01C9CEDFB1C044B0B8 /* CortexApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8AB59DE31F1BFE04B990918 /* CortexApp.swift */; };
 		1F2B11F458B485D4F96ACF21 /* Notes.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC0B124760FACE1717E4020F /* Notes.swift */; };
+		29601720A791BD68449AB78D /* Home.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9E5F2FF0A27DB879A2A636E /* Home.swift */; };
+		4001B32870EFA331F3CF6307 /* HomeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87E32E3EEA041B934BBFDBDF /* HomeTests.swift */; };
 		7959264B11F1E0A4168F9066 /* OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = 9231CC7CC66F7944F327AE34 /* OFL.txt */; };
 		8147E83A84101E850BF5C73F /* Ysabeau-VF.ttf in Resources */ = {isa = PBXBuildFile; fileRef = B5BC8F3AE414E07684AD0EA2 /* Ysabeau-VF.ttf */; };
 		9FC345D941212FA7F64FD623 /* Inline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C807BDC4A20279F88E9B7AA /* Inline.swift */; };
@@ -24,6 +26,7 @@
 		DB08614956CDE97B07F5471E /* Reader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CEB56620DC2CE22AB89E688 /* Reader.swift */; };
 		F1870A95D79E01E2BB588889 /* Server.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36DD65EC9CF3B0D2D5D5BDE1 /* Server.swift */; };
 		F80A8E5C63E7F99A07C78292 /* Library.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6BBF5E6835E5F7E170142EF /* Library.swift */; };
+		F8AA0E5731BFFAC29F61EE85 /* Agenda.swift in Sources */ = {isa = PBXBuildFile; fileRef = D44209048E5A56E5362529E1 /* Agenda.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -43,6 +46,7 @@
 		6B9202A895D534D93D1A736D /* CortexTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CortexTests.swift; sourceTree = "<group>"; };
 		6C807BDC4A20279F88E9B7AA /* Inline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Inline.swift; sourceTree = "<group>"; };
 		7BAD6E0A245A1B8C4DB12527 /* Sheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sheets.swift; sourceTree = "<group>"; };
+		87E32E3EEA041B934BBFDBDF /* HomeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeTests.swift; sourceTree = "<group>"; };
 		8C74EC905F4339A0A4E3AABF /* Ysabeau-Italic-VF.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Ysabeau-Italic-VF.ttf"; sourceTree = "<group>"; };
 		9231CC7CC66F7944F327AE34 /* OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = OFL.txt; sourceTree = "<group>"; };
 		9CEB56620DC2CE22AB89E688 /* Reader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Reader.swift; sourceTree = "<group>"; };
@@ -52,18 +56,22 @@
 		B5BC8F3AE414E07684AD0EA2 /* Ysabeau-VF.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Ysabeau-VF.ttf"; sourceTree = "<group>"; };
 		BADFAAC95E1555DAF417BACD /* Voice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Voice.swift; sourceTree = "<group>"; };
 		BC0B124760FACE1717E4020F /* Notes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Notes.swift; sourceTree = "<group>"; };
+		D44209048E5A56E5362529E1 /* Agenda.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Agenda.swift; sourceTree = "<group>"; };
 		DDA94499640E50CF5C7E75E9 /* Workspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Workspace.swift; sourceTree = "<group>"; };
 		E23EFD6E4EA4E72ED1B2E415 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		E6BBF5E6835E5F7E170142EF /* Library.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Library.swift; sourceTree = "<group>"; };
 		EBE2232138D8CEDD4341B7CB /* Cortex.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Cortex.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		F9E5F2FF0A27DB879A2A636E /* Home.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Home.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
 		232030CC7927E93B11970350 /* Cortex */ = {
 			isa = PBXGroup;
 			children = (
+				D44209048E5A56E5362529E1 /* Agenda.swift */,
 				50A50C1F110A931D936F902B /* Assets.xcassets */,
 				A8AB59DE31F1BFE04B990918 /* CortexApp.swift */,
+				F9E5F2FF0A27DB879A2A636E /* Home.swift */,
 				6C807BDC4A20279F88E9B7AA /* Inline.swift */,
 				E6BBF5E6835E5F7E170142EF /* Library.swift */,
 				BC0B124760FACE1717E4020F /* Notes.swift */,
@@ -102,6 +110,7 @@
 			isa = PBXGroup;
 			children = (
 				6B9202A895D534D93D1A736D /* CortexTests.swift */,
+				87E32E3EEA041B934BBFDBDF /* HomeTests.swift */,
 				AE61FA09267BABCDE1E22C27 /* VoiceTests.swift */,
 			);
 			path = Tests;
@@ -206,7 +215,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F8AA0E5731BFFAC29F61EE85 /* Agenda.swift in Sources */,
 				1A8CFB01C9CEDFB1C044B0B8 /* CortexApp.swift in Sources */,
+				29601720A791BD68449AB78D /* Home.swift in Sources */,
 				9FC345D941212FA7F64FD623 /* Inline.swift in Sources */,
 				F80A8E5C63E7F99A07C78292 /* Library.swift in Sources */,
 				1F2B11F458B485D4F96ACF21 /* Notes.swift in Sources */,
@@ -225,6 +236,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B7A0E741D85B838F4AB86FEF /* CortexTests.swift in Sources */,
+				4001B32870EFA331F3CF6307 /* HomeTests.swift in Sources */,
 				B732748632EF684358EB0623 /* VoiceTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -277,6 +289,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Cortex takes a photo to attach to what you capture. It is sent to the computer that holds your vault and not kept on this phone.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Cortex records what you say so the computer that holds your vault can add it to today’s note. Nothing is kept on this phone.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -297,6 +310,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_KEY_NSCameraUsageDescription = "Cortex takes a photo to attach to what you capture. It is sent to the computer that holds your vault and not kept on this phone.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Cortex records what you say so the computer that holds your vault can add it to today’s note. Nothing is kept on this phone.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

@@ -130,8 +130,8 @@ struct Sample: Codable {
 
         ## Today’s focus
         - [x] Walk before breakfast
-        - [ ] Finish the route for [[A weekend in the Alps]]
-        - [ ] Pick up film from the lab
+        - [ ] Finish the route for [[A weekend in the Alps]] @due(\(Journal.day()))
+        - [ ] Pick up film from the lab @due(\(Journal.day(.now.addingTimeInterval(86400))))
 
         ## A thought to keep
         > Leave a little room in the plan for the unexpected.
