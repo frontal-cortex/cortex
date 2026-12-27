@@ -288,16 +288,18 @@ struct CalendarView: View {
         let cell = width / 7
 
         VStack(alignment: .leading, spacing: 8) {
+            // What is showing reads from the leading edge; what moves it is together
+            // at the trailing one, as in the system's own calendar.
             HStack(spacing: 0) {
+                Text(title(picked, mode)).font(.subheadline.weight(.semibold)).foregroundStyle(theme.ink).lineLimit(1).minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if picked != today {
+                    Button("Today") { day = today }.font(.footnote).frame(minHeight: 44).padding(.trailing, 6)
+                }
                 Button { move(picked, mode, by: -1, today: today) } label: { Image(systemName: "chevron.left").frame(width: 40, height: 44) }
                     .accessibilityLabel("Earlier")
-                Text(title(picked, mode)).font(.subheadline.weight(.semibold)).foregroundStyle(theme.ink).lineLimit(1).minimumScaleFactor(0.8)
-                    .frame(maxWidth: .infinity)
                 Button { move(picked, mode, by: 1, today: today) } label: { Image(systemName: "chevron.right").frame(width: 40, height: 44) }
                     .accessibilityLabel("Later")
-                if picked != today {
-                    Button("Today") { day = today }.font(.footnote).frame(minHeight: 44).padding(.leading, 6)
-                }
             }
             .buttonStyle(.plain).foregroundStyle(theme.link)
 
@@ -642,15 +644,15 @@ struct TrackerView: View {
         let (done, expected) = Habits.progress(result.days, today: result.today)
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
+                Text(Habits.title(range: result.range, start: result.start, end: result.end)).font(.subheadline.weight(.semibold))
+                    .foregroundStyle(theme.ink).lineLimit(1).minimumScaleFactor(0.75).frame(maxWidth: .infinity, alignment: .leading)
+                if anchor != nil { Button("Today") { anchor = nil }.font(.footnote).frame(minHeight: 44).padding(.trailing, 6) }
                 Button { anchor = Habits.step(result.anchor, range: result.range, by: -1) } label: {
                     Image(systemName: "chevron.left").frame(width: 40, height: 44)
                 }.accessibilityLabel("Earlier")
-                Text(Habits.title(range: result.range, start: result.start, end: result.end)).font(.subheadline.weight(.semibold))
-                    .foregroundStyle(theme.ink).lineLimit(1).minimumScaleFactor(0.75).frame(maxWidth: .infinity)
                 Button { anchor = Habits.step(result.anchor, range: result.range, by: 1) } label: {
                     Image(systemName: "chevron.right").frame(width: 40, height: 44)
                 }.accessibilityLabel("Later")
-                if anchor != nil { Button("Today") { anchor = nil }.font(.footnote).frame(minHeight: 44).padding(.leading, 6) }
             }
             .buttonStyle(.plain).foregroundStyle(theme.link)
             if expected > 0 {

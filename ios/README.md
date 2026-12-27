@@ -25,11 +25,11 @@ The [iPhone Duo design guidelines](https://developer.apple.com/design/human-inte
 The app opens on **Home**, as the desktop does: the date and a greeting, the task to do next, up to three more under **Also on your list**, and the notes opened last. The house in the toolbar and the **Home** row at the top of the list return to it.
 
 - Tasks are the ones the desktop’s [briefing](../docs/briefings.md) finds in the vault: dated checkboxes such as `- [ ] Renew the domain @due(2026-12-18)` and task notes. Home leads with the same one the desktop would. Late work and today’s come first, and tomorrow’s when there is room.
-- **Add a task** writes a dated checkbox into today’s note. **Write a note** starts a new page.
+- **Add a task** writes a dated checkbox into today’s note; the check mark adds it and the cross cancels, both in the toolbar on the right. **Write a note** starts a new page.
 - **Done** ticks the task where it is written and adds the day it was finished. **Undo** opens it again. The desktop marks a task done only for someone it can name, so this needs a Tailscale sign-in. With a pairing code alone the phone opens the note, where you can tick the box yourself. If the note has edits not yet in its history, the desktop asks before saving a version of it.
 - A task in the journal offers **Not today**, which keeps it off Home on this phone until tomorrow without changing its due date. Open **1 task back tomorrow** under the list to bring it back sooner. **Make my focus** in a task’s menu puts that task first until you unpin it. Both choices stay on this phone.
-- **All tasks** lists everything open: due today, overdue, coming up and tasks with no deadline.
-- Tap a task’s title to read its note. **Back** returns to Home.
+- **All tasks** lists everything open: due today, overdue, coming up and tasks with no deadline. **Back** in the toolbar returns to Home.
+- Tap a task’s title to read its note. **Back** returns to where you opened it from. While there is somewhere to go back to, **Back** takes the place of the sidebar button; **Search** still shows the list.
 
 The weekly review, snoozing for longer, hidden tasks and briefing settings are on the desktop and in the browser.
 

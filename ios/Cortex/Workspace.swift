@@ -130,7 +130,9 @@ final class Workspace {
     var query = ""
     var day = Journal.day()
     var todayPath: String { journal.path(day) }
-    var canGoBack: Bool { !history.isEmpty || underHome }
+    var canGoBack: Bool { !history.isEmpty || underHome || (atHome && allTasks) }
+    /// Home is showing every task, not only today's. Back returns to today's.
+    var allTasks = false
     /// Home has the page's place. The note behind it stays loaded.
     private(set) var atHome = false
     /// The note showing was opened from Home, so Back returns there.
@@ -333,8 +335,10 @@ final class Workspace {
     }
 
     func back() async throws {
+        if atHome, allTasks { allTasks = false; return }
         guard let previous = history.last else {
-            if underHome { showHome() } else { reading = false }
+            // A task opened from the whole list goes back to the whole list.
+            if underHome { let all = allTasks; showHome(); allTasks = all } else { reading = false }
             return
         }
         selected = try await read(previous)
@@ -501,6 +505,7 @@ final class Workspace {
     // MARK: Home
 
     func showHome() {
+        allTasks = false
         atHome = true
         underHome = false
         history = []

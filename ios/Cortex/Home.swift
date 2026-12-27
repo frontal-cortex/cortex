@@ -8,7 +8,6 @@ struct Home: View {
     var lift: CGFloat = 0
     @Environment(Workspace.self) var book
     @Environment(\.cortex) var theme
-    @State private var all = false
     @State private var adding = false
     @State private var returning = false
 
@@ -18,7 +17,7 @@ struct Home: View {
         // the system keeps clear at the top and the foot of the display.
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if all { everything } else { today }
+                if book.allTasks { everything } else { today }
             }
             .frame(maxWidth: 650, alignment: .leading)
             .padding(.horizontal, wide ? 24 : 20).padding(.top, -lift).padding(.bottom, 24)
@@ -86,7 +85,7 @@ struct Home: View {
                 Text(agenda.rows.isEmpty ? (first == nil ? "No deadlines today" : "Coming up") : "Also on your list")
                     .font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
-                Button { all = true } label: {
+                Button { book.allTasks = true } label: {
                     HStack(spacing: 4) {
                         Text("All tasks")
                         Image(systemName: "chevron.right").font(.caption2)
@@ -94,7 +93,7 @@ struct Home: View {
                 }
             }.padding(.top, 20)
             ForEach(agenda.rows) { row($0, in: agenda) }
-            if agenda.crowded { link("See remaining deadlines") { all = true } }
+            if agenda.crowded { link("See remaining deadlines") { book.allTasks = true } }
         }
         if let agenda { postponed(agenda) }
         let notes = book.recentNotes(omit: fresh ? nil : first?.path ?? resume?.path)
@@ -146,7 +145,9 @@ struct Home: View {
                         else { outlined("Done", leading: "checkmark") { finish(first) } }
                     }
                     if simple { outlined("Not today") { book.postpone(first) } }
-                    options(first, in: agenda, hero: true)
+                    // More is at the trailing edge, where it is in every row under this.
+                    Spacer(minLength: 0)
+                    options(first, in: agenda, hero: true).padding(.trailing, -10)
                 } else {
                     solid(fresh ? "Add a task" : "Continue", trailing: "chevron.right") {
                         if fresh { adding = true } else { open(nil, resume) }
@@ -267,15 +268,13 @@ struct Home: View {
     // MARK: All tasks
 
     @ViewBuilder private var everything: some View {
-        Button { all = false } label: {
-            HStack(spacing: 5) {
-                Image(systemName: "chevron.left").font(.caption)
-                Text("Home")
-            }.font(.subheadline).foregroundStyle(theme.muted).frame(minHeight: 44).contentShape(Rectangle())
-        }.accessibilityLabel("Back to Home")
-        Text("All tasks").font(theme.font(34, .largeTitle, bold: true)).accessibilityAddTraits(.isHeader)
-            .padding(.bottom, 6)
-        link("Add a task", leading: "plus") { adding = true }
+        // Back is with the other controls in the toolbar, and adding is at the trailing end.
+        Text("Home").font(.subheadline).foregroundStyle(theme.muted).frame(minHeight: 44)
+        HStack(alignment: .firstTextBaseline) {
+            Text("All tasks").font(theme.font(34, .largeTitle, bold: true)).accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            link("Add a task", leading: "plus") { adding = true }
+        }.padding(.bottom, 6)
         if let done = book.undo { finished(done) }
         if let agenda = book.agenda {
             section("Due today", agenda.dueToday, in: agenda)
@@ -388,13 +387,8 @@ private struct NewTask: View {
     @FocusState private var typing: Bool
 
     var body: some View {
+        NavigationStack {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Button("Cancel") { dismiss() }.frame(minHeight: 44)
-                Spacer()
-                Button("Add") { add() }.fontWeight(.semibold).frame(minHeight: 44)
-                    .disabled(text.trimmed.isEmpty || working)
-            }
             Text("Add a task").font(theme.font(28, .title, bold: true)).accessibilityAddTraits(.isHeader)
             TextField("What needs doing?", text: $text)
                 .focused($typing).submitLabel(.done).onSubmit(add)
@@ -408,9 +402,17 @@ private struct NewTask: View {
                 .font(.footnote).foregroundStyle(theme.muted)
             Spacer(minLength: 0)
         }
-        .padding(20)
+        .padding(.horizontal, 20).padding(.bottom, 20)
         .foregroundStyle(theme.ink)
         .background(theme.panel.ignoresSafeArea())
+        .toolbar {
+            // Both on the trailing side, as in a note being written.
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button("Cancel", systemImage: "xmark") { dismiss() }.disabled(working)
+                Button("Add", systemImage: "checkmark") { add() }.disabled(text.trimmed.isEmpty || working)
+            }
+        }
+        }
         .tint(theme.accent)
         .presentationDetents([.medium, .large])
         .onAppear { typing = true }

@@ -198,13 +198,18 @@ struct Desk: View {
     @ToolbarContentBuilder
     private func bars(wide: Bool, folded: Bool, showList: Bool, showPage: Bool, voicing: Bool) -> some ToolbarContent {
         ToolbarItemGroup(placement: .topBarLeading) {
-            if book.draft == nil && (!wide || !folded) {
+            let back = book.draft == nil && showPage && book.canGoBack
+            // Back takes the list button's place when there is somewhere to go back
+            // to (Search shows the list too). With both and a note's own buttons, the
+            // rail runs out of room on either display, and the system puts Capture
+            // and New note away under a More of its own.
+            if book.draft == nil && (!wide || !folded) && !back {
                 Button(showList ? (wide ? "Hide notes" : "Show note") : "Show notes", systemImage: showList && !wide ? "chevron.right" : "sidebar.left") {
                     if wide { book.hideSidebar.toggle() }
                     else { book.reading.toggle() }
                 }.disabled(showList && book.selected == nil && !book.atHome)
             }
-            if book.draft == nil && showPage && book.canGoBack {
+            if back {
                 Button("Back", systemImage: "chevron.left") {
                     Task { await book.run { try await book.back() } }
                 }.disabled(voicing)
