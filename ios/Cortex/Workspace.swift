@@ -150,8 +150,11 @@ final class Workspace {
     private var visited: [String] = []
     /// A paired phone the computer cannot name opens the note instead.
     var canFinish: Bool { server?.person ?? true }
-    /// The note the list should mark, which is none while Home is showing.
-    var shownPath: String? { atHome ? nil : selected?.path }
+    /// A note that was asked for and has not arrived. The page keeps what it shows until it does.
+    private(set) var opening: String?
+    /// The note the list should mark: the one asked for, from the moment it is
+    /// asked for, and none while Home is showing.
+    var shownPath: String? { opening ?? (atHome ? nil : selected?.path) }
     func recentNotes(omit: String?) -> [Entry] { Agenda.recent(entries, opened: recent + visited, omit: omit) }
     /// The computer serving this vault, as voice reaches it; nil in the sample vault.
     var voiceHost: VoiceHost? { server.map { ServerVoice(server: $0, user: journal.user.slug, collection: journal.isCollection) } }
@@ -313,6 +316,9 @@ final class Workspace {
     }
 
     func open(_ path: String, linked: Bool = false, fromHome: Bool = false) async throws {
+        opening = path
+        // Put down with the note, in one change, or alone when it could not be read.
+        defer { if opening == path { opening = nil } }
         let note = try await read(path)
         if linked, !atHome, let previous = selected?.path, previous != path { history.append(previous) }
         if !linked { history = [] }
@@ -341,6 +347,8 @@ final class Workspace {
             if underHome { let all = allTasks; showHome(); allTasks = all } else { reading = false }
             return
         }
+        opening = previous
+        defer { if opening == previous { opening = nil } }
         selected = try await read(previous)
         history.removeLast()
         revealSelection()

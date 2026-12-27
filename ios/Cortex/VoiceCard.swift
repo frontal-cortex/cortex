@@ -73,30 +73,25 @@ struct VoiceStage: View {
     @State private var lower: CGFloat = 0
     /// The sheet has been pulled, or has grown, up to where the clock and the island are.
     @State private var high = false
-    private static let top: CGFloat = 26, foot: CGFloat = 4, between: CGFloat = 14
+    private static let top: CGFloat = 26, foot: CGFloat = 4, between: CGFloat = 14, side: CGFloat = 24
 
     var body: some View {
         GeometryReader { area in
             // Half a screen, or the lower half of a phone folded flat, takes the smaller drawing.
             let roomy = !sheet && area.size.height >= 460
-            ScrollView {
-                Group {
-                    switch voice.phase {
-                    case .idle: EmptyView()
-                    case .opening, .listening, .paused: listening(roomy).transition(.opacity)
-                    case .writing: writing(roomy).transition(.opacity)
-                    case .working(let title, let heard): working(title, heard, roomy).transition(.opacity)
-                    case .asking(let heard, let steps): asking(heard, steps, roomy).transition(.opacity)
-                    case .result(let outcome): result(outcome, roomy).transition(.opacity)
-                    }
+            Group {
+                switch voice.phase {
+                case .idle: EmptyView()
+                case .opening, .listening, .paused: listening(roomy).transition(.opacity)
+                case .writing: writing(roomy).transition(.opacity)
+                case .working(let title, let heard): working(title, heard, roomy).transition(.opacity)
+                case .asking(let heard, let steps): asking(heard, steps, roomy).transition(.opacity)
+                case .result(let outcome): result(outcome, roomy).transition(.opacity)
                 }
-                .padding(.horizontal, 24)
-                .padding(.top, sheet ? Self.top : 20).padding(.bottom, sheet ? Self.foot : 20)
-                .frame(maxWidth: 440)
-                .frame(maxWidth: .infinity, minHeight: area.size.height)
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: step)
             }
-            .scrollBounceBehavior(.basedOnSize)
+            .padding(.top, sheet ? Self.top : 20).padding(.bottom, sheet ? Self.foot : 20)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: step)
         }
         .overlay(alignment: .topTrailing) { close }
         .preference(key: Fit.self, value: sheet && upper > 0 ? Self.top + upper + Self.between + lower + Self.foot : 0)
@@ -216,7 +211,7 @@ struct VoiceStage: View {
         @Bindable var voice = voice
         let sub = voice.answering ? "Your answer goes to Claude."
             : voice.assisted ? "Claude takes it from there. Start with “note” to only save the words." : "It goes to \(voice.place)."
-        return column(nil, voice.answering ? "Type your answer" : "Write it down", voice.notice ?? sub, roomy) {
+        return column(nil, voice.answering ? "Type your answer" : "Write it down", voice.notice ?? sub, roomy, latest: true) {
             TextField(voice.assisted ? "A thought, a question, something to do" : "A thought, a reminder, a caption", text: $voice.draft, axis: .vertical)
                 .lineLimit(2...6).focused($typing)
                 .padding(.horizontal, 12).padding(.vertical, 11)
@@ -327,7 +322,7 @@ struct VoiceStage: View {
         let named = steps.first { $0.hasPrefix("Asking ") }
         let doing = steps.filter { $0 != named }
         return column(.busy, named ?? "Asking Claude",
-                      doing.isEmpty ? "This can take a minute. It carries on if you put this away or leave the app." : nil, roomy) {
+                      doing.isEmpty ? "This can take a minute. It carries on if you put this away or leave the app." : nil, roomy, latest: true) {
             VStack(spacing: roomy ? 14 : 10) {
                 if !heard.isEmpty { quote(heard, roomy) }
                 if !doing.isEmpty {
@@ -360,7 +355,7 @@ struct VoiceStage: View {
     @ViewBuilder private func result(_ outcome: Voice.Outcome, _ roomy: Bool) -> some View {
         let mark: Orb.Mark = outcome.tone == .done ? .done : outcome.tone == .problem ? .problem : .info
         if let draft = voice.fixing, let capture = outcome.capture {
-            column(nil, "Fix what was heard", "The line in \(voice.place) is replaced.", roomy) {
+            column(nil, "Fix what was heard", "The line in \(voice.place) is replaced.", roomy, latest: true) {
                 TextField("What you said", text: Binding(get: { draft }, set: { voice.fixing = $0 }), axis: .vertical)
                     .lineLimit(1...4).focused($typing).submitLabel(.done)
                     .padding(.horizontal, 12).padding(.vertical, 11)
@@ -436,35 +431,47 @@ struct VoiceStage: View {
 
     /// The one shape every state has: a mark, what it says, what it is about, the actions.
     private func column<Middle: View, Actions: View>(
-        _ mark: Orb.Mark?, _ title: String, _ sub: String?, _ roomy: Bool, long: Bool = false,
+        _ mark: Orb.Mark?, _ title: String, _ sub: String?, _ roomy: Bool, long: Bool = false, latest: Bool = false,
         @ViewBuilder middle: () -> Middle, @ViewBuilder actions: () -> Actions
     ) -> some View {
         VStack(spacing: 0) {
             Spacer(minLength: 0)
-            VStack(spacing: 0) {
-            if let mark { Orb(mark: mark, size: roomy ? 64 : 40).padding(.bottom, roomy ? 18 : 10) }
-            VStack(spacing: 4) {
-                // An answer is a sentence, not a label: it is set smaller and read in full.
-                Text(title).font(theme.font(long ? (roomy ? 24 : 20) : (roomy ? 30 : 23), .title2, bold: true)).foregroundStyle(theme.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let sub {
-                    Text(sub).font(roomy || long ? .body : .subheadline).foregroundStyle(long ? theme.prose : theme.muted)
-                        .lineLimit(long ? nil : 4)
-                        .fixedSize(horizontal: false, vertical: true)
+            // What it says is as tall as it is while there is room for it. With
+            // less room than that (a long answer, large text, a keyboard) it
+            // scrolls, and the actions under it stay where they are.
+            Reading(latest: latest) {
+                VStack(spacing: 0) {
+                    if let mark { Orb(mark: mark, size: roomy ? 64 : 40).padding(.bottom, roomy ? 18 : 10) }
+                    VStack(spacing: 4) {
+                        // An answer is a sentence, not a label: it is set smaller and read in full.
+                        Text(title).font(theme.font(long ? (roomy ? 24 : 20) : (roomy ? 30 : 23), .title2, bold: true)).foregroundStyle(theme.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let sub {
+                            Text(sub).font(roomy || long ? .body : .subheadline).foregroundStyle(long ? theme.prose : theme.muted)
+                                .lineLimit(long ? nil : 4)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .multilineTextAlignment(.center)
+                    .accessibilityElement(children: .combine)
+                    middle().padding(.top, roomy ? 26 : 14)
                 }
+                .padding(.horizontal, Self.side)
+                .frame(maxWidth: 440)
+                .frame(maxWidth: .infinity)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { upper = $0 }
             }
-            .multilineTextAlignment(.center)
-            .accessibilityElement(children: .combine)
-            middle().padding(.top, roomy ? 26 : 14)
-            }
-            .frame(maxWidth: .infinity)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { upper = $0 }
+            .frame(maxHeight: upper > 0 ? upper.rounded(.up) : nil)
+            // It has the room before the gaps around it do.
+            .layoutPriority(1)
             // A sheet's actions stay at its foot however little is above them.
             if sheet { Spacer(minLength: Self.between) } else { Color.clear.frame(height: roomy ? 30 : 16) }
             VStack(spacing: 0) {
                 HStack(spacing: 10) { actions() }
                 fuse.frame(height: 2).padding(.top, 10)
             }
+            .padding(.horizontal, Self.side)
+            .frame(maxWidth: 440)
             .frame(maxWidth: .infinity)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { lower = $0 }
             if !sheet { Spacer(minLength: 0) }
@@ -678,15 +685,18 @@ final class Reach: NSObject, UIGestureRecognizerDelegate {
                 return
             }
             voice.held = false
+            // A computer that cannot hear turned this into typing while it was held.
+            // What is typed takes a photo or a file as well, so one let go on is still opened.
+            let typed = voice.phase == .writing
             // Something else came up while it was held (no computer, no microphone): that is shown.
-            guard voice.phase == .listening || voice.phase == .opening else { return }
+            guard voice.phase == .listening || voice.phase == .opening || typed else { return }
             switch chosen {
-            case .keyboard: voice.write()
+            case .keyboard: if !typed { voice.write() }
             case .camera: ask(.camera, of: voice)
             case .photos: ask(.photos, of: voice)
             case .file: ask(.file, of: voice)
             // Let go on the button: said and done. Anywhere else, it keeps listening.
-            case nil: if home, hold.state == .ended { Task { await voice.finish() } }
+            case nil: if home, hold.state == .ended, !typed { Task { await voice.finish() } }
             }
         default: break
         }
@@ -767,6 +777,42 @@ struct ReachChoices: View {
     private var clock: String {
         let seconds = Int(voice.meter.seconds)
         return String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+}
+
+/// What a stage says, in a room that may be shorter than it is. Then it
+/// scrolls, and fades out at an edge it runs on past, so it is seen to go on.
+private struct Reading<Content: View>: View {
+    /// The end of it is the part to see: the latest thing Claude is doing, the words being typed.
+    let latest: Bool
+    @ViewBuilder let content: Content
+    @State private var above = false
+    @State private var below = false
+    @State private var place = ScrollPosition()
+
+    var body: some View {
+        ScrollView { content }
+            .scrollPosition($place)
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicatorsFlash(onAppear: true)
+            .defaultScrollAnchor(latest ? .bottom : nil)
+            .onScrollGeometryChange(for: [Bool].self) { at in
+                [at.contentOffset.y > 1, at.contentOffset.y + at.containerSize.height < at.contentSize.height - 1]
+            } action: { _, hidden in
+                above = hidden[0]
+                below = hidden[1]
+            }
+            // A keyboard coming or going, or one more line, leaves the end where it was: in sight.
+            .onScrollGeometryChange(for: [CGFloat].self) { [$0.containerSize.height, $0.contentSize.height] } action: { _, _ in
+                if latest { place.scrollTo(edge: .bottom) }
+            }
+            .mask {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.black.opacity(above ? 0 : 1), .black], startPoint: .top, endPoint: .bottom).frame(height: 18)
+                    Color.black
+                    LinearGradient(colors: [.black, .black.opacity(below ? 0 : 1)], startPoint: .top, endPoint: .bottom).frame(height: 18)
+                }
+            }
     }
 }
 

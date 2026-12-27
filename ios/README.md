@@ -46,7 +46,7 @@ The capture button in the toolbar (a microphone with a plus) takes a thought, a 
 
 The desktop turns speech into words with the model chosen in its **Settings → Voice**. If your daily notes are kept in a collection, a captured line goes to the journal folder (`notes/journal`) instead, as it does on the desktop, and capture says so.
 
-On a closed phone, capture is a sheet that comes up from the foot of the screen, as tall as what it shows; pulled or grown up to the clock and the island, it keeps clear of them. Swipe it down to cancel a recording or put a result away. On an open phone the page beside the list becomes capture until you close it, and the list and the other toolbar buttons wait while it is listening.
+On a closed phone, capture is a sheet that comes up from the foot of the screen, as tall as what it shows; pulled or grown up to the clock and the island, it keeps clear of them. An answer too long for the screen scrolls above its buttons, which stay at the foot; so does anything else that runs out of room, as under a keyboard or at the largest text sizes. Swipe it down to cancel a recording or put a result away. On an open phone the page beside the list becomes capture until you close it, and the list and the other toolbar buttons wait while it is listening.
 
 - Cortex’s own spoken commands (“mark the report done”, “snooze that”) and the briefing are on the desktop and in the browser ([voice.md](../docs/voice.md)). Here such a sentence goes to the assistant, or is saved as a line when the assistant is off.
 - The assistant needs [Claude Code](https://claude.com/claude-code) installed and signed in on the desktop, and a phone the desktop knows by its Tailscale sign-in. A phone connected with a pairing code only saves lines.
@@ -97,5 +97,7 @@ ios/test-server.sh
 The script uses a temporary home, an isolated starter vault, a fresh code and a dynamically allocated loopback port. It stops the host and removes the fixture on exit.
 
 To try voice in a simulator without speaking, launch a debug build with `-CortexVoiceFixture <file>`, where the file holds 16 kHz, 16-bit mono samples (`say -o said.wav --data-format=LEI16@16000 "…"` and strip the header). The recording is played in place of the microphone. The host must be built with `--features voice` and have a model installed.
+
+To look at capture with no request made, launch a debug build with `-CortexStage answer` (a long answer with a question), `-CortexStage steps` (Claude at work) or `-CortexStage listening` (the open microphone, with no sound).
 
 To make a request with no hand on the device, launch a debug build with `-CortexAsk "<words>"`: they are sent as if typed, once the vault is connected. On a phone, `xcrun devicectl device process launch --device <id> --console com.cortex.duo -- -assistantModel haiku -CortexAsk "…"` does it on a cheaper model for that launch only, and `xcrun devicectl device capture screenshot` shows what the phone shows, island included.

@@ -11,16 +11,32 @@ struct Library: View {
     @State private var finding = false
     @State private var searchError: String?
     @FocusState private var focus: Bool
+    /// The group each note was last pressed in. A note listed in more than one
+    /// stays marked where it was pressed, so the list does not leave for its other row.
+    @State private var pressed: [String: String] = [:]
 
     private var isToday: Bool { book.shownPath == book.todayPath }
+    /// Home is marked until a note is asked for, not until it arrives.
+    private var onHome: Bool { book.atHome && book.shownPath == nil }
     private var selectedRow: String? {
         guard let path = book.shownPath else { return book.atHome ? "home" : nil }
         if !book.query.trimmed.isEmpty { return "search-" + path }
+        if let group = pressed[path], stands(group, path) { return group + "-" + path }
         if isToday { return "today" }
         if !book.collapsed.contains("recent"), book.recent.contains(path) { return "recent-" + path }
         if !book.collapsed.contains("favorites"), book.favorites.contains(path) { return "favorites-" + path }
         if !book.collapsed.contains("notes") { return "note-" + path }
         return nil
+    }
+
+    /// Whether the group a row was pressed in still lists the note.
+    private func stands(_ group: String, _ path: String) -> Bool {
+        switch group {
+        case "recent": !book.collapsed.contains("recent") && book.recent.contains(path)
+        case "favorites": !book.collapsed.contains("favorites") && book.favorites.contains(path)
+        case "note": !book.collapsed.contains("notes")
+        default: false
+        }
     }
 
     var body: some View {
@@ -71,11 +87,11 @@ struct Library: View {
                                 Spacer()
                             }.padding(.horizontal, 10).frame(minHeight: 44).contentShape(Rectangle())
                         }
-                        .background(book.atHome ? theme.active : .clear, in: RoundedRectangle(cornerRadius: 6))
+                        .background(onHome ? theme.active : .clear, in: RoundedRectangle(cornerRadius: 6))
                         .overlay(alignment: .leading) {
-                            if book.atHome { Capsule().fill(theme.accent).frame(width: 3).padding(.vertical, 7) }
+                            if onHome { Capsule().fill(theme.accent).frame(width: 3).padding(.vertical, 7) }
                         }
-                        .accessibilityAddTraits(book.atHome ? .isSelected : [])
+                        .accessibilityAddTraits(onHome ? .isSelected : [])
                         .id("home")
                         Button {
                             focus = false
@@ -221,6 +237,7 @@ struct Library: View {
         let starred = book.favorites.contains(entry.path)
         return Button {
             focus = false
+            pressed[entry.path] = group
             Task { await book.run { try await book.open(entry.path) } }
         } label: {
             HStack(spacing: 8) {

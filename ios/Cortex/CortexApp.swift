@@ -76,6 +76,8 @@ struct Desk: View {
     @State private var panes = Panes()
     /// What the assistant is on is kept in sight, and followed, after the app is left.
     @State private var errands = Errands()
+    /// The computer has taken long enough over something to say so.
+    @State private var slow = false
 
     /// How the panes stand now, for something that asks later than this view was drawn.
     private final class Panes { var wide = false }
@@ -165,10 +167,21 @@ struct Desk: View {
             .navigationBarTitleDisplayMode(.inline)
             .background(theme.panel.ignoresSafeArea())
         }
-        .disabled(book.busy)
+        // Nothing else is started while the computer answers, and nothing shows it.
+        // Disabling the stack here greyed the list, the page and every toolbar button
+        // for the length of each answer: a flash across all three when a note opens.
+        // The toolbar is not reached by this, so its buttons wait in `atRest`.
+        .allowsHitTesting(!book.busy)
         .foregroundStyle(theme.ink)
         .overlay(alignment: .top) {
-            if book.busy { ProgressView().padding(6).background(.regularMaterial, in: Capsule()) }
+            if slow { ProgressView().padding(6).background(.regularMaterial, in: Capsule()) }
+        }
+        // Only a wait long enough to wonder about is shown.
+        .task(id: book.busy) {
+            slow = false
+            guard book.busy else { return }
+            try? await Task.sleep(for: .milliseconds(400))
+            if !Task.isCancelled { slow = book.busy }
         }
         .overlay {
             if reach.active { ReachChoices().transition(.opacity) }
@@ -221,7 +234,7 @@ struct Desk: View {
             if book.draft == nil {
                 let note = showPage && !book.atHome ? book.selected : nil
                 if let note {
-                    Button("Edit note", systemImage: "pencil") { book.edit(note) }.disabled(voicing)
+                    Button("Edit note", systemImage: "pencil") { atRest { book.edit(note) } }.disabled(voicing)
                 }
                 options(note).disabled(voicing && voice.busy)
             }
@@ -234,8 +247,10 @@ struct Desk: View {
         if book.draft == nil {
             ToolbarItemGroup(placement: .bottomBar) {
                 Button("Home", systemImage: "house") {
-                    voice.close()
-                    book.showHome()
+                    atRest {
+                        voice.close()
+                        book.showHome()
+                    }
                 }.disabled(voice.busy)
                 Spacer()
                 Button("Today", systemImage: "calendar") {
@@ -244,18 +259,24 @@ struct Desk: View {
                 }.disabled(voice.busy)
                 Spacer()
                 Button("Search", systemImage: "magnifyingglass") {
-                    voice.close()
-                    book.hideSidebar = false
-                    if !wide { book.reading = false }
-                    book.searchRequested = true
+                    atRest {
+                        voice.close()
+                        book.hideSidebar = false
+                        if !wide { book.reading = false }
+                        book.searchRequested = true
+                    }
                 }.disabled(voice.busy)
                 Spacer()
                 VoiceButton()
                 Spacer()
-                Button("New note", systemImage: "square.and.pencil") { book.edit(nil) }.disabled(voice.busy)
+                Button("New note", systemImage: "square.and.pencil") { atRest { book.edit(nil) } }.disabled(voice.busy)
             }
         }
     }
+
+    /// Does it unless the computer is still answering, as the list and the page do.
+    /// A toolbar button waits for that without being greyed.
+    private func atRest(_ action: () -> Void) { if !book.busy { action() } }
 
     /// Whether the capture sheet is up: one column, nothing held, no note being written.
     private func sheetUp(_ wide: Bool) -> Binding<Bool> {
@@ -309,12 +330,12 @@ struct Desk: View {
                 Button("Refresh", systemImage: "arrow.clockwise") { Task { await book.run { try await book.refresh() } } }
                 AppearanceMenu()
                 AssistantMenu()
-                Button(book.server == nil ? "Connect to desktop" : "Server", systemImage: "desktopcomputer") { book.panel = .connection }
+                Button(book.server == nil ? "Connect to desktop" : "Server", systemImage: "desktopcomputer") { atRest { book.panel = .connection } }
             }
             if let note {
                 Section {
                     Button(book.server == nil ? "Delete sample note" : "Move to Trash", systemImage: "trash", role: .destructive) {
-                        removing = note
+                        atRest { removing = note }
                     }
                 }
             }

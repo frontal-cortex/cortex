@@ -504,7 +504,27 @@ final class Voice {
     /// How long a microphone may take to open (a permission prompt left unanswered).
     @ObservationIgnored var patience = 30.0
 
-    init(ear: Ear) { self.ear = ear }
+    init(ear: Ear) {
+        self.ear = ear
+        #if DEBUG
+        // A long answer, a long list of steps or the open microphone to look at, with no
+        // request made (launch argument `-CortexStage answer`, `steps` or `listening`).
+        let said = "Tell me at length how a sourdough starter is fed, why it is kept warm and what to do when it smells sharp. Take your time."
+        switch UserDefaults.standard.string(forKey: "CortexStage") {
+        case "answer":
+            phase = .result(Outcome(
+                tone: .info, title: "A starter is fed by throwing most of it away and stirring equal weights of flour and water into what is left, once a day on the counter.",
+                detail: String(repeating: "It is kept warm because the yeast and the bacteria in it work fastest a little above room temperature, and a cold one rises slowly and tastes flat. A sharp smell means it is hungry, so feed it sooner or keep more of it. ", count: 3)
+                    + "Would you like this kept as a note?",
+                heard: said, action: .speak("Answer"), typeable: true, stays: true))
+        case "steps":
+            phase = .asking(heard: said, steps: ["Asking Claude Haiku", "Searching the notes for sourdough", "Reading notes/kitchen/Bread.md",
+                                                 "Searching the web for feeding ratios", "Writing notes/kitchen/Starter.md"])
+        case "listening": phase = .listening
+        default: break
+        }
+        #endif
+    }
 
     /// The assistant is working on a request that has been put out of sight.
     /// It goes on, the rest of the app is free, and the answer brings the card back.

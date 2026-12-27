@@ -85,6 +85,33 @@ final class CortexTests: XCTestCase {
         }
     }
 
+    /// Asking for a note moves the list's mark, and a note that does not arrive
+    /// gives the mark back. Nothing else about the page changes for the asking.
+    @MainActor
+    func testListMarksTheNoteAskedFor() async {
+        final class Seen: @unchecked Sendable { var moved = false }
+        let book = Workspace()
+        book.showHome()
+        XCTAssertNil(book.shownPath)
+        let seen = Seen()
+        withObservationTracking { _ = book.shownPath } onChange: { seen.moved = true }
+        // Nothing is loaded here, so the note cannot be read.
+        do {
+            try await book.open("notes/missing.md")
+            XCTFail("Opened a note that is not there")
+        } catch {}
+        XCTAssertTrue(seen.moved)
+        XCTAssertNil(book.opening)
+        XCTAssertNil(book.shownPath)
+        XCTAssertTrue(book.atHome)
+        XCTAssertNil(book.selected)
+        // Going through `run`, the failure is reported and nothing is left waiting.
+        await book.run { try await book.open("notes/missing.md") }
+        XCTAssertNotNil(book.error)
+        XCTAssertFalse(book.busy)
+        XCTAssertNil(book.opening)
+    }
+
     @MainActor
     func testDraftLivesOutsideReaderLayout() {
         let book = Workspace()
@@ -162,6 +189,26 @@ final class CortexTests: XCTestCase {
         XCTAssertFalse(workspace.atHome)
         XCTAssertFalse(workspace.canGoBack)
         XCTAssertEqual(workspace.selected?.path, "notes/welcome.md")
+        // Only the page waits for a note. The list marks it from the moment it is
+        // asked for, and the page keeps what it shows until the note arrives.
+        workspace.showHome()
+        let asked = Task { @MainActor in try await workspace.open("notes/welcome.md") }
+        await Task.yield()
+        XCTAssertEqual(workspace.opening, "notes/welcome.md")
+        XCTAssertEqual(workspace.shownPath, "notes/welcome.md")
+        XCTAssertTrue(workspace.atHome)
+        XCTAssertFalse(workspace.busy)
+        try await asked.value
+        XCTAssertNil(workspace.opening)
+        XCTAssertFalse(workspace.atHome)
+        XCTAssertEqual(workspace.shownPath, "notes/welcome.md")
+        // A note that cannot be read leaves the mark on the one showing.
+        do {
+            try await workspace.open("notes/broken.md")
+            XCTFail("Opened a note that cannot be read")
+        } catch {}
+        XCTAssertNil(workspace.opening)
+        XCTAssertEqual(workspace.shownPath, "notes/welcome.md")
         let revision = workspace.revision
         try await workspace.refresh()
         XCTAssertGreaterThan(workspace.revision, revision)
