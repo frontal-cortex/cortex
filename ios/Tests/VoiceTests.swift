@@ -41,6 +41,41 @@ private final class Computer: VoiceHost {
     var place = "today’s note"
     var files: [String] = []
     var refusing: String?
+    /// The assistant is on this computer.
+    var able = false
+    var asked: [Assistant.Request] = []
+    /// What the assistant reports, one batch for each time it is asked.
+    var script: [[Assistant.Event]] = []
+    var turnedAway: String?
+    var dropping = 0
+    var stopped: [String] = []
+    var reverted: [String] = []
+    var stuckUndo: String?
+
+    func helper() async throws -> Bool { able }
+    func ask(_ request: Assistant.Request) async throws -> String {
+        if let turnedAway { throw Problem(turnedAway) }
+        asked.append(request)
+        return "a\(asked.count)"
+    }
+    func follow(_ id: String, after: Int) async throws -> Assistant.Progress {
+        if dropping > 0 {
+            dropping -= 1
+            throw Problem("The request timed out.")
+        }
+        if script.isEmpty {
+            // Nothing new, until it is stopped.
+            guard stopped.contains(id) else { return Assistant.Progress(events: [], next: after) }
+            return Assistant.Progress(events: [Assistant.Event(kind: "done", error: false, say: "Stopped.", changed: ["notes/research/flights.md"], undo: true, cancelled: true)], next: after + 1)
+        }
+        let batch = script.removeFirst()
+        return Assistant.Progress(events: batch, next: after + batch.count)
+    }
+    func stop(_ id: String) async throws { stopped.append(id) }
+    func revert(_ id: String) async throws {
+        if let stuckUndo { throw Problem(stuckUndo) }
+        reverted.append(id)
+    }
 
     func status() async throws -> VoiceStatus { state }
     func transcribe(_ samples: [Float]) async throws -> Transcript {
@@ -78,7 +113,22 @@ final class VoiceTests: XCTestCase {
         voice.host = { computer }
         // A result that closes by itself would end a test early.
         voice.closesByItself = false
+        // Whatever this machine has switched on is not what is tested.
+        voice.assistant = { nil }
+        voice.between = { await Task.yield() }
         return (voice, mic, computer)
+    }
+
+    /// A phone with the assistant on, and a computer that has it.
+    private func assisted() -> (Voice, Mic, Computer) {
+        let (voice, mic, computer) = rig()
+        voice.assistant = { "opus" }
+        computer.able = true
+        return (voice, mic, computer)
+    }
+
+    private func done(_ say: String, question: String? = nil, note: String? = nil, changed: [String] = [], undo: Bool = false) -> Assistant.Event {
+        Assistant.Event(kind: "done", error: false, say: say, question: question, note: note, changed: changed, undo: undo)
     }
 
     private func outcome(_ voice: Voice, file: StaticString = #filePath, line: UInt = #line) -> Voice.Outcome {
@@ -558,5 +608,372 @@ final class VoiceTests: XCTestCase {
         waits[0].resume()
         for _ in 0..<5 { await Task.yield() }
         XCTAssertTrue(voice.open)
+    }
+
+    // ── The assistant ───────────────────────────────────────────────────────
+
+    func testWhatIsSaidGoesToTheAssistant() async {
+        let (voice, _, computer) = assisted()
+        var refreshed = 0
+        voice.changed = { refreshed += 1 }
+        computer.says = Transcript(text: " Find the cheapest flights to Houston ", speech: true)
+        computer.script = [
+            [Assistant.Event(kind: "session", id: "s-1"), Assistant.Event(kind: "step", text: "Asking Claude Opus 5.6")],
+            [Assistant.Event(kind: "step", text: "Searching the web: flights to Houston")],
+            [done("The cheapest is 412 euros with one stop. I wrote up three options.", note: "notes/research/flights.md", changed: ["notes/research/flights.md"], undo: true)],
+        ]
+        await voice.start()
+        // The computer is asked as the microphone opens: the card says so a moment later.
+        while !voice.assisted { await Task.yield() }
+        await voice.finish()
+        XCTAssertEqual(computer.asked.map(\.text), ["Find the cheapest flights to Houston"])
+        XCTAssertEqual(computer.asked[0].model, "opus")
+        XCTAssertNil(computer.asked[0].session)
+        // Nothing is written by the phone: what to do with it is the assistant's.
+        XCTAssertTrue(computer.lines.isEmpty)
+        let answer = outcome(voice)
+        XCTAssertEqual(answer.tone, .done)
+        XCTAssertEqual(answer.title, "The cheapest is 412 euros with one stop.")
+        XCTAssertEqual(answer.detail, "I wrote up three options.")
+        XCTAssertEqual(answer.heard, "Find the cheapest flights to Houston")
+        XCTAssertEqual(answer.note, "notes/research/flights.md")
+        XCTAssertEqual(answer.request, "a1")
+        XCTAssertNil(answer.capture)
+        // An answer is read: it does not close under the reader.
+        XCTAssertTrue(answer.stays)
+        XCTAssertEqual(refreshed, 1)
+    }
+
+    func testAnAnswerDoesNotCloseByItself() async {
+        let (voice, _, computer) = assisted()
+        voice.closesByItself = true
+        computer.script = [[done("It is Sunday.")]]
+        await voice.start()
+        await voice.finish()
+        XCTAssertNil(voice.closing)
+        XCTAssertEqual(outcome(voice).title, "It is Sunday.")
+    }
+
+    func testWhatItIsDoingIsShown() async {
+        let (voice, _, computer) = assisted()
+        computer.script = [[Assistant.Event(kind: "step", text: "Asking Claude Opus 5.6"), Assistant.Event(kind: "step", text: "Looking through your notes")]]
+        await voice.start()
+        let asking = Task { await voice.finish() }
+        while computer.script.count == 1 || voice.phase == .listening { await Task.yield() }
+        for _ in 0..<5 { await Task.yield() }
+        XCTAssertEqual(voice.phase, .asking(heard: "Water the garden", steps: ["Asking Claude Opus 5.6", "Looking through your notes"]))
+        XCTAssertTrue(voice.busy)
+        // A second press does not throw the request away.
+        await voice.press()
+        XCTAssertTrue(computer.stopped.isEmpty)
+        // Stop ends it, and what it had written is reported with its Undo.
+        voice.stop()
+        await asking.value
+        XCTAssertEqual(computer.stopped, ["a1"])
+        let stopped = outcome(voice)
+        XCTAssertEqual(stopped.title, "Stopped")
+        XCTAssertEqual(stopped.detail, "What it had already written was kept.")
+        XCTAssertEqual(stopped.request, "a1")
+    }
+
+    func testANoteSaidOnPurposeIsOnlySaved() async {
+        let (voice, _, computer) = assisted()
+        computer.says = Transcript(text: "Note that the garden needs water", speech: true)
+        await voice.start()
+        await voice.finish()
+        XCTAssertTrue(computer.asked.isEmpty)
+        XCTAssertEqual(computer.lines.map(\.text), ["The garden needs water"])
+        XCTAssertEqual(outcome(voice).title, "Saved to today’s note")
+        // Typed the same way, it is saved as typed.
+        voice.write()
+        voice.draft = "note: door code 4417"
+        await voice.saveTyped()
+        XCTAssertTrue(computer.asked.isEmpty)
+        XCTAssertEqual(computer.lines.count, 2)
+        // Anything else typed is a request.
+        computer.script = [[done("Done.")]]
+        voice.write()
+        voice.draft = "What is due this week?"
+        await voice.saveTyped()
+        XCTAssertEqual(computer.asked.map(\.text), ["What is due this week?"])
+        XCTAssertEqual(computer.lines.count, 2)
+    }
+
+    func testSwitchedOffHereEverythingIsSaved() async {
+        let (voice, _, computer) = assisted()
+        voice.assistant = { nil }
+        await voice.start()
+        XCTAssertFalse(voice.assisted)
+        await voice.finish()
+        XCTAssertTrue(computer.asked.isEmpty)
+        XCTAssertEqual(computer.lines.map(\.text), ["Water the garden"])
+    }
+
+    func testAComputerWithoutTheAssistantSaves() async {
+        let (voice, _, computer) = assisted()
+        computer.able = false
+        await voice.start()
+        await voice.finish()
+        XCTAssertFalse(voice.assisted)
+        XCTAssertTrue(computer.asked.isEmpty)
+        XCTAssertEqual(computer.lines.map(\.text), ["Water the garden"])
+    }
+
+    func testAPhoneThatIsNotSignedInSaves() async {
+        let (voice, _, computer) = assisted()
+        computer.turnedAway = "Sign in on this device to use the assistant."
+        await voice.start()
+        await voice.finish()
+        XCTAssertEqual(computer.lines.map(\.text), ["Water the garden"])
+        XCTAssertEqual(outcome(voice).title, "Saved to today’s note")
+        XCTAssertFalse(voice.assisted)
+    }
+
+    func testWhatTheAssistantCouldNotDoCanStillBeKept() async {
+        let (voice, _, computer) = assisted()
+        computer.script = [[Assistant.Event(kind: "done", error: true, say: "The assistant could not finish. Check that Claude Code is signed in and within its usage limits.")]]
+        await voice.start()
+        voice.add(Attachment(name: "Photo.jpg", data: Data([1])))
+        await voice.finish()
+        let failed = outcome(voice)
+        XCTAssertEqual(failed.tone, .problem)
+        XCTAssertEqual(failed.title, "The assistant could not do that")
+        XCTAssertEqual(failed.action?.label, "Save as a note")
+        XCTAssertTrue(computer.lines.isEmpty)
+        await voice.perform(failed.action!)
+        XCTAssertEqual(computer.lines.map(\.line), ["Water the garden ![Photo.jpg](assets/1-Photo.jpg)"])
+        // The photo was sent once.
+        XCTAssertEqual(computer.files, ["Photo.jpg"])
+    }
+
+    func testAPhotoGoesWithTheRequest() async {
+        let (voice, _, computer) = assisted()
+        computer.says = Transcript(text: "", speech: false)
+        computer.script = [[done("That looks like about 600 calories.")]]
+        await voice.start()
+        voice.add(Attachment(name: "Photo.jpg", data: Data([1])))
+        await voice.finish()
+        XCTAssertEqual(computer.asked.map(\.attached), [["assets/1-Photo.jpg"]])
+        XCTAssertEqual(computer.asked[0].text, "")
+        XCTAssertTrue(voice.attachments.isEmpty)
+        XCTAssertNil(outcome(voice).heard)
+    }
+
+    func testWhatIsSaidAfterAQuestionIsTheAnswer() async {
+        let (voice, _, computer) = assisted()
+        var clock = Date(timeIntervalSince1970: 1_800_000_000)
+        voice.now = { clock }
+        computer.script = [[Assistant.Event(kind: "session", id: "s-1")], [done("I can log that.", question: "How much did the rice weigh?")]]
+        await voice.start()
+        await voice.finish()
+        let question = outcome(voice)
+        XCTAssertEqual(question.tone, .info)
+        XCTAssertEqual(question.title, "How much did the rice weigh?")
+        XCTAssertEqual(question.detail, "I can log that.")
+        XCTAssertEqual(question.action, .speak("Answer"))
+        XCTAssertTrue(question.typeable)
+        XCTAssertTrue(voice.answering)
+        // Even words that would otherwise only be saved.
+        computer.says = Transcript(text: "Note that it was 200 grams", speech: true)
+        computer.script = [[done("Logged, 260 calories.")]]
+        await voice.perform(question.action!)
+        await voice.finish()
+        XCTAssertEqual(computer.asked.map(\.text), ["Water the garden", "Note that it was 200 grams"])
+        XCTAssertEqual(computer.asked[1].session, "s-1")
+        XCTAssertFalse(voice.answering)
+        XCTAssertTrue(computer.lines.isEmpty)
+        // A while later it is a new conversation.
+        clock += Assistant.sameTalk + 1
+        computer.says = Transcript(text: "And tomorrow?", speech: true)
+        computer.script = [[done("Nothing yet.")]]
+        await voice.start()
+        await voice.finish()
+        XCTAssertNil(computer.asked[2].session)
+    }
+
+    func testAClosedQuestionIsNotWaitingForItsAnswer() async {
+        let (voice, _, computer) = assisted()
+        computer.script = [[done("I can log that.", question: "How much did the rice weigh?")]]
+        await voice.start()
+        await voice.finish()
+        voice.cancel()
+        XCTAssertFalse(voice.answering)
+        computer.says = Transcript(text: "Note that the garden needs water", speech: true)
+        await voice.start()
+        await voice.finish()
+        XCTAssertEqual(computer.asked.count, 1)
+        XCTAssertEqual(computer.lines.map(\.text), ["The garden needs water"])
+    }
+
+    func testCallingItByNameIsNotPartOfTheRequest() async {
+        let (voice, _, computer) = assisted()
+        computer.says = Transcript(text: "Hey Claude, why is the sky blue?", speech: true)
+        computer.script = [[done("Because air scatters blue light most.")]]
+        await voice.start()
+        await voice.finish()
+        XCTAssertEqual(computer.asked.map(\.text), ["Why is the sky blue?"])
+        XCTAssertEqual(Capture.asked("Claude"), "Claude")
+        XCTAssertEqual(Capture.asked("Clauden needs a call"), "Clauden needs a call")
+    }
+
+    func testADroppedConnectionDoesNotEndTheRequest() async {
+        let (voice, _, computer) = assisted()
+        computer.dropping = 3
+        computer.script = [[done("It is Sunday.")]]
+        await voice.start()
+        await voice.finish()
+        XCTAssertEqual(outcome(voice).title, "It is Sunday.")
+        // One the computer has forgotten is given up, and the words can be kept.
+        computer.script = []
+        computer.says = Transcript(text: "And tomorrow?", speech: true)
+        await voice.start()
+        let asking = Task { await voice.finish() }
+        while computer.asked.count < 2 { await Task.yield() }
+        computer.dropping = 40
+        await asking.value
+        XCTAssertEqual(outcome(voice).title, "The assistant could not do that")
+        XCTAssertEqual(outcome(voice).action?.label, "Save as a note")
+    }
+
+    func testClosingTheCardStopsTheAssistant() async {
+        let (voice, _, computer) = assisted()
+        await voice.start()
+        let asking = Task { await voice.finish() }
+        while computer.asked.isEmpty { await Task.yield() }
+        for _ in 0..<3 { await Task.yield() }
+        voice.cancel()
+        await asking.value
+        for _ in 0..<5 { await Task.yield() }
+        XCTAssertEqual(computer.stopped, ["a1"])
+        XCTAssertEqual(voice.phase, .idle)
+    }
+
+    func testARequestPutAwayCarriesOnAndComesBackWithItsAnswer() async {
+        let (voice, _, computer) = assisted()
+        await voice.start()
+        let asking = Task { await voice.finish() }
+        while computer.asked.isEmpty { await Task.yield() }
+        for _ in 0..<3 { await Task.yield() }
+        // Swiped away, or another page opened: it is out of sight, not stopped.
+        voice.close()
+        XCTAssertFalse(voice.open)
+        XCTAssertTrue(voice.away)
+        // The rest of the app is free meanwhile.
+        XCTAssertFalse(voice.busy)
+        XCTAssertTrue(computer.stopped.isEmpty)
+        // The capture button brings it back, and puts nothing new under way.
+        await voice.press()
+        XCTAssertTrue(voice.open)
+        XCTAssertEqual(voice.phase, .asking(heard: "Water the garden", steps: []))
+        XCTAssertEqual(computer.asked.count, 1)
+        voice.close()
+        // The answer comes back into sight by itself.
+        computer.script = [[done("It is Sunday.")]]
+        await asking.value
+        XCTAssertTrue(voice.open)
+        XCTAssertFalse(voice.away)
+        XCTAssertEqual(outcome(voice).title, "It is Sunday.")
+        XCTAssertTrue(computer.stopped.isEmpty)
+    }
+
+    func testARequestIsToldOutsideTheAppAsItGoes() async {
+        let (voice, _, computer) = assisted()
+        XCTAssertNil(voice.phase.errand)
+        await voice.start()
+        // Nothing is told of a recording: only of what the assistant has.
+        XCTAssertNil(voice.phase.errand)
+        let asking = Task { await voice.finish() }
+        while computer.asked.isEmpty { await Task.yield() }
+        for _ in 0..<3 { await Task.yield() }
+        XCTAssertEqual(voice.phase.errand, Errand(title: "Claude is working", detail: "Water the garden"))
+        computer.script = [[Assistant.Event(kind: "step", text: "Asking Claude Opus 5.6")],
+                           [Assistant.Event(kind: "step", text: "Reading   the garden\nnotes")]]
+        while voice.phase.errand?.detail != "Reading the garden notes" { await Task.yield() }
+        XCTAssertEqual(voice.phase.errand?.running, true)
+        computer.script = [[done("The beds were watered on Friday. They are due again.")]]
+        await asking.value
+        XCTAssertEqual(voice.phase.errand,
+                       Errand(title: "Claude is done", detail: "The beds were watered on Friday.", running: false, done: true))
+    }
+
+    func testHowARequestEndedIsToldOutsideTheApp() async {
+        let (voice, _, computer) = assisted()
+        computer.script = [[done("I can log that.", question: "How much did the rice weigh?")]]
+        await voice.start()
+        await voice.finish()
+        XCTAssertEqual(voice.phase.errand,
+                       Errand(title: "Claude has a question", detail: "How much did the rice weigh?", running: false, done: true))
+        voice.cancel()
+        computer.script = [[Assistant.Event(kind: "done", error: true, say: "The vault could not be read.")]]
+        await voice.start()
+        await voice.finish()
+        XCTAssertEqual(voice.phase.errand,
+                       Errand(title: "Claude could not do that", detail: "The vault could not be read.", running: false))
+        voice.cancel()
+        computer.script = [[Assistant.Event(kind: "done", error: false, say: "", cancelled: true)]]
+        await voice.start()
+        await voice.finish()
+        XCTAssertEqual(voice.phase.errand?.title, "Claude was stopped")
+        XCTAssertEqual(voice.phase.errand?.done, false)
+        let long = String(repeating: "word ", count: 40)
+        XCTAssertEqual(Errand.line(long).count, 90)
+        XCTAssertTrue(Errand.line(long).hasSuffix("…"))
+    }
+
+    func testPuttingAwayARecordingGivesItUp() async {
+        let (voice, mic, computer) = assisted()
+        await voice.start()
+        voice.close()
+        XCTAssertEqual(voice.phase, .idle)
+        XCTAssertFalse(voice.away)
+        XCTAssertEqual(mic.dropped, 1)
+        XCTAssertTrue(computer.asked.isEmpty)
+        // A finished answer is simply closed.
+        computer.script = [[done("It is Sunday.")]]
+        await voice.start()
+        await voice.finish()
+        voice.close()
+        XCTAssertEqual(voice.phase, .idle)
+    }
+
+    func testARequestIsTakenBackAsOneStep() async {
+        let (voice, _, computer) = assisted()
+        var refreshed = 0
+        voice.changed = { refreshed += 1 }
+        computer.script = [[done("Logged.", changed: ["notes/log/2026-12-27.md"], undo: true)]]
+        await voice.start()
+        await voice.finish()
+        let answer = outcome(voice)
+        computer.stuckUndo = "Those notes changed since, so this can no longer be undone as one step."
+        await voice.revert(answer)
+        XCTAssertEqual(outcome(voice).title, "That couldn’t be taken back")
+        XCTAssertEqual(outcome(voice).detail, computer.stuckUndo)
+        computer.stuckUndo = nil
+        await voice.revert(answer)
+        XCTAssertEqual(computer.reverted, ["a1"])
+        XCTAssertEqual(outcome(voice).title, "Taken back")
+        XCTAssertEqual(refreshed, 2)
+    }
+
+    func testTheAssistantIsOnUnlessSwitchedOff() {
+        let store = UserDefaults(suiteName: "cortex.tests.assistant")!
+        store.removePersistentDomain(forName: "cortex.tests.assistant")
+        XCTAssertEqual(Assistant.model(store), "opus")
+        store.set("haiku", forKey: Assistant.chosen)
+        XCTAssertEqual(Assistant.model(store), "haiku")
+        store.set("gpt", forKey: Assistant.chosen)
+        XCTAssertEqual(Assistant.model(store), "opus")
+        store.set(false, forKey: Assistant.switched)
+        XCTAssertNil(Assistant.model(store))
+        store.removePersistentDomain(forName: "cortex.tests.assistant")
+    }
+
+    func testSentencesAreToldApart() {
+        XCTAssertEqual(Voice.sentences("It costs 4.50 euros. Shall I book it? Yes"), ["It costs 4.50 euros.", "Shall I book it?", "Yes"])
+        XCTAssertEqual(Voice.sentences(""), [])
+        XCTAssertTrue(Capture.noted("Remember to call Sam"))
+        XCTAssertTrue(Capture.noted("make a note of the door code"))
+        XCTAssertFalse(Capture.noted("Notebooks are on sale, find me one"))
+        XCTAssertFalse(Capture.noted("What did I note yesterday?"))
     }
 }

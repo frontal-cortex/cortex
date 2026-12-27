@@ -10,7 +10,9 @@
 //! reads: files inside the vault (never `.git` or `.cortex`), and the web for
 //! research. No shell. It uses the Claude Code login already on this machine;
 //! the request, any attached picture and whatever notes it reads are sent to
-//! Anthropic, which is why it only ever runs on an explicit request.
+//! Anthropic. Nothing here starts by itself: a client hands it a request, and
+//! each client has a switch for whether what is said goes to it (on unless
+//! switched off).
 //!
 //! One request runs at a time. Progress is kept as a list of events a client
 //! reads by polling, so the desktop app and a served phone use the same three

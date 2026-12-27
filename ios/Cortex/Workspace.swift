@@ -172,6 +172,17 @@ final class Workspace {
         catch { self.error = error.localizedDescription }
     }
 
+    /// The same for a control that says what went wrong in its own place.
+    func attempt(_ action: () async throws -> Void) async -> String? {
+        guard !busy else { return nil }
+        busy = true
+        defer { busy = false }
+        do { try await action() }
+        catch is CancellationError {}
+        catch { return error.localizedDescription }
+        return nil
+    }
+
     func start() async {
         await run {
             if let connection = try Connection.saved() {
@@ -206,6 +217,7 @@ final class Workspace {
 
     private func reset() {
         pictures = [:]
+        pickedViews = [:]
         reading = false
         selected = nil
         history = []
@@ -260,6 +272,7 @@ final class Workspace {
         try Task.checkCancellation()
         if connecting { try host.connection.remember() }
         if switching { reset() }
+        schemas = [:]
         server = host
         sample = nil
         name = vault
@@ -362,6 +375,111 @@ final class Workspace {
         try edit(&book)
         try book.persist()
         sample = book
+    }
+
+    // MARK: Collections
+
+    /// A view's rows, chart and tiles are worked out by the computer. The
+    /// sample vault has none to ask.
+    var hasDesktop: Bool { server != nil }
+    /// The view each collection's page is showing, by the page's path. A
+    /// button can ask for one by name before the page opens.
+    var pickedViews: [String: String] = [:]
+    @ObservationIgnored private var schemas: [String: [PropertyDef]] = [:]
+
+    func query<T: Decodable & Sendable>(_ command: String, _ args: [String: Any] = [:]) async throws -> T {
+        guard let server else { throw Problem("Connect a desktop to see this view.") }
+        return try await server.call(command, args, timeout: 30)
+    }
+
+    /// The properties a collection's schema file declares: none when it has no file.
+    func schema(_ collection: String) async -> [PropertyDef] {
+        struct Schema: Decodable { let properties: [PropertyDef] }
+        if let known = schemas[collection] { return known }
+        guard let server else { return [] }
+        do {
+            let found: Schema? = try await server.call("get_schema", ["key": collection])
+            schemas[collection] = found?.properties ?? []
+        } catch {}
+        return schemas[collection] ?? []
+    }
+
+    /// The views a collection's page keeps, or the two every collection starts with.
+    func views(of collection: String) async -> [SavedView] {
+        let path = "collections/\(collection)/_index.md"
+        let frontmatter = selected?.path == path ? selected?.frontmatter : (try? await read(path))?.frontmatter
+        let saved = SavedView.parse(frontmatter ?? [:])
+        return saved.isEmpty ? SavedView.starters : saved
+    }
+
+    /// Adds a row to a collection, from the collection's own row template
+    /// when it has one, as the desktop does.
+    func addRow(to collection: String, template: String? = nil, fields: [String: String] = [:], open: Bool) async throws {
+        guard let server else { throw Problem("Connect a desktop to add to a collection.") }
+        let source = "collections/" + collection, id = Row.newID()
+        var template = template
+        if template == nil, let own: [String] = try? await server.call("list_row_templates", ["source": source]), own.contains(collection) {
+            template = collection
+        }
+        if let template {
+            try await server.send("add_row_from_template", ["source": source, "id": id, "template": template, "fields": fields])
+        } else {
+            let seeded = ["title": "Untitled", "created": Journal.day()].merging(fields) { _, given in given }
+            try await server.send("add_row", ["source": source, "id": id, "fields": seeded])
+        }
+        try await refresh()
+        if open { try await self.open("\(source)/\(id).md", linked: true) }
+    }
+
+    /// Does what a button on a page stands for, and says what it did when
+    /// nothing on the page will show it. A link is the page's own to open.
+    func press(_ button: ButtonSpec, on note: Note) async throws -> String? {
+        if let problem = button.problem(on: note.path) { throw Problem(problem) }
+        switch button.action {
+        case "add-row":
+            try await addRow(to: button.collection ?? "", template: button.template, fields: button.fields(here: note.title), open: button.open)
+            return button.open ? nil : "Added to \(Names.inline(button.collection ?? ""))"
+        case "open":
+            if let collection = button.collection {
+                let path = "collections/\(collection)/_index.md"
+                pickedViews[path] = button.view
+                try await open(path, linked: true)
+            } else if let target = button.target {
+                if target.contains("/") || target.hasSuffix(".md") { try await open(target, linked: true) } else { try await follow(target) }
+            }
+            return nil
+        case "log":
+            struct Tracker: Decodable { let collection, spec: String }
+            let collection = button.collection ?? "", item = button.item ?? ""
+            let trackers: [Tracker] = try await query("list_trackers")
+            guard let tracker = trackers.first(where: { $0.collection == collection }) else {
+                throw Problem("\(Names.display(collection)) has no tracker view to log into.")
+            }
+            let _: Bool = try await query("tracker_toggle", [
+                "logSource": Spec.plain(tracker.spec, "log") ?? "collections/\(collection)-log",
+                "dateField": Spec.plain(tracker.spec, "date") ?? "date", "doneField": Spec.plain(tracker.spec, "done") ?? "done",
+                "date": Journal.day(), "item": item, "on": true])
+            try await refresh()
+            return "Logged \(item) for today"
+        case "set":
+            guard let server, let row = Row.of(note.path) else { throw Problem("Connect a desktop to change this row.") }
+            let values = button.fields(here: note.title)
+            for key in values.keys.sorted() {
+                try await server.send("set_cell", ["source": row.source, "rowId": row.id, "field": key, "value": values[key] ?? "", "ty": "text"])
+            }
+            try await refresh()
+            return "Set " + values.keys.sorted().map(Names.inline).joined(separator: ", ")
+        default:
+            return nil
+        }
+    }
+
+    /// Writes one property of a row's note, through the check every edit
+    /// here goes through: the note must still be as it was read.
+    func set(_ key: String, to value: Value, on note: Note) async throws {
+        var updated = note
+        updated.frontmatter[key] = value
+        try await save(updated, original: note)
     }
 
     // MARK: Pictures

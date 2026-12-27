@@ -41,6 +41,14 @@ struct CortexApp: App {
                     // A line was written or taken back on the computer: show the note as it is now.
                     voice.changed = { try? await book.refresh() }
                     await book.start()
+                    #if DEBUG
+                    // A request made with no hand on the phone (launch argument
+                    // `-CortexAsk <words>`), to see it through while the app is left.
+                    if let words = UserDefaults.standard.string(forKey: "CortexAsk") {
+                        voice.write()
+                        await voice.keep(words)
+                    }
+                    #endif
                 }
                 .onChange(of: phase) { _, next in
                     // A recording does not go on behind the lock screen or another app.
@@ -63,6 +71,14 @@ struct Desk: View {
     @Environment(\.dynamicTypeSize) private var type
     @State private var removing: Note?
     @State private var reach = Reach()
+    /// The sheet has gone down and what that meant is not known yet.
+    @State private var lowered = false
+    @State private var panes = Panes()
+    /// What the assistant is on is kept in sight, and followed, after the app is left.
+    @State private var errands = Errands()
+
+    /// How the panes stand now, for something that asks later than this view was drawn.
+    private final class Panes { var wide = false }
 
     private var animation: Animation? {
         reduceMotion || book.preferences.animations == false ? nil : .easeInOut(duration: 0.2)
@@ -93,7 +109,7 @@ struct Desk: View {
                             .disabled(book.draft != nil || (voicing && voice.busy))
                             .opacity(book.draft != nil || (voicing && voice.busy) ? 0.64 : 1)
                             // Going anywhere else puts a finished result away.
-                            .simultaneousGesture(TapGesture().onEnded { if voicing { voice.cancel() } })
+                            .simultaneousGesture(TapGesture().onEnded { if voicing { voice.close() } })
                             .frame(width: wide && !stacked ? fold?.leading ?? min(320, max(246, area.size.width * 0.30)) : nil,
                                    height: stacked ? fold?.leading : nil)
                             .transition(.move(edge: .leading))
@@ -123,12 +139,14 @@ struct Desk: View {
                 .frame(maxHeight: .infinity, alignment: .top)
                 .animation(animation, value: showList)
                 .animation(animation, value: voicing)
-                // Swiping the sheet down is Cancel.
+                // Swiping the sheet down puts the capture away: a recording is given up, and a
+                // request Claude is working on carries on out of sight.
                 // It waits for a held button to be let go: nothing comes up under the finger.
-                .sheet(isPresented: Binding(get: { voice.open && !wide && !voice.held }, set: { if !$0 { voice.cancel() } })) {
+                .sheet(isPresented: sheetUp(wide)) {
                     VoiceSheet()
                 }
                 .onChange(of: area.safeAreaInsets.trailing > 40, initial: true) { _, rail in reach.raised = !rail }
+                .onChange(of: wide, initial: true) { _, wide in panes.wide = wide }
                 // The system draws the toolbar again when the phone is opened or closed
                 // and when a note is being written: the hold is put back on the button.
                 .task(id: [area.size.width, area.size.height, wide ? 1 : 0, book.draft == nil ? 1 : 0, voice.open ? 1 : 0]) {
@@ -138,53 +156,10 @@ struct Desk: View {
                     reach.attach()
                 }
                 // A note being written is saved whole: voice does not add to the vault under it.
-                .onChange(of: book.draft == nil) { _, closed in if !closed { voice.cancel() } }
+                .onChange(of: book.draft == nil) { _, closed in if !closed { voice.close() } }
                 .toolbar {
-                    ToolbarItemGroup(placement: .topBarLeading) {
-                        if book.draft == nil && (!wide || fold == nil) {
-                            Button(showList ? (wide ? "Hide notes" : "Show note") : "Show notes", systemImage: showList && !wide ? "chevron.right" : "sidebar.left") {
-                                if wide { book.hideSidebar.toggle() }
-                                else { book.reading.toggle() }
-                            }.disabled(showList && book.selected == nil && !book.atHome)
-                        }
-                        if book.draft == nil && showPage && book.canGoBack {
-                            Button("Back", systemImage: "chevron.left") {
-                                Task { await book.run { try await book.back() } }
-                            }.disabled(voicing)
-                        }
-                    }
-                    ToolbarItemGroup(placement: .topBarTrailing) {
-                        if book.draft == nil && showPage && !book.atHome, let note = book.selected {
-                            Button("Edit note", systemImage: "pencil") { book.edit(note) }.disabled(voicing)
-                            options(note).disabled(voicing)
-                        }
-                    }
-                    // The same five stay put whether the list, the page or both are showing,
-                    // so nothing changes place when the phone is opened or closed.
-                    if book.draft == nil {
-                        ToolbarItemGroup(placement: .bottomBar) {
-                            Button("Home", systemImage: "house") {
-                                voice.cancel()
-                                book.showHome()
-                            }.disabled(voice.busy)
-                            Spacer()
-                            Button("Today", systemImage: "calendar") {
-                                voice.cancel()
-                                Task { await book.run { try await book.today() } }
-                            }.disabled(voice.busy)
-                            Spacer()
-                            Button("Search", systemImage: "magnifyingglass") {
-                                voice.cancel()
-                                book.hideSidebar = false
-                                if !wide { book.reading = false }
-                                book.searchRequested = true
-                            }.disabled(voice.busy)
-                            Spacer()
-                            VoiceButton()
-                            Spacer()
-                            Button("New note", systemImage: "square.and.pencil") { book.edit(nil) }.disabled(voice.busy)
-                        }
-                    }
+                    bars(wide: wide, folded: fold != nil, showList: showList, showPage: showPage, voicing: voicing)
+                    rail(wide)
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
@@ -200,6 +175,10 @@ struct Desk: View {
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: reach.active)
         .environment(reach)
+        // Left while Claude is working, the request shows in the Dynamic Island
+        // and on the Lock Screen, and the app goes on following it.
+        .onChange(of: voice.phase) { _, phase in errands.follow(phase) }
+        .task { errands.stopped = { voice.stop() } }
         .sheet(isPresented: $book.connecting) { Connect() }
         .alert("Cortex", isPresented: Binding(get: { book.error != nil && book.panel == nil },
                                              set: { if !$0 { book.error = nil } })) {
@@ -214,6 +193,84 @@ struct Desk: View {
         }
         .environment(\.cortex, theme)
         .tint(theme.accent)
+    }
+
+    @ToolbarContentBuilder
+    private func bars(wide: Bool, folded: Bool, showList: Bool, showPage: Bool, voicing: Bool) -> some ToolbarContent {
+        ToolbarItemGroup(placement: .topBarLeading) {
+            if book.draft == nil && (!wide || !folded) {
+                Button(showList ? (wide ? "Hide notes" : "Show note") : "Show notes", systemImage: showList && !wide ? "chevron.right" : "sidebar.left") {
+                    if wide { book.hideSidebar.toggle() }
+                    else { book.reading.toggle() }
+                }.disabled(showList && book.selected == nil && !book.atHome)
+            }
+            if book.draft == nil && showPage && book.canGoBack {
+                Button("Back", systemImage: "chevron.left") {
+                    Task { await book.run { try await book.back() } }
+                }.disabled(voicing)
+            }
+        }
+        // Everything that changes how the app behaves is on this side, under
+        // one button that is always there; a note adds what can be done to it.
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            if book.draft == nil {
+                let note = showPage && !book.atHome ? book.selected : nil
+                if let note {
+                    Button("Edit note", systemImage: "pencil") { book.edit(note) }.disabled(voicing)
+                }
+                options(note).disabled(voicing && voice.busy)
+            }
+        }
+    }
+
+    @ToolbarContentBuilder private func rail(_ wide: Bool) -> some ToolbarContent {
+        // The same five stay put whether the list, the page or both are showing,
+        // so nothing changes place when the phone is opened or closed.
+        if book.draft == nil {
+            ToolbarItemGroup(placement: .bottomBar) {
+                Button("Home", systemImage: "house") {
+                    voice.close()
+                    book.showHome()
+                }.disabled(voice.busy)
+                Spacer()
+                Button("Today", systemImage: "calendar") {
+                    voice.close()
+                    Task { await book.run { try await book.today() } }
+                }.disabled(voice.busy)
+                Spacer()
+                Button("Search", systemImage: "magnifyingglass") {
+                    voice.close()
+                    book.hideSidebar = false
+                    if !wide { book.reading = false }
+                    book.searchRequested = true
+                }.disabled(voice.busy)
+                Spacer()
+                VoiceButton()
+                Spacer()
+                Button("New note", systemImage: "square.and.pencil") { book.edit(nil) }.disabled(voice.busy)
+            }
+        }
+    }
+
+    /// Whether the capture sheet is up: one column, nothing held, no note being written.
+    private func sheetUp(_ wide: Bool) -> Binding<Bool> {
+        Binding(get: { voice.open && !wide && !voice.held && book.draft == nil && !lowered },
+                set: { if !$0 { sheetWentDown() } })
+    }
+
+    /// The sheet went down. Swiped down, that puts the capture away. But opening
+    /// the phone takes the sheet down as well, a moment before the panes are laid
+    /// out side by side, and then the page takes the capture over: nothing is
+    /// given up. Which it was shows once the layout has settled.
+    private func sheetWentDown() {
+        let mine = voice.moment
+        lowered = true
+        Task { @MainActor in
+            for _ in 0..<8 where !panes.wide { try? await Task.sleep(for: .milliseconds(100)) }
+            // Only what was on the sheet: never a capture begun since.
+            if !panes.wide, voice.moment == mine { voice.close() }
+            lowered = false
+        }
     }
 
     private struct Division {
@@ -235,15 +292,26 @@ struct Desk: View {
         return nil
     }
 
-    private func options(_ note: Note) -> some View {
+    private func options(_ note: Note?) -> some View {
         Menu {
-            ShareLink(item: note.title + "\n\n" + note.body)
-            Button("Copy Markdown", systemImage: "doc.on.doc") { UIPasteboard.general.string = note.body }
-            Button("Refresh", systemImage: "arrow.clockwise") { Task { await book.run { try await book.refresh() } } }
-            AppearanceMenu()
-            Button("Server", systemImage: "desktopcomputer") { book.panel = .connection }
-            Button(book.server == nil ? "Delete sample note" : "Move to Trash", systemImage: "trash", role: .destructive) {
-                removing = note
+            if let note {
+                Section {
+                    ShareLink(item: note.title + "\n\n" + note.body)
+                    Button("Copy Markdown", systemImage: "doc.on.doc") { UIPasteboard.general.string = note.body }
+                }
+            }
+            Section {
+                Button("Refresh", systemImage: "arrow.clockwise") { Task { await book.run { try await book.refresh() } } }
+                AppearanceMenu()
+                AssistantMenu()
+                Button(book.server == nil ? "Connect to desktop" : "Server", systemImage: "desktopcomputer") { book.panel = .connection }
+            }
+            if let note {
+                Section {
+                    Button(book.server == nil ? "Delete sample note" : "Move to Trash", systemImage: "trash", role: .destructive) {
+                        removing = note
+                    }
+                }
             }
         } label: { Label("More options", systemImage: "ellipsis") }
     }
@@ -259,12 +327,41 @@ struct VoiceButton: View {
 
     var body: some View {
         let live = voice.phase == .listening || voice.phase == .opening
-        Button(live ? Reach.finishing : Reach.capturing, systemImage: live ? "mic.fill" : "mic.badge.plus") {
+        // Claude is working out of sight: the button says so, and brings it back.
+        let working = voice.away
+        Button(working ? Reach.working : live ? Reach.finishing : Reach.capturing,
+               systemImage: working ? "ellipsis.bubble.fill" : live ? "mic.fill" : "mic.badge.plus") {
             Task { await voice.press() }
         }
-        .foregroundStyle(live ? theme.accent : theme.ink)
-        .accessibilityHint(live ? "Saves what you said to \(voice.place)"
-                           : "Says, types or photographs a thought into \(voice.place). Hold to talk and let go to save.")
+        .foregroundStyle(live || working ? theme.accent : theme.ink)
+        .accessibilityHint(working ? "Shows what Claude is doing" :live ? (voice.assisted ? "Hands what you said to Claude" : "Saves what you said to \(voice.place)")
+                           : "Says, types or photographs a thought. Hold to talk and let go to finish.")
+    }
+}
+
+enum Build {
+    /// The version and build number, as the system and `devicectl` report them.
+    static var label: String {
+        let info = Bundle.main.infoDictionary
+        return "Cortex \(info?["CFBundleShortVersionString"] as? String ?? "") (\(info?["CFBundleVersion"] as? String ?? ""))"
+    }
+}
+
+/// Whether captures go to Claude, and the model it runs on. Kept on this phone.
+struct AssistantMenu: View {
+    @AppStorage(Assistant.switched) private var on = true
+    @AppStorage(Assistant.chosen) private var model = Assistant.standard
+    var body: some View {
+        Menu("Assistant", systemImage: "sparkles") {
+            Section("What you capture, what you attach and the notes Claude reads are sent to Anthropic.") {
+                Toggle("Hand captures to Claude", isOn: $on)
+                if on {
+                    Picker("Model", selection: $model) {
+                        ForEach(Assistant.models, id: \.0) { Text($0.1).tag($0.0) }
+                    }
+                }
+            }
+        }
     }
 }
 

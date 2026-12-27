@@ -6,7 +6,7 @@ This SwiftUI client uses [Cortex Serve](../docs/SERVE.md). The desktop holds the
 
 1. Open [Cortex.xcodeproj](Cortex.xcodeproj) in Xcode 27.1 or later. Select the **Cortex** scheme and the iPhone Duo simulator. For a physical phone, choose your development team under Signing & Capabilities and use a bundle identifier available to that team.
 2. Run the app. It opens on [Home](#home) in the **Sample vault**, an editable local notebook. Changes to it stay on the phone and never upload. Tap **Today** for the journal, the square and pencil for a new note, or the star to mark a favorite.
-3. On the outer screen, tap the sidebar icon for Recent, Favorites and the notes tree. Choose a note to open it. Unfold for a side-by-side library and reader when there is enough room. Tap the pencil to edit in place. The active line reveals its Markdown markers. The keyboard hides the sidebar on a fully open Duo and the draft and caret follow you between screens. Tap **Save** to keep changes or **Cancel** to return to the reader.
+3. On the outer screen, tap the sidebar icon for Recent, Favorites and the notes tree. Choose a note to open it. Unfold for a side-by-side library and reader when there is enough room. Tap the pencil to edit in place. The active line reveals its Markdown markers. The keyboard hides the sidebar on a fully open Duo and the draft and caret follow you between screens. Tap the check mark to save changes or the cross to cancel and return to the reader; both are in the toolbar on the right, with every other control.
 
 ## Appearance and layout
 
@@ -18,7 +18,7 @@ The [iPhone Duo design guidelines](https://developer.apple.com/design/human-inte
 
 1. Use a desktop build that supports vault IDs in Cortex Serve. Open the desired vault on the desktop and enable **Settings → Serve to my devices**. Follow the Tailscale command shown there. For an always-on host, use [the CLI instructions](../docs/SERVE.md#without-a-desktop-session) instead. Run only one host for a vault.
 2. With both devices on the same tailnet, tap the vault name and choose **Connect to desktop** (the same button ends the sample vault’s list of notes), then enter the HTTPS address from the host. Enter a pairing code only if the host requires it. The app uses Serve’s existing Tailscale identity and optional token header. The simulator also accepts HTTP on 127.0.0.1 for local testing.
-3. The address and code are stored together in this device’s Keychain. The vault name’s menu also holds **Appearance** and **Refresh**, and once connected its first item is **Server**. **Server → Disconnect and open sample vault** removes the saved connection. Pull down to refresh the library or reader. The app also refreshes on return to the foreground when neither the editor nor the connection sheet is open.
+3. The address and code are stored together in this device’s Keychain. **More** (⋯) in the toolbar is always there and holds **Refresh**, **Appearance**, **Assistant** and **Connect to desktop**, which reads **Server** once connected; on a note it also has sharing, copying and the trash. Pressing the vault’s name at the top of the list opens the same server sheet. **Server → Disconnect and open sample vault** removes the saved connection. Pull down to refresh the library or reader. The app also refreshes on return to the foreground when neither the editor nor the connection sheet is open.
 
 ## Home
 
@@ -35,37 +35,57 @@ The weekly review, snoozing for longer, hidden tasks and briefing settings are o
 
 ## Capture
 
-The capture button in the toolbar (a microphone with a plus) takes a thought by voice, by photo, by file or typed. However it is given, it is saved to the desktop as one line of today’s note.
+The capture button in the toolbar (a microphone with a plus) takes a thought, a question or something to do, by voice, by photo, by file or typed. It is handed to Claude on the desktop, which answers it, looks it up or files it. Start with “note” and it is only saved, as one line of today’s note; the same happens when the assistant is off or the desktop has no Claude Code.
 
 - **Hold to talk.** Hold the button, speak, and let go: the recording is sent to the desktop, turned into words there and saved. While you hold it, **Camera**, **Type** and **File** come out beside the button. Slide onto one and let go to take a photo, type instead, or attach a file. What you said before sliding to the camera or a file is kept, and listening goes on when you come back. Let go anywhere else and it keeps listening without your finger.
 - **Tap for hands-free.** A tap opens the microphone and leaves it open until you press **Finish**. The same camera, photo library, file and keyboard buttons are under the waveform.
 - **Attachments.** Up to six photos or files go with a capture. A photo is sent as a JPEG no longer than 2,560 points on its long side; a file can be up to 25 MB. They are kept in the vault’s `assets` folder and the line refers to them: a picture is shown under its words when you read the note, here and on the desktop, and any other file is a link. A photo needs no words to be saved.
 - **Typing.** **Type** swaps the microphone for a text field. If the desktop has no speech engine or no speech model, capture opens on the text field and says why, so photos, files and typed lines still work.
-- **Afterwards.** You see what was saved, with **Undo** to take the whole line back and **Fix a word** to correct it. It closes by itself after nine seconds. Undo removes the line; a file already sent stays in `assets`.
+- **The assistant.** While Claude works, capture shows the model it is running on and what it is doing (“Searching the web…”, “Writing notes/research/…”), with **Stop**. Then it shows the answer, **Open the note** when it wrote one, and **Undo**, which takes back everything that request changed. If it asks you something, **Answer** opens the microphone and whatever you say next is the answer. A follow-up within ten minutes continues the same conversation. If it cannot finish, **Save as a note** keeps your words and attachments as a line of today’s note. What you say, what you attach and the notes it reads are sent to Anthropic, and requests count against the Claude plan signed in on the desktop. Turn it off, or pick another model, under **More** (⋯) → **Assistant** in the toolbar; the choice is kept on this phone. It is on until you do.
+- **After a saved line.** You see what was saved, with **Undo** to take the whole line back and **Fix a word** to correct it. It closes by itself after nine seconds. Undo removes the line; a file already sent stays in `assets`.
 
 The desktop turns speech into words with the model chosen in its **Settings → Voice**. If your daily notes are kept in a collection, a captured line goes to the journal folder (`notes/journal`) instead, as it does on the desktop, and capture says so.
 
-On a closed phone, capture is a sheet that comes up over the lower half of the screen. Swipe it down to cancel a recording or put a result away. On an open phone the page beside the list becomes capture until you close it, and the list and the other toolbar buttons wait while it is listening.
+On a closed phone, capture is a sheet that comes up from the foot of the screen, as tall as what it shows; pulled or grown up to the clock and the island, it keeps clear of them. Swipe it down to cancel a recording or put a result away. On an open phone the page beside the list becomes capture until you close it, and the list and the other toolbar buttons wait while it is listening.
 
-- Spoken words are saved as they are. Spoken commands, questions, the briefing and the assistant are on the desktop and in the browser ([voice.md](../docs/voice.md)).
+- Cortex’s own spoken commands (“mark the report done”, “snooze that”) and the briefing are on the desktop and in the browser ([voice.md](../docs/voice.md)). Here such a sentence goes to the assistant, or is saved as a line when the assistant is off.
+- The assistant needs [Claude Code](https://claude.com/claude-code) installed and signed in on the desktop, and a phone the desktop knows by its Tailscale sign-in. A phone connected with a pairing code only saves lines.
+- The answer is shown, not spoken.
+- A request carries on while you do something else. **Run in background**, swiping the sheet down, opening another page or leaving the app all leave Claude working on the desktop; the capture button turns into a speech bubble that brings the progress back, and the answer comes up by itself when it is ready. Only **Stop** ends it, and what it had written by then is kept. One request runs at a time. If the app is closed completely before the answer arrives, the answer is not shown, but any note Claude wrote is in the vault.
+- Left while Claude is working, the request is in the Dynamic Island and on the Lock Screen: “Claude is working” with what it is doing now, then “Claude is done” with the first sentence of the answer, or “Claude has a question”. The phone goes on following the request meanwhile, so the answer is on the card when you come back. Stopping it there stops Claude, as **Stop** does. iOS draws this itself (a continued background task, `Cortex/Errands.swift`, allowed by the one key in `Info.plist`); its bar is an estimate that keeps moving, because nobody knows how long Claude will take and iOS ends a task whose bar stands still. The Simulator has no background tasks: there a request is followed only while the app is in sight.
+- Opening or closing the phone moves a capture between the sheet and the page without ending it.
 - The words that ask for a note are not saved: “note that the garden needs water” is kept as “The garden needs water”.
 - For speech the desktop needs a build with the speech engine (the Linux desktop app has one) and a downloaded model. The sample vault has no desktop, so capture asks you to connect one.
 - The phone keeps no audio. A recording lives in memory until it is sent or cancelled, and a call or a lost microphone discards it. If saving fails, the words stay on screen so you can try again.
 - Capture is off while a note is being edited, because Save writes the whole note.
 - The hold is read from the button the system draws in the toolbar. A tap never depends on it.
 
+To see which build a phone has, open the server sheet (**More** → **Server**): the version and build number are at its foot. `xcrun devicectl device info apps --device <id> --bundle-id com.cortex.duo` shows the same number from a Mac. Give each build its own number with `CURRENT_PROJECT_VERSION=$(date +%y%m%d.%H%M)` on the `xcodebuild` command line.
+
+## Database views
+
+A page shows the views written in it, drawn by the phone from what the desktop works out: the same rows, sums and chart points the desktop shows.
+
+- **Every view type.** Table, board, list, gallery, calendar, timeline, chart, stats and tracker, from a `cortex-view` or `cortex-chart` block, a `cortex-views` block, or a collection’s own page. A page with several saved views has a row of tabs to switch between them; the choice is kept while the app is open. The magnifying glass beside the tabs narrows the rows to the ones holding what you type.
+- **Fitted to the display.** A wide table scrolls sideways under its first column. A board moves a lane at a time. A calendar is a month with the picked day’s rows listed under it, or a week or a day. A timeline scrolls under its names and opens on today. Tap a point or a bar of a chart for its value; tap it again to put the value away. A year of a tracker is fitted to the width. `::: columns` sit side by side when each has room and one under another when not, so a page reads on both displays and stays where it was when the phone opens or closes.
+- **Rows.** Tap a row, a card, a bar or a calendar entry to open its note. A row’s properties are under its title, each with a control that fits: a tick, stars, choices, a date, a text or number field. A tick, a star, a choice or a date is saved as you make it; typed text is saved with **Save**. A formula or a rollup is shown and cannot be changed.
+- **Adding.** **New …** under a view adds a row from the collection’s row template and opens it; on a board it adds to that lane, and in a calendar to the picked day. A `cortex-button` does what it says: `add-row`, `open`, `log`, `set` and `url`. A button the phone cannot carry out is greyed, with the reason under it.
+- **A tracker** can be ticked for today and past days in its Today, Week and Month ranges.
+- **Not on the phone.** Views are arranged on the desktop: filters, sorting, columns, grouping, chart settings and new views. Cards are not dragged between lanes; change the property on the row instead. Cells are not edited inside a table. Relations, date ranges and files are shown on a row and changed on the desktop. A row is renamed in the editor.
+- The sample vault has no desktop to ask, so a view there is one line saying to connect one.
+
 ## What to expect
 
 - The desktop must be reachable for hosted notes. Save is explicit. If a save fails, the editor stays open so you can retry or copy your text. Unsaved drafts are in memory and do not survive app termination.
 - Editing preserves the note’s other frontmatter. Serve checks the vault ID on each note operation. Switching or reopening a vault invalidates the previous ID, even when two folders share a name. The client re-reads the original note before saving. It can detect an edit already on the host. The server has no atomic compare-and-swap, so avoid simultaneous editing of the same note.
 - Search, journal templates, favorites, wiki links, backlinks, and Trash use the desktop commands. Restore deleted hosted notes on the desktop. Git commits and sync remain host operations.
-- The reader supports common inline Markdown, headings, lists, quotes, callouts, fenced code and checkboxes. Use the desktop for full block rendering, database views, attachments, proposals and other advanced features.
+- The reader supports common inline Markdown, headings, lists, quotes, callouts, fenced code, checkboxes, Markdown tables, columns, buttons and database views. Use the desktop for the other blocks, for arranging views, for proposals and other advanced features.
 
 ## Development
 
 The Xcode project is checked in. After changing the target structure, regenerate it with `cd ios && xcodegen generate`. The app targets iOS 26+. The project has no third-party Swift dependencies.
 
-Run the model tests from the repository root with `swift test --package-path ios`. To include the authenticated HTTP test on macOS, run the following commands.
+Run the model tests from the repository root with `swift test --package-path ios`. To include the tests that talk to a server (the notes, and a collection’s views, new rows and properties) on macOS, run the following commands.
 
 ```sh
 npm ci --legacy-peer-deps
@@ -77,3 +97,5 @@ ios/test-server.sh
 The script uses a temporary home, an isolated starter vault, a fresh code and a dynamically allocated loopback port. It stops the host and removes the fixture on exit.
 
 To try voice in a simulator without speaking, launch a debug build with `-CortexVoiceFixture <file>`, where the file holds 16 kHz, 16-bit mono samples (`say -o said.wav --data-format=LEI16@16000 "…"` and strip the header). The recording is played in place of the microphone. The host must be built with `--features voice` and have a model installed.
+
+To make a request with no hand on the device, launch a debug build with `-CortexAsk "<words>"`: they are sent as if typed, once the vault is connected. On a phone, `xcrun devicectl device process launch --device <id> --console com.cortex.duo -- -assistantModel haiku -CortexAsk "…"` does it on a cheaper model for that launch only, and `xcrun devicectl device capture screenshot` shows what the phone shows, island included.

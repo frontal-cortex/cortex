@@ -2,7 +2,8 @@
 // the computer that holds the vault (see crates/cortex-app/src/assistant.rs).
 // This is the thin client: start a request, follow its progress, hand back the
 // answer. The request, any picture attached and the notes the assistant reads
-// are sent to Anthropic, so it runs only when the user has switched it on.
+// are sent to Anthropic. It is on unless the user switches it off in Settings,
+// and runs only where that computer has Claude Code installed and signed in.
 
 import { invoke } from "./transport";
 import type { AssistantModel } from "./voicePrefs";

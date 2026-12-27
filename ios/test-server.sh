@@ -41,4 +41,4 @@ fi
 broken="$root/Fieldnotes/notes/broken.md"
 printf '%s\n' '---' 'title: [unclosed' '---' 'Body' >"$broken"
 touch -t "$(date -v+1H +%Y%m%d%H%M.%S)" "$broken"
-CORTEX_TEST_PORT="$port" CORTEX_TEST_CODE="$code" swift test --package-path ios
+CORTEX_TEST_PORT="$port" CORTEX_TEST_CODE="$code" CORTEX_TEST_VAULT="$root/Fieldnotes" swift test --package-path ios

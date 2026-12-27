@@ -27,22 +27,19 @@ struct Library: View {
         @Bindable var book = book
         VStack(spacing: 0) {
             HStack(spacing: 4) {
-                // What used to sit in a row pinned to the foot of the list.
-                Menu {
-                    Button(book.server == nil ? "Connect to desktop" : "Server", systemImage: "desktopcomputer") {
-                        book.panel = .connection
-                    }
-                    AppearanceMenu()
-                    Button("Refresh", systemImage: "arrow.clockwise") { Task { await book.run { try await book.refresh() } } }
+                // Which vault this is. Its settings are with the other controls,
+                // under More in the toolbar; pressing the name shows where it is served from.
+                Button {
+                    focus = false
+                    book.panel = .connection
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "square.stack.3d.up").foregroundStyle(theme.muted).accessibilityHidden(true)
                         Text(book.name.isEmpty ? "Cortex" : book.name).fontWeight(.semibold).lineLimit(1)
-                        Image(systemName: "chevron.down").font(.caption2).foregroundStyle(theme.muted).accessibilityHidden(true)
                     }.frame(minHeight: 44).contentShape(Rectangle()).foregroundStyle(theme.ink)
                 }
-                .accessibilityHint("Server, appearance and refresh")
-                .simultaneousGesture(TapGesture().onEnded { focus = false })
+                .buttonStyle(.plain)
+                .accessibilityHint(book.server == nil ? "Connects to a desktop vault" : "Shows the server this vault comes from")
                 Spacer(minLength: 0)
             }.padding(.horizontal, 14)
             HStack(spacing: 8) {

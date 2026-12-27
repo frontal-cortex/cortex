@@ -36,7 +36,9 @@ function rig(o: { prefs?: Partial<VoicePrefs>; voice?: boolean; tasks?: BriefIte
   const closing: (number | null | "paused")[] = [];
   const state = {
     ledger: emptyLedger as Ledger,
-    prefs: { ...defaultVoicePrefs, speak: false, ...o.prefs } as VoicePrefs,
+    // The assistant is on unless switched off; these tests are about Cortex's
+    // own commands, so it is off here except where a test switches it on.
+    prefs: { ...defaultVoicePrefs, speak: false, assistant: false, ...o.prefs } as VoicePrefs,
     tasks: o.tasks ?? [report, invoice, emailSam, emailLandlord],
     /** What the next recording will have heard. */
     next: "",
@@ -1926,7 +1928,7 @@ test("with the assistant on, a request is handed to it, shown as it works, said 
   assert.ok(r.did.includes("undo assistant Find me the cheapest flights from Barcelona to Houston"), r.did.join(" | "));
 });
 
-test("the assistant is off unless switched on, and Cortex's own commands never go to it", async () => {
+test("switched off, nothing goes to the assistant, and Cortex's own commands never do", async () => {
   const off = rig();
   await off.hear("Find me the cheapest flights from Barcelona to Houston");
   assert.deepEqual(off.state.asked, []);

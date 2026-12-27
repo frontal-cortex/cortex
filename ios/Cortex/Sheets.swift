@@ -41,12 +41,16 @@ struct Connect: View {
                     } else {
                         Text("The sample vault stays on this iPhone. Connecting won’t upload it.").font(.footnote).foregroundStyle(theme.muted)
                     }
+                    // Which build this is: two that look alike are told apart here.
+                    Text(Build.label).font(.footnote).monospacedDigit().foregroundStyle(theme.muted)
+                        .frame(maxWidth: .infinity).padding(.top, 6)
                 }.padding(.horizontal, 24).padding(.bottom, 25)
             }
             .scrollDismissesKeyboard(.interactively)
             .foregroundStyle(theme.ink).background(theme.panel)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(working) }
+                // With the other controls, on the trailing side.
+                ToolbarItem(placement: .topBarTrailing) { Button("Cancel", systemImage: "xmark") { dismiss() }.disabled(working) }
             }
         }
         .interactiveDismissDisabled(working)
@@ -78,19 +82,10 @@ struct Editor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Button("Cancel") {
-                    if draft.dirty { discard = true } else { book.panel = nil }
-                }.frame(minHeight: 44)
-                Spacer()
-                Text(draft.original == nil ? "New note" : book.name + "  ›  " + (book.current?.folder ?? "Notes"))
-                    .font(.subheadline).foregroundStyle(theme.muted).lineLimit(1)
-                Spacer()
-                Button(saving ? "Saving…" : "Save") { save(copy: false) }
-                    .fontWeight(.semibold).frame(minHeight: 44)
-                    .foregroundStyle(draft.dirty ? theme.accent : theme.muted)
-                    .disabled(!draft.dirty || (draft.title.trimmed.isEmpty && draft.content.trimmed.isEmpty))
-            }
+            // Cancel and Save are in the toolbar, on the trailing side with every other control.
+            Text(draft.original == nil ? "New note" : book.name + "  ›  " + (book.current?.folder ?? "Notes"))
+                .font(.subheadline).foregroundStyle(theme.muted).lineLimit(1)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             theme.border.frame(height: 1)
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 if daily && !titleFocus {
@@ -115,15 +110,16 @@ struct Editor: View {
                 if draft.original != nil { Button("Save as a new note") { save(copy: true) } }
             }
             theme.border.frame(height: 1)
+            // The tools are under the thumb that holds the phone, at the trailing end.
             HStack(spacing: 0) {
+                if wide && !titleFocus && !draft.bodyFocused {
+                    NoteStatistics(text: draft.content).lineLimit(1).minimumScaleFactor(0.85).padding(.trailing, 12)
+                }
+                Spacer()
                 ForEach([("textformat.size", "## ", "Heading"), ("list.bullet", "- ", "Bullet"),
                          ("checklist", "- [ ] ", "Checklist"), ("link", "[[", "Note link")], id: \.0) { icon, prefix, label in
                     Button { titleFocus = false; draft.format(prefix) } label: { Image(systemName: icon).frame(width: 44, height: 44) }
                         .accessibilityLabel(label)
-                }
-                Spacer()
-                if wide && !titleFocus && !draft.bodyFocused {
-                    NoteStatistics(text: draft.content).lineLimit(1).minimumScaleFactor(0.85).padding(.horizontal, 12)
                 }
                 if titleFocus || draft.bodyFocused {
                     Button { titleFocus = false; draft.bodyFocused = false } label: {
@@ -137,6 +133,15 @@ struct Editor: View {
         .disabled(saving)
         .confirmationDialog("Discard changes?", isPresented: $discard) {
             Button("Discard changes", role: .destructive) { book.panel = nil }
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button("Cancel", systemImage: "xmark") {
+                    if draft.dirty { discard = true } else { book.panel = nil }
+                }.disabled(saving)
+                Button(saving ? "Saving" : "Save", systemImage: "checkmark") { save(copy: false) }
+                    .disabled(saving || !draft.dirty || (draft.title.trimmed.isEmpty && draft.content.trimmed.isEmpty))
+            }
         }
         .onAppear {
             if !draft.started { draft.titleFocused = draft.original == nil; draft.started = true }

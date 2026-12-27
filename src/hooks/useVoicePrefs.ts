@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { parseVoicePrefs, VOICE_PREFS_KEY, type VoicePrefs } from "../lib/voicePrefs";
+import { parseVoicePrefs, storeVoicePrefs, VOICE_PREFS_KEY, type VoicePrefs } from "../lib/voicePrefs";
 
 const CHANGED = "cortex:voice-prefs";
 
@@ -26,7 +26,7 @@ export function useVoicePrefs(): [VoicePrefs, (patch: Partial<VoicePrefs>) => vo
   const write = useCallback((patch: Partial<VoicePrefs>) => {
     const next = { ...read(), ...patch };
     try {
-      localStorage.setItem(VOICE_PREFS_KEY, JSON.stringify(next));
+      localStorage.setItem(VOICE_PREFS_KEY, storeVoicePrefs(next));
     } catch {
       /* The choice still holds for this window. */
     }

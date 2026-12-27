@@ -15,8 +15,9 @@ export interface VoicePrefs {
   /** When Cortex asks before acting on a spoken command. */
   policy: Policy;
   /** Send what is not one of Cortex's own commands to the assistant (Claude,
-   *  on the computer that holds the vault). Off by default: those words, any
-   *  picture attached and the notes it reads leave the device. */
+   *  on the computer that holds the vault). On unless it is switched off, and
+   *  only where that computer has Claude Code: those words, any picture
+   *  attached and the notes it reads leave the device. */
   assistant: boolean;
   /** Which model carries out what goes to the assistant. */
   model: AssistantModel;
@@ -33,7 +34,16 @@ export const ASSISTANT_MODELS = [
 export type AssistantModel = (typeof ASSISTANT_MODELS)[number]["value"];
 
 export const VOICE_PREFS_KEY = "cortex.voice.v1";
-export const defaultVoicePrefs: VoicePrefs = { autoStop: true, speak: true, followUp: false, policy: "earned", assistant: false, model: "opus" };
+export const defaultVoicePrefs: VoicePrefs = { autoStop: true, speak: true, followUp: false, policy: "earned", assistant: true, model: "opus" };
+/** Kept with the preferences from the build in which the assistant starts on.
+ *  Before it, every change of any preference also wrote `assistant: false`,
+ *  which was only the default of its day and not a choice. */
+const ASSISTANT_CHOSEN = 2;
+
+/** The preferences as they are kept. */
+export function storeVoicePrefs(prefs: VoicePrefs): string {
+  return JSON.stringify({ ...prefs, v: ASSISTANT_CHOSEN });
+}
 
 export function parseVoicePrefs(raw: string | null): VoicePrefs {
   try {
@@ -43,7 +53,7 @@ export function parseVoicePrefs(raw: string | null): VoicePrefs {
       speak: typeof p?.speak === "boolean" ? p.speak : defaultVoicePrefs.speak,
       followUp: typeof p?.followUp === "boolean" ? p.followUp : defaultVoicePrefs.followUp,
       policy: ["always-ask", "earned", "act"].includes(p?.policy) ? p.policy : defaultVoicePrefs.policy,
-      assistant: typeof p?.assistant === "boolean" ? p.assistant : defaultVoicePrefs.assistant,
+      assistant: typeof p?.assistant === "boolean" && p?.v >= ASSISTANT_CHOSEN ? p.assistant : defaultVoicePrefs.assistant,
       model: ASSISTANT_MODELS.some((m) => m.value === p?.model) ? p.model : defaultVoicePrefs.model,
     };
   } catch {

@@ -2,7 +2,7 @@
 
 Talk to Cortex instead of typing. Say a thought and it lands in today's note. Say what you did or what you want moved and Cortex finds the task, shows what it understood and does it. Ask what is due and it reads your day back, one item at a time, and takes answers.
 
-Speech is turned into text on your own computer. No audio and no transcript goes to a service.
+Speech is turned into text on your own computer, and no audio leaves it. Where the computer that holds the vault has Claude Code, what you say that is not one of Cortex’s own commands is handed to [the assistant](#the-assistant), and those words are sent to Anthropic. Switch the assistant off in **Settings → Voice** and nothing you say leaves your own devices.
 
 ## Set up
 
@@ -47,11 +47,13 @@ Dictation shows only a small band (the microphone, a level meter, Finish and ✕
 
 If Cortex heard a word wrong, choose **Fix** under the transcript (or press the sentence itself), correct it and press Enter. What that sentence did is taken back, if it is still the latest change, and the corrected sentence is read again. If taking it back first needs a version saved, Cortex asks; after a yes the corrected sentence is read, after a no the correction is not applied and Cortex says so. Your words are saved as they were heard, without the command words around them ("note that", "remind me to"); names of your notes and tasks are only used to work out which one you meant.
 
-A sentence that is not a command is saved to today's note, with Undo. Two exceptions, where nothing is saved: an explicit command that matches no task ("mark the foo done") shows what went wrong and offers to save the sentence, and a pleasantry ("thank you") is ignored.
+A sentence that is not a command is saved to today's note, with Undo, when the assistant is off or the computer has no Claude Code; otherwise it goes to the assistant. Two exceptions, where nothing is saved: an explicit command that matches no task ("mark the foo done") shows what went wrong and offers to save the sentence, and a pleasantry ("thank you") is ignored.
 
 ## The assistant
 
-Switch on **Settings → Voice → Assistant** and anything you say that is not one of Cortex's own commands is handed to Claude, running on the computer that holds the vault. It needs [Claude Code](https://claude.com/claude-code) installed and signed in there; it uses that login, so requests count against your Claude plan.
+Anything you say that is not one of Cortex's own commands is handed to Claude, running on the computer that holds the vault. It needs [Claude Code](https://claude.com/claude-code) installed and signed in there; it uses that login, so requests count against your Claude plan. On a computer without Claude Code nothing changes: what you say is saved as before.
+
+The assistant is on unless you switch it off under **Settings → Voice → Assistant** (on the iPhone, under **More** → **Assistant** in the toolbar). The choice is kept on each device. If you changed any voice setting before the assistant started on, it is on for you too: the “off” those builds stored was the default, not something you chose.
 
 - **Choose the model.** It runs on Claude Opus unless you pick another under **Settings → Voice → Assistant model** (Fable, Sonnet or Haiku); the latest version of that model is used. Each request starts by naming the model it is actually running on ("Asking Claude Opus 5.6"). The choice is kept on this device.
 - **Ask for something.** "Find me the cheapest flights from Barcelona to Houston in March." The panel shows what it is doing ("Searching the web…", "Reading skyscanner.com", "Writing notes/research/…"), then Cortex says the answer in a sentence or three and offers **Open the note**. Research is written up as a note under `notes/research/`, with a comparison table and its sources.
@@ -147,7 +149,7 @@ Settings → Voice shows the exact command for your install. Other words: `--voi
 
 When you serve the vault to your devices ([SERVE.md](SERVE.md)), the microphone button in the browser records on the phone and sends the audio to your own computer, which transcribes it with the model you downloaded there. Browsers only allow recording on a secure address (HTTPS or localhost).
 
-The [iPhone Duo app](../ios/README.md#capture) has a capture button. It captures only: what you say, type or photograph is added to today's note, with Undo and Fix, and speech is transcribed on your computer the same way. Commands, questions and the briefing are not in it.
+The [iPhone Duo app](../ios/README.md#capture) has a capture button. What you say, type or photograph goes to the assistant when it is on and the computer has Claude Code, with its progress, its answer, **Open the note** and **Undo**; otherwise, and whenever you start with “note”, it is added to today's note with Undo and Fix. Speech is transcribed on your computer the same way. Cortex's own spoken commands and the briefing are not in the app, and the answer is shown, not spoken.
 
 Which host can do this: the Linux desktop app, when it serves the vault itself, has the engine built in. The standalone `cortex serve` command has it only when built with `cargo build -p cortex-cli --features voice`, with `libsherpa-onnx-c-api.so` and `libonnxruntime.so` on its library path; without that, the phone is told voice is not available. A paired device that is not signed in can capture by voice but cannot complete tasks or add to a named note.
 
@@ -168,8 +170,8 @@ After Cortex asks a question aloud it opens the microphone for the answer, and i
 
 - Audio is held in memory while you speak, handed to the local engine and dropped. It is never written to disk.
 - The microphone is open only while the panel shows it listening.
-- With the assistant off (the default), the only network requests voice makes are the one-time model downloads.
-- With the assistant on, a request that goes to it leaves your devices: the words you said, any picture you attached and whichever notes it reads are sent to Anthropic by Claude Code, and its web searches go to the sites it reads. Transcription still happens on your computer. Cortex's own commands are never sent.
+- With the assistant off, or on a computer without Claude Code, the only network requests voice makes are the one-time model downloads.
+- With the assistant on (it is unless you switch it off), a request that goes to it leaves your devices: the words you said, any picture you attached and whichever notes it reads are sent to Anthropic by Claude Code, and its web searches go to the sites it reads. Transcription still happens on your computer. Cortex's own commands are never sent.
 - A transcript is kept only as what it became: a line in a note, or nothing. While the window is in the background it also appears in the desktop notification that reports the result.
 - Words are spoken by a program on your computer; the text is handed to it directly, not through a shell.
 

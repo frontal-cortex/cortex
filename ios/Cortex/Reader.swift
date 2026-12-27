@@ -42,6 +42,15 @@ struct Reader: View {
                         .font(theme.font(34, .largeTitle, bold: true)).accessibilityAddTraits(.isHeader)
                 }.padding(.bottom, 6)
                 NoteMetadata(note: note).padding(.bottom, wide ? 16 : 12)
+                RowProperties(note: note).padding(.bottom, 12)
+                // A collection's own page shows its views even when its text
+                // does not place them: first, or under a page that already
+                // lays out views of its own.
+                let blocks = Markdown.blocks(note.body.components(separatedBy: "\n"))
+                let own = Markdown.ownViews(blocks, path: note.path, frontmatter: note.frontmatter)
+                let views = CollectionViews(collection: Row.page(note.path) ?? "",
+                                            adds: !Markdown.adders(blocks).contains(Row.page(note.path) ?? ""))
+                if own == .first { views }
                 if note.body.trimmed.isEmpty {
                     Button("Start writing…") { book.edit(note) }.padding(.vertical)
                 }
@@ -50,6 +59,7 @@ struct Reader: View {
                     updated.body = changed
                     Task { await book.run { try await book.save(updated, original: note) } }
                 }
+                if own == .last { views }
                 if !links.isEmpty {
                     theme.border.frame(height: 1).padding(.vertical, 18)
                     Label("Linked from", systemImage: "link").font(.subheadline.bold()).foregroundStyle(theme.muted)
@@ -60,6 +70,7 @@ struct Reader: View {
                 }
                 if !note.body.trimmed.isEmpty { NoteStatistics(text: note.body).padding(.top, 28) }
             }
+            .environment(\.page, note)
             .frame(maxWidth: 650, alignment: .leading)
             .padding(.horizontal, wide ? 24 : 20).padding(.top, -lift).padding(.bottom, 24)
             .frame(maxWidth: .infinity)
@@ -144,34 +155,86 @@ struct MarkdownBody: View {
     var body: some View {
         let lines = text.components(separatedBy: "\n")
         let blocks = Markdown.blocks(lines)
-        LazyVStack(alignment: .leading, spacing: 0) {
-            ForEach(blocks.indices, id: \.self) { index in
-                switch blocks[index] {
-                case let .callout(_, kind, body):
-                    let icon = ["note": "📝", "tip": "💡", "info": "ℹ️", "warning": "⚠️", "danger": "🔥"][kind] ?? "📝"
-                    let tint = ["tip": theme.tag, "warning": theme.accent, "danger": Color.red][kind] ?? theme.link
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Text(icon)
-                        Text(Markdown.inline(body)).lineSpacing(3).textSelection(.enabled)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                    .background(tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 6))
-                case let .code(_, language, source):
-                    VStack(alignment: .leading, spacing: 8) {
-                        if !language.isEmpty { Text(language).font(.caption).foregroundStyle(theme.muted) }
-                        ScrollView(.horizontal) {
-                            Text(source).font(.system(.subheadline, design: .monospaced)).textSelection(.enabled)
-                        }
-                    }
-                    .padding(12).background(theme.active.opacity(0.55), in: RoundedRectangle(cornerRadius: 6))
-                    .overlay { RoundedRectangle(cornerRadius: 6).stroke(theme.border) }
-                case let .line(i):
-                    line(lines[i], lines: lines, i: i)
-                }
+        let adders = Markdown.adders(blocks)
+        let rows = ForEach(blocks.indices, id: \.self) { index in
+            BlockView(block: blocks[index], lines: lines, adders: adders, update: update)
+        }
+        // A lazy stack guesses the height of what it has not drawn from what
+        // it has. A chart among lines of text throws that off by screens, and
+        // the page jumps; one that holds views is laid out whole.
+        Group {
+            if blocks.contains(where: \.isTall) {
+                Whole { rows }
+            } else {
+                LazyVStack(alignment: .leading, spacing: 0) { rows }
             }
         }
         .scrollTargetLayout()
         .font(theme.font(18)).foregroundStyle(theme.prose).tint(theme.link)
+    }
+}
+
+/// Blocks one under another, each exactly as wide as the page, as a lazy
+/// stack lays them out. A plain stack is as wide as its widest block, so one
+/// block a little too wide would widen every other.
+private struct Whole: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)) }
+        return CGSize(width: proposal.width ?? sizes.map(\.width).max() ?? 0, height: sizes.map(\.height).reduce(0, +))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for subview in subviews {
+            let offered = ProposedViewSize(width: bounds.width, height: nil)
+            subview.place(at: CGPoint(x: bounds.minX, y: y), proposal: offered)
+            y += subview.sizeThatFits(offered).height
+        }
+    }
+}
+
+/// One block of a note. Blocks side by side hold blocks of their own.
+struct BlockView: View {
+    @Environment(\.cortex) var theme
+    let block: Markdown.Block
+    let lines: [String]
+    /// The collections this page's own buttons add rows to.
+    let adders: Set<String>
+    let update: (String) -> Void
+
+    var body: some View {
+        switch block {
+        case let .callout(_, kind, body):
+            let icon = ["note": "📝", "tip": "💡", "info": "ℹ️", "warning": "⚠️", "danger": "🔥"][kind] ?? "📝"
+            let tint = ["tip": theme.tag, "warning": theme.accent, "danger": Color.red][kind] ?? theme.link
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(icon)
+                Text(Markdown.inline(body)).lineSpacing(3).textSelection(.enabled)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+            .background(tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 6))
+        case let .code(_, language, source):
+            VStack(alignment: .leading, spacing: 8) {
+                if !language.isEmpty { Text(language).font(.caption).foregroundStyle(theme.muted) }
+                ScrollView(.horizontal) {
+                    Text(source).font(.system(.subheadline, design: .monospaced)).textSelection(.enabled)
+                }
+            }
+            .padding(12).background(theme.active.opacity(0.55), in: RoundedRectangle(cornerRadius: 6))
+            .overlay { RoundedRectangle(cornerRadius: 6).stroke(theme.border) }
+        case let .line(i):
+            line(lines[i], lines: lines, i: i)
+        case let .view(_, kind, spec):
+            ViewBlock(kind: kind, spec: spec, adds: !adders.contains(Spec.collection(Spec.source(spec)) ?? ""))
+        case let .views(_, collection):
+            CollectionViews(collection: collection, adds: !adders.contains(collection))
+        case let .buttons(_, buttons):
+            ButtonRow(buttons: buttons)
+        case let .table(_, table):
+            TableBlock(table: table)
+        case let .columns(_, ratios, columns):
+            ColumnsBlock(ratios: ratios, columns: columns, lines: lines, adders: adders, update: update)
+        }
     }
 
     @ViewBuilder private func line(_ value: String, lines: [String], i: Int) -> some View {

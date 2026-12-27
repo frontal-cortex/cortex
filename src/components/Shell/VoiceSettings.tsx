@@ -263,7 +263,8 @@ export function VoiceSettings() {
                   — anything you say that is not one of Cortex’s own commands goes to Claude, running on the computer
                   that holds this vault. It can research on the web, answer, record things and write notes here; it
                   cannot run programs or reach files outside the vault. What you say, pictures you attach and the notes
-                  it reads are sent to Anthropic. “Note that…” still only saves your words.
+                  it reads are sent to Anthropic. “Note that…” still only saves your words. Switch this off to keep
+                  everything you say on your own devices.
                 </span>
                 {helper && !helper.available && <span className={styles.muted}> {helper.hint}</span>}
               </span>
