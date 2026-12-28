@@ -27,8 +27,8 @@ targets:
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_UISupportsDocumentBrowser: NO
-        INFOPLIST_KEY_NSCameraUsageDescription: "Cortex takes a photo to attach to what you capture. It is sent to the computer that holds your vault and not kept on this phone."
-        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Cortex records what you say so the computer that holds your vault can add it to today’s note. Nothing is kept on this phone."
+        INFOPLIST_KEY_NSCameraUsageDescription: "Cortex takes a photo to attach to what you capture. It is sent to the computer that holds your vault, and kept on this phone only until that computer can be reached."
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Cortex records what you say so the computer that holds your vault can add it to today’s note. A recording is kept on this phone only until that computer can be reached."
   CortexTests:
     type: bundle.unit-test
     platform: iOS

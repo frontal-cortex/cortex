@@ -1,6 +1,6 @@
 # Cortex for iPhone Duo
 
-This SwiftUI client uses [Cortex Serve](../docs/SERVE.md). The desktop holds the vault, runs the index and manages Git. The phone loads the list of notes and fetches bodies as you open them.
+This SwiftUI client uses [Cortex Serve](../docs/SERVE.md). The desktop holds the vault, runs the index and manages Git. The phone loads the list of notes and fetches bodies as you open them. It keeps a copy of what it last showed, and anything captured while the desktop is away, as described under [Away from the desktop](#away-from-the-desktop).
 
 ## Try it
 
@@ -18,7 +18,7 @@ The [iPhone Duo design guidelines](https://developer.apple.com/design/human-inte
 
 1. Use a desktop build that supports vault IDs in Cortex Serve. Open the desired vault on the desktop and enable **Settings → Serve to my devices**. Follow the Tailscale command shown there. For an always-on host, use [the CLI instructions](../docs/SERVE.md#without-a-desktop-session) instead. Run only one host for a vault.
 2. With both devices on the same tailnet, tap the vault name and choose **Connect to desktop** (the same button ends the sample vault’s list of notes), then enter the HTTPS address from the host. Enter a pairing code only if the host requires it. The app uses Serve’s existing Tailscale identity and optional token header. The simulator also accepts HTTP on 127.0.0.1 for local testing.
-3. The address and code are stored together in this device’s Keychain. **More** (⋯) in the toolbar is always there and holds **Refresh**, **Appearance**, **Assistant**, **Reminders** and **Connect to desktop**, which reads **Server** once connected; on a note it also has sharing, copying and the trash. Pressing the vault’s name at the top of the list opens the same server sheet. **Server → Disconnect and open sample vault** removes the saved connection. Pull down to refresh the library or reader. The app also refreshes on return to the foreground when neither the editor nor the connection sheet is open.
+3. The address and code are stored together in this device’s Keychain. **More** (⋯) in the toolbar is always there and holds **Refresh**, **Appearance**, **Assistant**, **What Claude did**, **Reminders** and **Connect to desktop**, which reads **Server** once connected, and **n waiting to send** while captures are kept on the phone; on a note it also has sharing, copying and the trash. Pressing the vault’s name at the top of the list opens the same server sheet. **Server → Disconnect and open sample vault** removes the saved connection. Pull down to refresh the library or reader. The app also refreshes on return to the foreground when neither the editor nor the connection sheet is open.
 
 ## The list
 
@@ -71,7 +71,7 @@ Which reminders there are for a set of tasks is decided in `Cortex/Reminders.swi
 - **Today’s note is first on today.** **Today’s note** opens it and **Start today’s note** creates it from the journal template and opens the editor, as the Today button did before. Another day’s journal note leads that day in the same way.
 - **Moving about.** The arrows above the month, or a swipe across it, turn the month. **Today** beside them returns to today, as the toolbar’s button does from anywhere. Tap anything to read it; **Back** in the toolbar returns to the same day and month, with the list where you left it.
 - **Both displays.** Closed, the month and the day’s list are one column. Open, the calendar has the page beside the list of notes: the month and its chips on the left and the picked day’s list on the right, each scrolling on its own. Folding keeps the day. At the largest text sizes the two are one column on both displays.
-- A day or a month with nothing dated says so. If the desktop cannot be reached the calendar says what went wrong where the day’s list is, keeps what it had already read, and offers **Try again**. Pull down to read it again.
+- A day or a month with nothing dated says so. If the desktop cannot be reached the calendar says what went wrong where the day’s list is, keeps what it had already read, and offers **Try again**. Pull down to read it again. The calendar is not in the [copy kept on the phone](#away-from-the-desktop), so a month not read since the app was opened is empty until the desktop is back.
 
 ## Capture
 
@@ -96,7 +96,7 @@ On a closed phone, capture is a sheet that comes up from the foot of the screen,
 - Opening or closing the phone moves a capture between the sheet and the page without ending it.
 - The words that ask for a note are not saved: “note that the garden needs water” is kept as “The garden needs water”.
 - For speech the desktop needs a build with the speech engine (the Linux desktop app has one) and a downloaded model. The sample vault has no desktop, so capture asks you to connect one.
-- The phone keeps no audio. A recording lives in memory until it is sent or cancelled, and a call or a lost microphone discards it. If saving fails, the words stay on screen so you can try again.
+- A recording lives in memory until it is sent or cancelled, and a call or a lost microphone discards it. The phone keeps audio only for a capture the desktop could not be reached for, and only until it has been sent ([Away from the desktop](#away-from-the-desktop)). If the desktop refuses to save a line, the words stay on screen so you can try again.
 - Capture is off while a note is being edited, because Save writes the whole note.
 - The hold is read from the button the system draws in the toolbar. A tap never depends on it.
 
@@ -111,6 +111,33 @@ To see which build a phone has, open the server sheet (**More** → **Server**):
 - A request that was stopped or could not finish is listed too, and what it had already written can be taken back the same way.
 - The record is kept by the computer, in the vault's local cache, and is not part of what the vault syncs. A request appears once it has ended. The list reads twenty at a time; **Show earlier requests** reads the next twenty.
 - A computer running an older Cortex keeps no record; the page says so.
+- The record is read from the computer and is not in the [copy kept on the phone](#away-from-the-desktop).
+
+## Away from the desktop
+
+The vault is on the desktop, and the desktop is not always there: it is asleep, the phone is off the tailnet, or there is no signal. The phone then does two things, and says so in a quiet line rather than an error.
+
+### A capture is never refused
+
+- **Kept on this phone.** If the desktop cannot be reached, a capture is kept: a typed line, a recording, and any photos and files with it. Capture says “Kept on this phone” and that it will be sent when your computer can be reached. The button reads **Keep** in place of **Save** when the phone already knows. A capture is also kept when the connection fails part of the way through sending it.
+- **A count on the button.** The capture button carries the number waiting. **More** (⋯) → **n waiting to send** lists them, oldest first, each with when it was captured, which vault it is for and how it stands. **Discard** removes one. Nothing here is a pop-up, and no toolbar button moves.
+- **Sent in order.** They go, oldest first, when the app comes forward, after anything the desktop answers, on pull-to-refresh, and every half minute while the app is open. One is removed only once the desktop has confirmed it. If the connection fails again, the rest wait.
+- **Where each goes.** A capture goes where it would have gone when it was made. With the assistant off, or begun with “note”, it is saved as a line, in the note of the day it was captured and with the time it was captured. With the assistant on it is handed to Claude, with a note of when it was said if that was more than ten minutes ago. A recording is turned into words on the desktop first; if it begins with “note” it is a line.
+- **Claude’s answer waits.** A request sent from the queue runs out of sight. The capture button becomes a speech bubble when Claude has answered or has a question; press it to read. Nothing comes up over what you are doing. **Answer** then goes on with the same conversation, and a question’s ten minutes start when you read it, not when it was asked. The next request for Claude is not sent until you have read this one. If Claude cannot finish, or the phone signs in with a pairing code only, the capture is saved as a line instead.
+- **Never twice.** A line is sent under the name it was given when captured, and the desktop writes a name once however often it arrives, so a lost answer cannot double it. The assistant has no such name for a request. So if a request was sent and no answer came back, the phone does not ask again by itself: the item says “Sent, but your computer did not answer. It may already have it.” and offers **Send again** and **Discard**. A request that never left the phone is retried freely.
+- **Refused.** If the desktop answers and refuses (no speech model for a recording, a file too large), the item stays with the reason and **Send again**; the ones behind it still go.
+- **Another vault.** A capture is for the vault that was connected when it was made, and waits for that one.
+- The app must be open to send. Nothing is sent from the background.
+- A file is uploaded before its line is written. If the answer to an upload is lost, the file is sent again and the first copy stays in `assets` with nothing referring to it. The desktop has no way yet to recognise an upload it has already taken.
+- If the app is closed completely while Claude is working on a queued request, its answer or question is not shown; what it wrote is in the vault.
+
+### Reading from a copy
+
+- **What is kept.** The list of notes, favorites, Home’s tasks, the bodies of the last sixty notes read on this phone, and today’s note. It is kept as the app shows these, so there is nothing to turn on.
+- **When it is used.** If the desktop cannot be reached at launch or on refresh, the app opens from the copy at once. Under the vault’s name, under Home’s heading and above a note it says “A copy from 13:21. Your computer can’t be reached.” The app looks for the desktop again when it comes forward, on pull-to-refresh and every half minute, and goes back to the vault itself without being asked.
+- **Reading only.** Editing, new notes, favorites, ticking a task or a box, row properties and the trash are greyed or absent while it is a copy. Capture is not: it goes to the queue above. Search looks through titles, tags and the bodies in the copy. A note that was not read on this phone is listed dimmed; pressing it says so in the same quiet line. Database views, pictures and the calendar are not in the copy.
+- **When it is cleared.** Connecting to another vault or another desktop, the desktop opening a different vault, and **Disconnect and open sample vault** remove the copy. Captures waiting to be sent are not removed by any of these; discard them under **More**.
+- **Where it is.** Both are in the app’s own storage on the phone and nowhere else. Neither can be read while the phone is locked. The copy is left out of backups; queued captures are in them, since until one is sent the phone has the only one. The contents of neither are written to any log.
 
 ## Database views
 
@@ -126,7 +153,7 @@ A page shows the views written in it, drawn by the phone from what the desktop w
 
 ## What to expect
 
-- The desktop must be reachable for hosted notes. Save is explicit. If a save fails, the editor stays open so you can retry or copy your text. Unsaved drafts are in memory and do not survive app termination.
+- The desktop must be reachable to change hosted notes, and to read one that is not in the [copy on the phone](#away-from-the-desktop). Save is explicit. If a save fails, the editor stays open so you can retry or copy your text. Unsaved drafts are in memory and do not survive app termination.
 - Editing preserves the note’s other frontmatter. Serve checks the vault ID on each note operation. Switching or reopening a vault invalidates the previous ID, even when two folders share a name. The client re-reads the original note before saving, and the desktop then writes only if the note is still the one that read came from, checking and writing as one step. An edit made on the desktop is never written over, whenever it lands: the save is refused, your draft stays in the editor, and you can copy it or save it as a new note. A desktop too old to send versions is written to as before, with only the re-read.
 - Search, journal templates, favorites, wiki links, backlinks, and Trash use the desktop commands. Restore deleted hosted notes on the desktop. Git commits and sync remain host operations.
 - The reader supports common inline Markdown, headings, lists, quotes, callouts, fenced code, checkboxes, Markdown tables, columns, buttons and database views. Use the desktop for the other blocks, for arranging views, for proposals and other advanced features.
@@ -145,6 +172,8 @@ ios/test-server.sh
 ```
 
 The script uses a temporary home, an isolated starter vault, a fresh code and a dynamically allocated loopback port. It stops the host and removes the fixture on exit.
+
+The queue of captures is one directory, `Application Support/Outbox`, with one small JSON file per capture and its recording and attachments beside it. The format is written out at the top of `Cortex/Outbox.swift`. It is meant to be written by other processes later (a share extension, a widget), so the app reads the directory again whenever it comes forward, passes over a file it cannot read, and never assumes it wrote everything there. The copy for reading is `Application Support/Offline` (`Cortex/Offline.swift`). To see either at work in a simulator, stop the host: the app takes about eight seconds to decide the desktop is away.
 
 To try voice in a simulator without speaking, launch a debug build with `-CortexVoiceFixture <file>`, where the file holds 16 kHz, 16-bit mono samples (`say -o said.wav --data-format=LEI16@16000 "…"` and strip the header). The recording is played in place of the microphone. The host must be built with `--features voice` and have a model installed.
 

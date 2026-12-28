@@ -31,10 +31,11 @@ struct Reader: View {
                     } label: {
                         Image(systemName: starred ? "star.fill" : "star").font(.body)
                             .foregroundStyle(starred ? theme.accent : theme.muted).frame(width: 44, height: 44)
-                    }.accessibilityLabel(starred ? "Remove favorite" : "Add favorite")
+                    }.accessibilityLabel(starred ? "Remove favorite" : "Add favorite").disabled(book.offline)
                 }
                 // The star's glyph, not its touch area, lines up with the text below.
                 .font(.subheadline).foregroundStyle(theme.muted).padding(.trailing, -12)
+                CopyLine().padding(.bottom, 10)
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     if let icon = note.frontmatter["icon"]?.string, icon.count == 1 { Text(icon).font(.title2) }
                     else if daily { Image(systemName: "calendar").font(.title2).foregroundStyle(theme.accent) }
@@ -51,10 +52,12 @@ struct Reader: View {
                 let views = CollectionViews(collection: Row.page(note.path) ?? "",
                                             adds: !Markdown.adders(blocks).contains(Row.page(note.path) ?? ""))
                 if own == .first { views }
-                if note.body.trimmed.isEmpty {
+                if note.body.trimmed.isEmpty, !book.offline {
                     Button("Start writing…") { book.edit(note) }.padding(.vertical)
                 }
                 MarkdownBody(text: note.body) { changed in
+                    // A box is not ticked in the copy: there is nowhere to save it.
+                    guard !book.offline else { return }
                     var updated = note
                     updated.body = changed
                     Task { await book.run { try await book.save(updated, original: note) } }
@@ -80,7 +83,7 @@ struct Reader: View {
         .onChange(of: position) { _, value in
             if let value { book.readingAnchors[note.path] = value }
         }
-        .refreshable { await book.run { try await book.refresh() } }
+        .refreshable { await book.sync() }
         .edgeFade(theme.panel)
         .background(theme.panel)
         .task(id: book.revision) {

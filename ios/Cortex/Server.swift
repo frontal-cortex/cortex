@@ -8,6 +8,26 @@ struct Problem: LocalizedError {
     var errorDescription: String? { message }
 }
 
+/// The computer was not reached, or what it answered did not arrive. Never a
+/// refusal: a computer that says no says it in a `Problem`.
+struct Unreached: LocalizedError {
+    let cause: Error
+    /// The request never left the phone whole, so the computer cannot have
+    /// acted on it. Otherwise it may have, and only its answer was lost.
+    let unsent: Bool
+    var errorDescription: String? { cause.localizedDescription }
+}
+
+extension Error {
+    /// The computer is away, as opposed to refusing.
+    var away: Bool { self is Unreached }
+}
+
+extension Notification.Name {
+    /// The computer has just answered a request: it is in reach.
+    static let cortexAnswered = Notification.Name("cortex.answered")
+}
+
 struct Connection: Codable, Equatable {
     let base: URL
     let token: String
@@ -76,13 +96,36 @@ private final class NoRedirects: NSObject, URLSessionTaskDelegate {
     }
 }
 
-struct VaultPalette: Decodable, Equatable {
+/// Watches one request for whether all of it was sent. When the connection
+/// fails, that is the difference between a request the computer never had and
+/// one whose answer was lost.
+private final class Sending: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var whole: Bool?
+
+    /// Nil when the system never said.
+    var sent: Bool? { lock.withLock { whole } }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+        let sent = metrics.transactionMetrics.contains { $0.requestEndDate != nil }
+        lock.withLock { whole = sent }
+    }
+
+    // A task's own delegate is asked first, so the rule above is kept here too.
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+struct VaultPalette: Codable, Equatable {
     let mode: String
     let name: String?
     let colors: [String: String]
 }
 
-struct Preferences: Decodable, Equatable {
+struct Preferences: Codable, Equatable {
     var journal_template = "daily.md"
     var theme: String?
     var accent: String?
@@ -119,7 +162,7 @@ struct Server {
     let person: Bool
 
     /// How a request reaches the computer. A test answers it itself.
-    var transport: @Sendable (URLRequest) async throws -> (Data, URLResponse) = { try await Server.session.data(for: $0) }
+    var transport: @Sendable (URLRequest) async throws -> (Data, URLResponse) = { try await Server.send($0) }
 
     init(connection: Connection, vaultID: String? = nil, person: Bool = false) {
         self.connection = connection
@@ -134,6 +177,16 @@ struct Server {
         return URLSession(configuration: config, delegate: NoRedirects(), delegateQueue: nil)
     }()
 
+    /// Over the network, noting whether all of the request left the phone.
+    private static func send(_ req: URLRequest) async throws -> (Data, URLResponse) {
+        let watch = Sending()
+        do { return try await session.data(for: req, delegate: watch) }
+        catch let error as URLError where error.code != .cancelled {
+            // Sent again freely only when it is known that nothing whole was sent.
+            throw Unreached(cause: error, unsent: watch.sent == false)
+        }
+    }
+
     private func request(_ path: String, _ body: [String: Any]? = nil, timeout: TimeInterval? = nil) async throws -> Data {
         var req = URLRequest(url: connection.base.appending(path: "api/" + path))
         if let timeout { req.timeoutInterval = timeout }
@@ -141,27 +194,40 @@ struct Server {
             req.setValue(connection.token, forHTTPHeaderField: "X-Cortex-Token")
         }
         if let body {
-            guard let vaultID else { throw Problem("Refresh to load the desktop vault first.") }
+            // Opened from the copy on the phone: the computer has not said which vault it has.
+            guard let vaultID else { throw Unreached(cause: Problem("Refresh to load the desktop vault first."), unsent: true) }
             req.setValue(vaultID, forHTTPHeaderField: "X-Cortex-Vault")
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
-        let (data, response) = try await transport(req)
+        let data: Data, response: URLResponse
+        do { (data, response) = try await transport(req) }
+        catch let error as URLError where error.code != .cancelled {
+            // A stand-in for the network that fails: nothing says how much was sent.
+            throw Unreached(cause: error, unsent: false)
+        }
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             let message = try? JSONDecoder().decode(String.self, from: data)
-            throw Problem(message ?? "Check your Cortex address and sign-in, then try again.",
-                          status: (response as? HTTPURLResponse)?.statusCode)
+            let status = (response as? HTTPURLResponse)?.statusCode
+            let problem = Problem(message ?? "Check your Cortex address and sign-in, then try again.", status: status)
+            // Cortex never answers with these. They are whatever stands in front
+            // of it (Tailscale Serve) saying it is not there, or did not answer.
+            if let status, [502, 503, 504].contains(status) {
+                throw Unreached(cause: Problem(message ?? "Your computer isn’t answering.", status: status), unsent: status != 504)
+            }
+            throw problem
         }
+        NotificationCenter.default.post(name: .cortexAnswered, object: nil)
         return data
     }
 
-    func activeVault() async throws -> (server: Server, name: String) {
+    func activeVault(timeout: TimeInterval? = nil) async throws -> (server: Server, name: String) {
         struct Capabilities: Decodable {
             let authenticated, needsToken: Bool
             let vault, vaultId, login: String?
         }
-        let data = try await request("capabilities")
+        let data = try await request("capabilities", timeout: timeout)
         guard let info = try? JSONDecoder().decode(Capabilities.self, from: data) else {
             throw Problem("This address didn’t return a Cortex server. Check Serve to my devices.")
         }

@@ -208,6 +208,8 @@ final class Ledger {
         if let problem = error as? Problem, problem.status == 404 || problem.message.localizedCaseInsensitiveContains("unknown command") {
             return "The Cortex on your computer is older than this one and keeps no record of requests yet. Update it to see them here."
         }
+        // Away is said the way the rest of the app says it, not in the system's words.
+        if error.away { return Workspace.unreachable }
         return error.localizedDescription
     }
 }

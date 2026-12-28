@@ -220,7 +220,7 @@ struct ViewBlock: View {
             if Self.icons[kind] == nil {
                 Quiet(title: "A \(kind) view", hint: "The phone does not know this kind of view.")
             } else if !book.hasDesktop {
-                Quiet(icon: icon, title: "Connect a desktop to see this \(kind)")
+                Quiet(icon: icon, title: book.needsDesktop("Connect a desktop to see this \(kind)"))
             } else if kind == "tracker" {
                 Measured { TrackerView(spec: asked, width: $0) }
             } else if unplotted {

@@ -1,7 +1,7 @@
 import Foundation
 
 /// One open task, as the computer's briefing lists it.
-struct Commitment: Decodable, Identifiable, Equatable {
+struct Commitment: Codable, Identifiable, Equatable {
     let id: String
     let title: String
     let path: String
@@ -20,7 +20,7 @@ struct Commitment: Decodable, Identifiable, Equatable {
     var simple: Bool { kind == "checkbox" && path.hasPrefix("notes/journal/") }
 }
 
-struct Brief: Decodable {
+struct Brief: Codable {
     let date: String
     var queue: [Commitment] = []
     var upcoming: [Commitment]?

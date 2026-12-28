@@ -9,7 +9,7 @@ let package = Package(
     targets: [
         .target(name: "Cortex", path: "Cortex",
                 exclude: ["Assets.xcassets", "Blocks.swift", "Charts.swift", "CortexApp.swift", "Errands.swift", "History.swift", "Home.swift", "Library.swift", "Notices.swift", "Reader.swift",
-                          "RowProperties.swift", "Sheets.swift", "Theme.swift", "VaultCalendar.swift", "Views.swift", "VoiceCard.swift"]),
+                          "RowProperties.swift", "Sheets.swift", "Theme.swift", "VaultCalendar.swift", "Views.swift", "VoiceCard.swift", "Waiting.swift"]),
         .testTarget(name: "CortexTests", dependencies: ["Cortex"], path: "Tests")
     ]
 )

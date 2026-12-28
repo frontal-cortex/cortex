@@ -5,7 +5,9 @@ import Observation
 // note on the computer that holds the vault. The phone records, the computer
 // turns the recording into words with the model chosen there, and the line is
 // written through the same append the desktop uses, so it can be taken back.
-// No audio is stored, and none leaves the user's own devices.
+// No audio leaves the user's own devices, and none is stored unless the
+// computer cannot be reached: then the capture is kept on the phone, recording
+// and all, and sent when it can be (Outbox.swift).
 //
 // With the assistant on (it is, unless it is switched off here), the words are
 // handed to Claude on that computer instead, which answers, looks things up or
@@ -368,7 +370,8 @@ struct MicrophoneRefused: Error {}
 
 @MainActor @Observable
 final class Voice {
-    enum Tone { case done, info, problem }
+    /// `kept`: not sent, but safe on the phone until it can be.
+    enum Tone { case done, info, problem, kept }
     /// The one thing a result offers besides closing.
     enum Action: Equatable {
         case speak(String), save(Capture), takeBack(Capture), connect, settings
@@ -451,7 +454,18 @@ final class Voice {
     /// The model the assistant runs on, or nil when it is switched off here.
     @ObservationIgnored var assistant: () -> String? = { Assistant.model() }
     /// Whether the computer in hand has the assistant, asked once per capture.
-    @ObservationIgnored private var helper: Task<Bool, Never>?
+    /// Nil when it could not be asked.
+    @ObservationIgnored private var helper: Task<Bool?, Never>?
+    /// Keeps a capture to send later, when the computer cannot be reached.
+    @ObservationIgnored var later: ((Held) throws -> Void)?
+    /// The computer is already known to be out of reach: nothing is tried first.
+    @ObservationIgnored var apart: () -> Bool = { false }
+    /// This capture is being made without the computer. It is kept on the phone.
+    private(set) var detached = false
+    /// Whether the computer answered when this capture was begun.
+    @ObservationIgnored private var probe: Task<Result<VoiceStatus, Error>, Never>?
+    /// The request in hand came from the outbox, which is told how it ended.
+    @ObservationIgnored private var queued: ((Bool) -> Void)?
     @ObservationIgnored private var bindings = 0
     /// What is said now goes to the assistant: the card says so.
     private(set) var assisted = false
@@ -549,6 +563,8 @@ final class Voice {
         case .paused, .writing, .working: return
         // Put out of sight, it is brought back; in sight, a press does not throw it away.
         case .asking: away = false
+        // An answer to something sent from the outbox waits here to be read.
+        case .result where away: reveal()
         case .idle, .result: await start()
         }
     }
@@ -574,14 +590,18 @@ final class Voice {
     private func bind() {
         desk = host()
         helper = nil
+        probe = nil
         assisted = false
         bindings += 1
-        guard let desk, assistant() != nil else { return }
+        detached = desk != nil && later != nil && apart()
+        guard let desk, assistant() != nil, !detached else { return }
         let mine = bindings
         helper = Task { [weak self] in
-            let able = (try? await desk.helper()) ?? false
-            if let self, mine == self.bindings { self.assisted = able }
-            return able
+            do {
+                let able = try await desk.helper()
+                if let self, mine == self.bindings { self.assisted = able }
+                return able
+            } catch { return error.away ? nil : false }
         }
     }
 
@@ -598,8 +618,12 @@ final class Voice {
         let mine = turn
         phase = .opening
         // Asked while the microphone opens, so a computer without voice is
-        // said at once and not after a sentence has been spoken to it.
-        async let status = Result { try await host.status() }
+        // said at once and not after a sentence has been spoken to it. One
+        // known to be away is not asked: what is said is kept on the phone.
+        let status: Task<Result<VoiceStatus, Error>, Never>? = detached ? nil : Task {
+            do { return .success(try await host.status()) } catch { return .failure(error) }
+        }
+        probe = status
         // A microphone that never opens is given up with a message; closing
         // the card gives it up at once.
         Task { [weak self, patience] in
@@ -613,7 +637,7 @@ final class Voice {
             try await ear.open(level: { [weak self] raw, seconds in self?.heard(raw, seconds, turn: mine) },
                                lost: { [weak self] in self?.lost(turn: mine) })
         } catch {
-            _ = await status
+            _ = await status?.value
             guard mine == turn else { return }
             if error is MicrophoneRefused {
                 return show(Outcome(tone: .problem, title: "Microphone access is off",
@@ -625,9 +649,13 @@ final class Voice {
         }
         guard mine == turn else { return ear.drop() }
         phase = .listening
-        let answer = await status
+        guard let status else { return }
+        let answer = await status.value
         guard mine == turn, phase == .listening || phase == .opening else { return }
         switch answer {
+        // Away, not unwilling: listening goes on, and what is said is kept on the phone.
+        case .failure(let error) where error.away && later != nil:
+            detached = true
         case .failure(let error):
             ear.drop()
             show(Outcome(tone: .problem, title: "Your computer can’t be reached",
@@ -729,9 +757,15 @@ final class Voice {
         // photograph needs no words to be kept.
         guard Double(samples.count) >= Audio.rate / 5 else { return await keep("") }
         phase = .working(title: "Transcribing", heard: nil)
+        // Finished before the computer had said anything at all: whether it is
+        // there is settled first, which is sooner than a recording would find out.
+        if !detached, later != nil, let probe, case .failure(let error) = await probe.value, error.away { detached = true }
+        guard mine == turn else { return }
+        if detached { return hold(Held(samples: samples), heard: nil) }
         let transcript: Transcript
         do { transcript = try await host.transcribe(samples) } catch {
             guard mine == turn else { return }
+            if error.away, later != nil { return hold(Held(samples: samples), heard: nil) }
             return show(Outcome(tone: .problem, title: "That couldn’t be turned into words",
                                 detail: error.localizedDescription + " Nothing was saved.", action: .speak("Speak again"), typeable: true))
         }
@@ -757,6 +791,7 @@ final class Voice {
         turn += 1
         let mine = turn
         closing = nil
+        if detached { return hold(Held(text: words, plain: plain), heard: words) }
         let waiting = attachments.filter { $0.path == nil }
         if !waiting.isEmpty {
             phase = .working(title: waiting.count == 1 ? "Sending the attachment" : "Sending \(waiting.count) attachments", heard: words)
@@ -768,6 +803,7 @@ final class Voice {
                 if let at = attachments.firstIndex(where: { $0.id == item.id }) { attachments[at].path = path }
             } catch {
                 guard mine == turn else { return }
+                if error.away, later != nil { return hold(Held(text: words, plain: plain), heard: words) }
                 return show(Outcome(tone: .problem, title: "That wasn’t saved", detail: error.localizedDescription,
                                     heard: words.isEmpty ? nil : words, action: .keep(words, plain: plain)))
             }
@@ -777,7 +813,9 @@ final class Voice {
             if waiting.isEmpty { phase = .working(title: "One moment", heard: words) }
             let able = await helper.value
             guard mine == turn else { return }
-            if able { return await ask(Capture.asked(words), with: attached, model: model, on: host) }
+            // The computer could not be asked whether the assistant is there: it is asked when this is sent.
+            if able == nil, later != nil { return hold(Held(text: words, plain: plain), heard: words) }
+            if able == true { return await ask(Capture.asked(words), with: attached, model: model, on: host) }
         }
         await save(Capture(words, attached: attached))
     }
@@ -803,9 +841,13 @@ final class Voice {
             // A phone that is not signed in there is never let in: its captures are kept as lines.
             if error.localizedDescription.localizedCaseInsensitiveContains("sign in on this device") {
                 bindings += 1
-                helper = Task { false }
+                helper = Task<Bool?, Never> { false }
                 assisted = false
                 return await save(line)
+            }
+            // Whether the request arrived is only known when the phone never sent it whole.
+            if let lost = error as? Unreached, later != nil {
+                return hold(Held(text: words, unsure: !lost.unsent), heard: words)
             }
             return show(unanswered(error.localizedDescription, line))
         }
@@ -818,7 +860,34 @@ final class Voice {
         // With the computer now: nothing is left in hand to send again.
         attachments = []
         draft = ""
-        var after = 0, session = talk?.session, steps: [String] = [], misses = 0
+        await follow(id, words: words, line: line, session: talk?.session, on: host, turn: mine)
+    }
+
+    /// Follows a request the assistant took from the outbox. It is worked on
+    /// out of sight, and what comes of it waits behind the capture button to
+    /// be read: nothing comes up over what the person is doing now.
+    /// `settled` is told whether the assistant saw it through.
+    func adopt(_ id: String, words: String, line: Capture, session: String?, on host: VoiceHost, settled: @escaping (Bool) -> Void) {
+        guard phase == .idle else { return }
+        turn += 1
+        closing = nil
+        desk = host
+        detached = false
+        // It took this request, so the assistant is there: an answer to its question goes to it too.
+        bindings += 1
+        helper = Task<Bool?, Never> { true }
+        assisted = true
+        request = id
+        queued = settled
+        away = true
+        phase = .asking(heard: words, steps: [])
+        let mine = turn
+        Task { await follow(id, words: words, line: line, session: session, on: host, turn: mine) }
+    }
+
+    /// Shows what the assistant is doing with a request until it is done.
+    private func follow(_ id: String, words: String, line: Capture, session: String?, on host: VoiceHost, turn mine: Int) async {
+        var after = 0, session = session, steps: [String] = [], misses = 0
         while true {
             await between()
             guard mine == turn else { return }
@@ -830,10 +899,19 @@ final class Voice {
                 guard mine == turn else { return }
                 misses += 1
                 // A dropped connection is tried again; a request the computer has forgotten is not.
-                if misses > 20 || error.localizedDescription.localizedCaseInsensitiveContains("no longer known") {
+                let forgotten = error.localizedDescription.localizedCaseInsensitiveContains("no longer known")
+                if misses > 20 || forgotten {
                     request = nil
                     chat = nil
-                    return show(unanswered(error.localizedDescription, line))
+                    // The computer went out of reach with the outbox's request: the outbox
+                    // still has it, and takes it up again when the computer is back.
+                    if queued != nil, !forgotten {
+                        queued = nil
+                        away = false
+                        phase = .idle
+                        return
+                    }
+                    return conclude(unanswered(error.localizedDescription, line), done: false)
                 }
                 continue
             }
@@ -853,14 +931,64 @@ final class Voice {
                     guard mine == turn else { return }
                     if event.error == true {
                         chat = nil
-                        return show(unanswered(event.say ?? "The assistant could not finish.", line))
+                        return conclude(unanswered(event.say ?? "The assistant could not finish.", line), done: false)
                     }
                     chat = event.cancelled == true ? nil : (session, now(), event.question?.isEmpty == false)
-                    return show(answered(event, to: words, request: id))
+                    return conclude(answered(event, to: words, request: id), done: true)
                 default: break
                 }
             }
         }
+    }
+
+    /// What a request came to. The outbox is told how its own ended, and the
+    /// result of one nobody was watching waits out of sight until it is asked for.
+    private func conclude(_ outcome: Outcome, done: Bool) {
+        guard let settled = queued else { return show(outcome) }
+        queued = nil
+        var outcome = outcome
+        if !done {
+            // The outbox saves the words: there is nothing left to choose.
+            outcome.action = nil
+            outcome.detail = [outcome.detail, "What you captured is kept as a line of the note."].compactMap { $0 }.joined(separator: " ")
+        }
+        let unseen = away
+        show(outcome)
+        away = unseen
+        settled(done)
+    }
+
+    /// Brings an answer that waited out of sight into it.
+    private func reveal() {
+        away = false
+        // A question is as fresh as the moment it is read.
+        if chat?.asking == true { chat?.at = now() }
+    }
+
+    /// Keeps the capture in hand on the phone, to be sent when the computer can be reached.
+    private func hold(_ given: Held, heard: String?) {
+        var held = given
+        held.attachments = attachments
+        held.model = held.plain ? nil : assistant()
+        held.made = now()
+        if !held.plain, let talk = chat, now().timeIntervalSince(talk.at) < Assistant.sameTalk {
+            held.session = talk.session
+            held.answer = talk.asking
+        }
+        do { try later?(held) } catch {
+            return show(Outcome(tone: .problem, title: "That couldn’t be kept", detail: error.localizedDescription,
+                                heard: heard, action: held.samples.isEmpty ? .keep(held.text, plain: held.plain) : nil))
+        }
+        // On the phone now: nothing is left in hand.
+        attachments = []
+        draft = ""
+        chat?.asking = false
+        let spoken = !held.samples.isEmpty
+        show(Outcome(tone: .kept, title: "Kept on this phone",
+                     detail: held.unsure ? "Your computer stopped answering as this was sent. Look under More to send it again."
+                        : spoken ? "Your computer can’t be reached. The recording is sent, and turned into words, when it can be."
+                        : "Your computer can’t be reached. This is sent when it can be.",
+                     heard: heard?.isEmpty == false ? heard : nil))
     }
 
     private func unanswered(_ why: String, _ line: Capture) -> Outcome {
@@ -947,6 +1075,17 @@ final class Voice {
         phase = .working(title: "Saving", heard: capture.text)
         do { try await host.append(capture) } catch {
             guard mine == turn else { return }
+            if error.away, later != nil {
+                // Under the same id: if the line did land and only the answer was lost, it is not written twice.
+                if attachments.isEmpty {
+                    attachments = capture.attached.map { sent in
+                        var item = Attachment(name: sent.name, data: Data())
+                        item.path = sent.path
+                        return item
+                    }
+                }
+                return hold(Held(id: capture.id, text: capture.text, plain: true), heard: capture.text)
+            }
             return show(Outcome(tone: .problem, title: "That wasn’t saved", detail: error.localizedDescription,
                                 heard: capture.text.isEmpty ? nil : capture.text, action: .save(capture)))
         }
@@ -1047,7 +1186,8 @@ final class Voice {
     /// Puts the card away. A request the assistant is working on goes on out of
     /// sight; anything else under way is given up.
     func close() {
-        if case .asking = phase { away = true } else { cancel() }
+        // What waits out of sight to be read is not thrown away by going elsewhere.
+        if case .asking = phase { away = true } else if !away { cancel() }
     }
 
     /// Closes the card and gives up whatever was under way.
@@ -1057,6 +1197,9 @@ final class Voice {
         ear.drop()
         // A request the assistant is on is stopped: what it had written stays.
         if let id = request, let host = bound { Task { try? await host.stop(id) } }
+        // Stopped by hand: the computer had the outbox's request, and it is done with.
+        queued?(true)
+        queued = nil
         request = nil
         // A question that is closed is not waiting for its answer any more.
         chat?.asking = false
@@ -1085,7 +1228,7 @@ final class Voice {
         guard closesByItself, fixing == nil, outcome.tone != .problem, !outcome.stays else { return }
         if outcome.tone == .info, outcome.action != nil { return }
         counter += 1
-        let mine = Closing(id: counter, seconds: outcome.capture != nil ? 9 : 5)
+        let mine = Closing(id: counter, seconds: outcome.capture != nil ? 9 : outcome.tone == .kept ? 7 : 5)
         closing = mine
         Task { [weak self] in
             await self?.wait(mine.seconds)
@@ -1126,6 +1269,7 @@ extension Voice.Phase {
             return Errand(title: "Claude is working", detail: Errand.line(steps.last ?? heard))
         case .result(let outcome):
             let said = Errand.line(outcome.title)
+            if outcome.tone == .kept { return Errand(title: outcome.title, detail: Errand.line(outcome.detail ?? ""), running: false) }
             if outcome.tone == .problem {
                 return Errand(title: "Claude could not do that", detail: Errand.line(outcome.detail ?? ""), running: false)
             }

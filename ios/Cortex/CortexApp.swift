@@ -3,6 +3,8 @@ import SwiftUI
 struct CortexApp: App {
     @State private var book = Workspace()
     @State private var voice = Voice(ear: Microphone.make())
+    /// What was captured while the computer was away, until it is sent.
+    @State private var outbox = Outbox(directory: Outbox.home)
     @Environment(\.scenePhase) private var phase
     @AppStorage("appearance") private var appearance = Appearance.vault
 
@@ -35,6 +37,7 @@ struct CortexApp: App {
         WindowGroup {
             Desk(appearance: appearance)
                 .modifier(Reminding())
+                .modifier(Carrying(outbox: outbox))
                 .environment(book)
                 .environment(voice)
                 .preferredColorScheme(scheme)
@@ -55,8 +58,9 @@ struct CortexApp: App {
                 .onChange(of: phase) { _, next in
                     // A recording does not go on behind the lock screen or another app.
                     if next != .active, voice.phase == .listening || voice.phase == .opening { voice.cancel() }
+                    // A computer that is away is not waited on: what is on show stays, as a copy.
                     if next == .active, book.server != nil || !book.name.isEmpty, book.panel == nil {
-                        Task { await book.run { try await book.refresh() } }
+                        Task { await book.sync() }
                     }
                 }
         }
@@ -242,7 +246,7 @@ struct Desk: View {
             if book.draft == nil {
                 let note = showPage && !book.atHome && !book.atCalendar && !book.atHistory ? book.selected : nil
                 if let note {
-                    Button("Edit note", systemImage: "pencil") { atRest { book.edit(note) } }.disabled(voicing)
+                    Button("Edit note", systemImage: "pencil") { atRest { book.edit(note) } }.disabled(voicing || book.offline)
                 }
                 options(note).disabled(voicing && voice.busy)
             }
@@ -281,7 +285,7 @@ struct Desk: View {
                 Spacer()
                 VoiceButton()
                 Spacer()
-                Button("New note", systemImage: "square.and.pencil") { atRest { book.edit(nil) } }.disabled(voice.busy)
+                Button("New note", systemImage: "square.and.pencil") { atRest { book.edit(nil) } }.disabled(voice.busy || book.offline)
             }
         }
     }
@@ -339,7 +343,7 @@ struct Desk: View {
                 }
             }
             Section {
-                Button("Refresh", systemImage: "arrow.clockwise") { Task { await book.run { try await book.refresh() } } }
+                Button("Refresh", systemImage: "arrow.clockwise") { Task { await book.sync() } }
                 AppearanceMenu()
                 AssistantMenu()
                 // The record of what the assistant did, where it can be taken back.
@@ -350,9 +354,10 @@ struct Desk: View {
                     }
                 }.disabled(voice.busy)
                 RemindersMenu()
+                WaitingMenu()
                 Button(book.server == nil ? "Connect to desktop" : "Server", systemImage: "desktopcomputer") { atRest { book.panel = .connection } }
             }
-            if let note {
+            if let note, !book.offline {
                 Section {
                     Button(book.server == nil ? "Delete sample note" : "Move to Trash", systemImage: "trash", role: .destructive) {
                         atRest { removing = note }
@@ -369,19 +374,29 @@ struct Desk: View {
 /// out beside it to slide onto (`Reach`, which reads the hold).
 struct VoiceButton: View {
     @Environment(Voice.self) private var voice
+    @Environment(Outbox.self) private var outbox
     @Environment(\.cortex) private var theme
 
     var body: some View {
         let live = voice.phase == .listening || voice.phase == .opening
         // Claude is working out of sight: the button says so, and brings it back.
-        let working = voice.away
-        Button(working ? Reach.working : live ? Reach.finishing : Reach.capturing,
-               systemImage: working ? "ellipsis.bubble.fill" : live ? "mic.fill" : "mic.badge.plus") {
+        // What it came to, for something sent from the outbox, waits here to be read.
+        let unread = voice.away && { if case .result = voice.phase { true } else { false } }()
+        let working = voice.away && !unread
+        Button(unread ? Reach.answered : working ? Reach.working : live ? Reach.finishing : Reach.capturing,
+               systemImage: unread ? "text.bubble.fill" : working ? "ellipsis.bubble.fill" : live ? "mic.fill" : "mic.badge.plus") {
             Task { await voice.press() }
         }
-        .foregroundStyle(live || working ? theme.accent : theme.ink)
-        .accessibilityHint(working ? "Shows what Claude is doing" :live ? (voice.assisted ? "Hands what you said to Claude" : "Saves what you said to \(voice.place)")
+        .foregroundStyle(live || working || unread ? theme.accent : theme.ink)
+        // How many captures are kept on this phone, waiting for the computer. The
+        // system draws a count once for a button and leaves it standing when the
+        // number changes, so each number is given a button of its own.
+        .badge(outbox.count)
+        .id(outbox.count)
+        .accessibilityHint(unread ? "Shows what Claude answered" : working ? "Shows what Claude is doing"
+                           : live ? (voice.assisted ? "Hands what you said to Claude" : "Saves what you said to \(voice.place)")
                            : "Says, types or photographs a thought. Hold to talk and let go to finish.")
+        .accessibilityValue(outbox.count == 0 ? "" : "\(outbox.count) waiting to be sent")
     }
 }
 

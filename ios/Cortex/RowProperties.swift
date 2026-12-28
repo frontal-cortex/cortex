@@ -35,6 +35,7 @@ struct RowProperties: View {
                         Task { problem = await book.attempt { try await book.set(property.key, to: value, on: note) } }
                     }
                     .overlay(alignment: .bottom) { theme.border.opacity(0.6).frame(height: 1) }
+                    .disabled(book.offline)
                 }
             }
             if let problem { Text(problem).font(.footnote).foregroundStyle(theme.late).padding(.top, 6) }

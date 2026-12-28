@@ -246,6 +246,8 @@ struct VaultCalendar: View {
                      started ? why(lead, or: "Journal") : "Nothing is written in it yet")
             }
             .accessibilityHint(started ? "Opens the note" : "Starts the note and opens it")
+            // A note is not started in the copy, and one that is not in it is not opened.
+            .disabled(book.offline && !(started && book.readable(path)))
             .id("note")
         } else if let lead {
             Button { open(lead) } label: { card("text.book.closed", "Journal note", why(lead, or: "Written that day")) }

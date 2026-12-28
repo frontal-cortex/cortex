@@ -180,6 +180,7 @@ struct VoiceStage: View {
         return column(.listening(open ? meter.level : 0), paused ? "Paused" : "Listening",
                       paused ? "Listening goes on when you are back." : !open ? "Opening the microphone."
                         : meter.unheard ? "I can’t hear anything yet. Check the microphone."
+                        : voice.detached ? "Your computer can’t be reached. What you say is kept on this phone and sent when it can be."
                         : voice.answering ? "Say your answer."
                         : voice.assisted ? "Say a thought, a question or something to do. Claude takes it from there."
                         : "Say a thought. It goes to \(voice.place).", roomy) {
@@ -200,7 +201,8 @@ struct VoiceStage: View {
                 Button("Finish") { Task { await voice.finish() } }
                     .buttonStyle(CardButton(.primary, wide: true)).disabled(!open)
                     .keyboardShortcut(.defaultAction)
-                    .accessibilityHint(voice.assisted ? "Stops listening and hands what you said to Claude" : "Stops listening and saves what you said")
+                    .accessibilityHint(voice.detached ? "Stops listening and keeps what you said on this phone"
+                                       : voice.assisted ? "Stops listening and hands what you said to Claude" : "Stops listening and saves what you said")
             }
         }
     }
@@ -209,7 +211,8 @@ struct VoiceStage: View {
 
     private func writing(_ roomy: Bool) -> some View {
         @Bindable var voice = voice
-        let sub = voice.answering ? "Your answer goes to Claude."
+        let sub = voice.detached ? "Your computer can’t be reached. This is kept on this phone and sent when it can be."
+            : voice.answering ? "Your answer goes to Claude."
             : voice.assisted ? "Claude takes it from there. Start with “note” to only save the words." : "It goes to \(voice.place)."
         return column(nil, voice.answering ? "Type your answer" : "Write it down", voice.notice ?? sub, roomy, latest: true) {
             TextField(voice.assisted ? "A thought, a question, something to do" : "A thought, a reminder, a caption", text: $voice.draft, axis: .vertical)
@@ -227,7 +230,7 @@ struct VoiceStage: View {
         } actions: {
             Button("Cancel") { voice.cancel() }
                 .buttonStyle(CardButton(.secondary)).keyboardShortcut(.cancelAction)
-            Button(voice.assisted && !Capture.noted(voice.draft) || voice.answering ? "Send" : "Save") { Task { await voice.saveTyped() } }
+            Button(voice.detached ? "Keep" : voice.assisted && !Capture.noted(voice.draft) || voice.answering ? "Send" : "Save") { Task { await voice.saveTyped() } }
                 .buttonStyle(CardButton(.primary, wide: true))
                 .disabled(voice.draft.trimmed.isEmpty && voice.attachments.isEmpty)
         }
@@ -353,7 +356,7 @@ struct VoiceStage: View {
     // ── Result ──────────────────────────────────────────────────────────────
 
     @ViewBuilder private func result(_ outcome: Voice.Outcome, _ roomy: Bool) -> some View {
-        let mark: Orb.Mark = outcome.tone == .done ? .done : outcome.tone == .problem ? .problem : .info
+        let mark: Orb.Mark = outcome.tone == .done ? .done : outcome.tone == .problem ? .problem : outcome.tone == .kept ? .kept : .info
         if let draft = voice.fixing, let capture = outcome.capture {
             column(nil, "Fix what was heard", "The line in \(voice.place) is replaced.", roomy, latest: true) {
                 TextField("What you said", text: Binding(get: { draft }, set: { voice.fixing = $0 }), axis: .vertical)
@@ -525,6 +528,8 @@ final class Reach: NSObject, UIGestureRecognizerDelegate {
     static let finishing = "Finish speaking"
     /// The button while Claude works out of sight. A press shows it; it is not held.
     static let working = "Claude is working"
+    /// The button while what Claude came to waits to be read. A press shows it.
+    static let answered = "Claude has answered"
 
     enum Choice: Equatable {
         case camera, photos, keyboard, file
@@ -760,7 +765,8 @@ struct ReachChoices: View {
                 if reach.choice == nil && reach.onButton {
                     Text(clock).monospacedDigit().foregroundStyle(theme.muted)
                 }
-                Text(reach.choice?.release ?? (reach.onButton ? (voice.assisted ? "Release to send" : "Release to save") : "Release to keep listening"))
+                Text(reach.choice?.release ?? (reach.onButton ? (voice.detached ? "Release to keep on this phone" : voice.assisted ? "Release to send" : "Release to save")
+                                              : "Release to keep listening"))
             }
             .font(.footnote.weight(.semibold)).foregroundStyle(theme.ink)
             .padding(.horizontal, 14).frame(height: 36)
@@ -953,7 +959,7 @@ private struct Fuse: View {
 
 /// The mark at the head of the stage. The one solid disc is the open microphone.
 private struct Orb: View {
-    enum Mark: Equatable { case listening(Float), busy, done, info, problem }
+    enum Mark: Equatable { case listening(Float), busy, done, info, problem, kept }
     let mark: Mark
     var size: CGFloat = 40
     @Environment(\.cortex) private var theme
@@ -987,6 +993,10 @@ private struct Orb: View {
             case .info:
                 Circle().fill(theme.active)
                 Image(systemName: "text.bubble").font(.system(size: glyph, weight: .medium)).foregroundStyle(theme.muted)
+            case .kept:
+                // Safe on the phone, and not yet where it is going.
+                Circle().fill(theme.accent.opacity(0.16))
+                Image(systemName: "tray.and.arrow.down").font(.system(size: glyph, weight: .medium)).foregroundStyle(theme.accent)
             }
         }
         .frame(width: size, height: size)

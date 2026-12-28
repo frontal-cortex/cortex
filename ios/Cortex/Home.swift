@@ -25,7 +25,7 @@ struct Home: View {
         }
         .refreshable {
             if book.server == nil { await book.loadAgenda() }
-            else { await book.run { try await book.refresh() } }
+            else { await book.sync() }
         }
         .edgeFade(theme.panel)
         .background(theme.panel)
@@ -66,14 +66,16 @@ struct Home: View {
         let fresh = first == nil && (resume == nil || clear)
         heading(Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day()),
                 Agenda.greeting(hour: Calendar.current.component(.hour, from: .now)))
+        CopyLine().padding(.bottom, 12)
         hero(agenda, first: first, resume: resume, clear: clear, fresh: fresh)
-        if !fresh {
+        // Nothing is added while only the copy is on show.
+        if !fresh, !book.offline {
             HStack(spacing: 10) {
                 quiet("Add a task", "plus") { adding = true }
                 quiet("Write a note", "square.and.pencil") { book.edit(nil) }
             }.padding(.top, 12)
         }
-        if let done = book.undo { finished(done) }
+        if let done = book.undo, !book.offline { finished(done) }
         if let problem = book.agendaProblem {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Your tasks couldn’t be read. " + problem).font(.subheadline).foregroundStyle(theme.muted)
@@ -148,7 +150,7 @@ struct Home: View {
                     // More is at the trailing edge, where it is in every row under this.
                     Spacer(minLength: 0)
                     options(first, in: agenda, hero: true).padding(.trailing, -10)
-                } else {
+                } else if !fresh || !book.offline {
                     solid(fresh ? "Add a task" : "Continue", trailing: "chevron.right") {
                         if fresh { adding = true } else { open(nil, resume) }
                     }
@@ -275,7 +277,7 @@ struct Home: View {
             Spacer(minLength: 8)
             link("Add a task", leading: "plus") { adding = true }
         }.padding(.bottom, 6)
-        if let done = book.undo { finished(done) }
+        if let done = book.undo, !book.offline { finished(done) }
         if let agenda = book.agenda {
             section("Due today", agenda.dueToday, in: agenda)
             section("Overdue", agenda.overdue, in: agenda)
@@ -321,6 +323,8 @@ struct Home: View {
                 Spacer(minLength: 0)
             }.padding(.vertical, 6).frame(minHeight: 48).contentShape(Rectangle())
         }
+        // Only the copy is on show, and this note is not in it.
+        .opacity(book.readable(entry.path) ? 1 : 0.45)
     }
 
     /// A day's note is called by its day, written out.

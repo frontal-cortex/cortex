@@ -71,6 +71,7 @@ struct Library: View {
                 .accessibilityHint(book.server == nil ? "Connects to a desktop vault" : "Shows the server this vault comes from")
                 Spacer(minLength: 0)
             }.padding(.horizontal, 14)
+            CopyLine().padding(.horizontal, 14).padding(.bottom, 8)
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(theme.muted)
                 TextField("Search notes", text: $book.query, prompt: Text("Search…").foregroundStyle(theme.muted))
@@ -192,7 +193,7 @@ struct Library: View {
                 if wide, let id, book.query.isEmpty { position = id }
             }
             .scrollDismissesKeyboard(.interactively)
-            .refreshable { await book.run { try await book.refresh() } }
+            .refreshable { await book.sync() }
             .edgeFade(theme.sidebar)
         }
         .font(.subheadline)
@@ -342,6 +343,7 @@ struct Library: View {
             }.foregroundStyle(theme.muted).padding(.leading, 12).padding(.trailing, 10).padding(.vertical, 5)
                 .frame(minHeight: 44).contentShape(Rectangle())
         }
+        .disabled(book.offline)
         .accessibilityLabel(item.title.isEmpty ? "Untitled" : item.title)
         .accessibilityHint("Puts it back at \(item.original_path)")
     }
@@ -380,9 +382,15 @@ struct Library: View {
         }
         .id(id)
         .accessibilityAddTraits(active ? .isSelected : [])
+        // Only the copy is on show: a note that is not in it waits for the computer.
+        // Pressed, it says so where the copy is said.
+        .opacity(book.readable(entry.path) ? 1 : 0.45)
+        .accessibilityHint(book.readable(entry.path) ? "" : "Not on this phone. It opens when your computer can be reached.")
         .contextMenu {
-            Button(starred ? "Remove favorite" : "Add favorite", systemImage: starred ? "star.slash" : "star") {
-                Task { await book.run { try await book.favorite(entry.path) } }
+            if !book.offline {
+                Button(starred ? "Remove favorite" : "Add favorite", systemImage: starred ? "star.slash" : "star") {
+                    Task { await book.run { try await book.favorite(entry.path) } }
+                }
             }
         }
     }

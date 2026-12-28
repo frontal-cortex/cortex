@@ -21,7 +21,7 @@ struct CollectionViews: View {
         if collection.isEmpty {
             Quiet(title: "These views name no collection")
         } else if !book.hasDesktop {
-            Quiet(title: "Connect a desktop to see these views")
+            Quiet(title: book.needsDesktop("Connect a desktop to see these views"))
         } else {
             let shown = views.firstIndex { $0.name == book.pickedViews[path] } ?? 0
             let rows = views.indices.contains(shown) && ViewBlock.rows.contains(views[shown].type)
@@ -190,7 +190,7 @@ struct ButtonRow: View {
     /// vault and there is no computer to change it on.
     private func problem(_ button: ButtonSpec) -> String? {
         if let problem = button.problem(on: page?.path ?? "") { return problem }
-        return book.hasDesktop || ["open", "url"].contains(button.action) ? nil : "Connect a desktop to use this button."
+        return book.hasDesktop || ["open", "url"].contains(button.action) ? nil : book.needsDesktop("Connect a desktop to use this button.")
     }
 
     var body: some View {

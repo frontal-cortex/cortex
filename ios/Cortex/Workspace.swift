@@ -110,6 +110,8 @@ final class Workspace {
         set { panel = newValue ? .connection : nil }
     }
     func edit(_ note: Note?) {
+        // Nothing is written while only the copy is on show: there is nowhere to save it.
+        guard !offline else { return }
         let draft = Draft(note)
         if let note, let index = readingAnchors[note.path], index > 0 {
             let lines = note.body.components(separatedBy: "\n")
@@ -158,8 +160,9 @@ final class Workspace {
     var consent: Consent?
     /// Notes opened on any device, as the computer remembers them.
     private var visited: [String] = []
-    /// A paired phone the computer cannot name opens the note instead.
-    var canFinish: Bool { server?.person ?? true }
+    /// A paired phone the computer cannot name opens the note instead, and so
+    /// does one that cannot reach the computer.
+    var canFinish: Bool { (server?.person ?? true) && !offline }
     /// A note that was asked for and has not arrived. The page keeps what it shows until it does.
     private(set) var opening: String?
     /// The note the list should mark: the one asked for, from the moment it is
@@ -199,17 +202,24 @@ final class Workspace {
     }
 
     func start() async {
-        await run {
-            if let connection = try Connection.saved() {
-                try await restore(connection)
-            } else {
-                try useSample()
-            }
-        }
+        do {
+            guard let connection = try Connection.saved() else { return try useSample() }
+            await resume(connection)
+        } catch { self.error = error.localizedDescription }
+    }
+
+    /// Opens the vault this phone is paired with: what was last read of it at
+    /// once, and the vault itself as soon as the computer answers.
+    func resume(_ connection: Connection) async {
+        // Keep the address available for retries after an offline launch.
+        server = Server(connection: connection)
+        if let kept = keep.listing(at: connection.base.absoluteString) { show(kept.listing, from: kept.taken) }
+        checking = true
+        await sync()
+        checking = false
     }
 
     func restore(_ connection: Connection) async throws {
-        // Keep the address available for foreground retries after an offline launch.
         server = Server(connection: connection)
         try await refresh()
     }
@@ -217,12 +227,120 @@ final class Workspace {
     func useSample() throws {
         let book = try Sample.load()
         try Connection.forget()
+        // Unpaired: nothing of the vault stays on the phone.
+        keep.clear()
         show(book)
+    }
+
+    // MARK: The copy on this phone
+
+    /// What is on show is the copy kept on this phone, last read from the
+    /// computer then. Nil while the computer answers.
+    private(set) var copied: Date?
+    /// Only the copy is on show: it is read, and nothing is changed.
+    var offline: Bool { copied != nil }
+    /// The computer is being asked for the first time since the app opened.
+    private(set) var checking = false
+    /// The notes whose text is on the phone, while only the copy is on show.
+    private(set) var keptNotes: Set<String> = []
+    /// A note that was asked for and is not in the copy: said where the copy
+    /// is said, in the page, and not put up over it.
+    private(set) var missed: String?
+    /// The vault on show: the computer's address and the vault's folder
+    /// there. What is kept on the phone is kept for it.
+    private(set) var place: String?
+    /// When the computer last gave the list.
+    @ObservationIgnored private var listed: Date?
+    @ObservationIgnored private var syncing = false
+    @ObservationIgnored private var todayKept: TimeInterval?
+    @ObservationIgnored var keep = OfflineCopy()
+    static let unreachable = "Your computer can’t be reached."
+
+    /// Whether a note can be opened now: always, unless only the copy is on show and it is not in it.
+    func readable(_ path: String) -> Bool { !offline || keptNotes.contains(path) }
+
+    /// Reads the vault again if the computer answers. If it does not, what is
+    /// on show stays, marked as a copy. Nothing waits on a computer that is
+    /// away, and nothing is put up to say so unless there is nothing to show.
+    func sync(quietly: Bool = false) async {
+        day = Journal.day()
+        guard let server, !syncing else { return }
+        syncing = true
+        defer { syncing = false }
+        do {
+            // Asked first, holding nothing up: a computer that is away takes its time to say nothing.
+            let (host, vault) = try await server.activeVault(timeout: 8)
+            guard !busy else { return }
+            busy = true
+            defer { busy = false }
+            try await load(host, vault: vault, connecting: false)
+        } catch is CancellationError {
+        } catch let error where error.away {
+            if !stale(), !quietly { self.error = error.localizedDescription }
+        } catch {
+            if !quietly { self.error = error.localizedDescription }
+        }
+    }
+
+    /// The computer did not answer: what is on show is a copy from when it
+    /// last did. False when nothing is on show.
+    @discardableResult private func stale() -> Bool {
+        guard server != nil, !name.isEmpty else { return false }
+        if copied == nil {
+            copied = listed ?? .now
+            keptNotes = keep.kept(among: entries.map(\.path))
+        }
+        return true
+    }
+
+    /// Nothing is changed while only the copy is on show.
+    private func reachable() throws {
+        if offline { throw Problem(Self.unreachable + " Nothing can be changed until it can.") }
+    }
+
+    /// Opens what was last read of the vault while the computer is away.
+    private func show(_ kept: OfflineCopy.Listing, from taken: Date) {
+        sample = nil
+        name = kept.name
+        preferences = kept.preferences
+        journal = Journal(template: kept.template, user: kept.user)
+        entries = kept.entries
+        favorites = kept.favorites
+        reset()
+        place = kept.place
+        copied = taken
+        listed = taken
+        keptNotes = keep.kept(among: kept.entries.map(\.path))
+        visited = kept.visited
+        let today = Journal.day()
+        let folder = kept.place.split(separator: "|", maxSplits: 1).dropFirst().first.map(String.init)
+        choicesKey = folder
+        choices = .saved(for: folder, today: today)
+        if let tasks = kept.brief {
+            // The same tasks, counted from today and not from the day they were read.
+            let next = Brief(date: today, queue: tasks.queue, upcoming: tasks.upcoming, remaining: tasks.remaining)
+            brief = next
+            agenda = Agenda(next, choices: choices)
+        }
+        selected = keep.note(todayPath) ?? ordered.first { keptNotes.contains($0.path) }.flatMap { keep.note($0.path) }
+        revealSelection()
+        showHome()
+    }
+
+    private func remember() {
+        guard let place else { return }
+        keep.keep(OfflineCopy.Listing(place: place, name: name, entries: entries, favorites: favorites, preferences: preferences,
+                                      template: journal.template, user: journal.user, brief: brief, visited: visited))
     }
 
     /// Opens a vault kept on the phone.
     func show(_ book: Sample) {
         server = nil
+        copied = nil
+        missed = nil
+        place = nil
+        listed = nil
+        keptNotes = []
         sample = book
         preferences = .sample
         name = "Sample vault"
@@ -279,8 +397,13 @@ final class Workspace {
     func refresh() async throws {
         day = Journal.day()
         guard let server else { return }
-        let (host, vault) = try await server.activeVault()
-        try await load(host, vault: vault, connecting: false)
+        do {
+            let (host, vault) = try await server.activeVault()
+            try await load(host, vault: vault, connecting: false)
+        } catch let error where error.away {
+            stale()
+            throw error
+        }
     }
 
     private func load(_ host: Server, vault: String, connecting: Bool) async throws {
@@ -288,9 +411,13 @@ final class Workspace {
         async let stars: [String] = host.call("get_favorites")
         async let settings = host.configuration()
         async let bin: [Trashed]? = try? host.call("list_trash")
+        async let folder = host.vaultPath()
         let (notes, paths, (daily, prefs)) = try await (list, stars, settings)
         let binned = await bin ?? []
-        let switching = connecting || server?.vaultID != host.vaultID
+        let spot = host.connection.base.absoluteString + "|" + (try await folder)
+        // Back from the copy of this same vault: the reader stays where they were.
+        let returning = copied != nil && spot == place
+        let switching = connecting || (server?.vaultID != host.vaultID && !returning)
         let path = switching ? nil : selected?.path
         let next = notes.first { $0.path == path } ?? notes.first { $0.path == daily.path(day) }
             ?? notes.max { $0.modified < $1.modified }
@@ -321,6 +448,22 @@ final class Workspace {
         if switching { showHome() }
         if detail == nil && !atHome && !atCalendar && !atHistory { reading = false; hideSidebar = false }
         if let readFailure { error = readFailure }
+        // The computer answered: this is the vault itself, and the copy is brought up to date.
+        place = spot
+        copied = nil
+        missed = nil
+        keptNotes = []
+        listed = .now
+        remember()
+        if let detail { keep.keep(detail) }
+        // Today's note is kept whether or not it was opened today.
+        if let today = notes.first(where: { $0.path == daily.path(day) }), today.path != detail?.path, today.modified != todayKept {
+            Task {
+                guard let note = try? await host.read(today.path), self.place == spot else { return }
+                self.keep.keep(note)
+                self.todayKept = today.modified
+            }
+        }
     }
 
     private func revealSelection() {
@@ -333,20 +476,48 @@ final class Workspace {
     }
 
     func search(_ text: String) async throws -> [Entry] {
-        if let server { return try await server.call("search_notes", ["query": text]) }
+        if let server, !offline { return try await server.call("search_notes", ["query": text]) }
+        // The copy is searched by what the phone has of it: titles, tags, and the notes kept here.
         return ordered.filter { entry in
-            [entry.title, entry.tags.joined(separator: " "), sample?.notes[entry.path]?.body ?? ""]
-                .contains { $0.localizedStandardContains(text) }
+            let body = sample?.notes[entry.path]?.body ?? (keptNotes.contains(entry.path) ? keep.note(entry.path)?.body : nil) ?? ""
+            return [entry.title, entry.tags.joined(separator: " "), body].contains { $0.localizedStandardContains(text) }
         }
     }
 
     private func read(_ path: String) async throws -> Note {
-        if let server { return try await server.read(path) }
-        guard let note = sample?.notes[path] else { throw Problem("This note couldn’t be found.") }
-        return note
+        guard let server else {
+            guard let note = sample?.notes[path] else { throw Problem("This note couldn’t be found.") }
+            return note
+        }
+        func unkept() -> Problem {
+            Problem(Self.unreachable + " “\(entries.first { $0.path == path }?.title ?? "This note")” was not read on this phone before, so there is no copy of it here.")
+        }
+        if offline {
+            guard let note = keep.note(path) else { throw unkept() }
+            return note
+        }
+        do {
+            let note = try await server.read(path)
+            // What is read is kept, to be read again when the computer is away.
+            if place != nil { keep.keep(note) }
+            return note
+        } catch let problem as Problem where problem.status == 404 {
+            keep.forget(path)
+            throw problem
+        } catch let error where error.away {
+            // It went away since the list was read: the copy is opened, if this note is in it.
+            stale()
+            guard let note = keep.note(path) else { throw offline ? unkept() : error }
+            return note
+        }
     }
 
     func open(_ path: String, linked: Bool = false, fromHome: Bool = false, fromCalendar: Bool = false, fromHistory: Bool = false) async throws {
+        missed = nil
+        if offline, server != nil, !keptNotes.contains(path) {
+            missed = entries.first { $0.path == path }?.title ?? "That note"
+            return
+        }
         opening = path
         // Put down with the note, in one change, or alone when it could not be read.
         defer { if opening == path { opening = nil } }
@@ -364,7 +535,7 @@ final class Workspace {
 
     func follow(_ target: String) async throws {
         let entry: Entry?
-        if let server {
+        if let server, !offline {
             entry = try await server.call("resolve_note", ["target": target])
         } else {
             entry = entries.first { $0.title.caseInsensitiveCompare(target) == .orderedSame || $0.path == target }
@@ -391,6 +562,7 @@ final class Workspace {
     }
 
     func links(to note: Note) async throws -> [Entry] {
+        if offline { return [] }
         if let server { return try await server.call("get_backlinks", ["path": note.path]) }
         return ordered.filter { sample?.notes[$0.path]?.body.contains("[[\(note.title)]]") == true }
     }
@@ -401,6 +573,7 @@ final class Workspace {
         day = Journal.day()
         if entries.contains(where: { $0.path == todayPath }) { return try await open(todayPath, fromCalendar: fromCalendar) }
         let note: Note
+        try reachable()
         if let server {
             let result = try await server.openDay(journal, date: day)
             note = result.note
@@ -433,7 +606,9 @@ final class Workspace {
 
     /// A view's rows, chart and tiles are worked out by the computer. The
     /// sample vault has none to ask.
-    var hasDesktop: Bool { server != nil }
+    var hasDesktop: Bool { server != nil && !offline }
+    /// Why there is none to ask: it is away, or there never was one.
+    func needsDesktop(_ sample: String) -> String { offline ? Self.unreachable : sample }
     /// The view each collection's page is showing, by the page's path. A
     /// button can ask for one by name before the page opens.
     var pickedViews: [String: String] = [:]
@@ -468,6 +643,7 @@ final class Workspace {
     /// when it has one, as the desktop does.
     func addRow(to collection: String, template: String? = nil, fields: [String: String] = [:], open: Bool) async throws {
         guard let server else { throw Problem("Connect a desktop to add to a collection.") }
+        try reachable()
         let source = "collections/" + collection, id = Row.newID()
         var template = template
         if template == nil, let own: [String] = try? await server.call("list_row_templates", ["source": source]), own.contains(collection) {
@@ -604,6 +780,11 @@ final class Workspace {
         let span = Datebook.window(around: calendarMonth)
         let today = Journal.day()
         let vault = server?.vaultID
+        // The calendar is not in the copy: it keeps what it had read, and says why there is no more.
+        if offline {
+            calendarProblem = Self.unreachable
+            return
+        }
         calendarReading += 1
         defer { calendarReading -= 1 }
         do {
@@ -688,6 +869,11 @@ final class Workspace {
     func loadAgenda() async {
         let today = Journal.day()
         let vault = server?.vaultID
+        // The copy's tasks are on show, and asking again would only fail.
+        if offline {
+            agendaProblem = agenda == nil ? Self.unreachable : nil
+            return
+        }
         do {
             let next: Brief
             var key: String?
@@ -708,9 +894,12 @@ final class Workspace {
             agenda = Agenda(next, choices: choices)
             agendaAsOf = revision
             agendaProblem = nil
+            if server != nil { remember() }
         } catch is CancellationError {
         } catch {
             if Task.isCancelled { return }
+            // Away, with tasks already on show: they stay, as part of the copy.
+            if error.away, stale(), agenda != nil { return }
             agendaProblem = error.localizedDescription
         }
     }
@@ -780,6 +969,7 @@ final class Workspace {
     /// Opens the last finished task again.
     func takeBack(revision: String? = nil) async throws {
         guard let done = undo else { return }
+        try reachable()
         if let server {
             var job: [String: Any] = ["vault": try await server.vaultPath(), "undo": done.tip]
             if let revision { job["checkpointRevision"] = revision }
@@ -806,6 +996,7 @@ final class Workspace {
             throw Problem("Write the task as one line, and choose its day below.")
         }
         day = Journal.day()
+        try reachable()
         if let server {
             let capture = Capture(line)
             try await server.send("append_capture", [
@@ -819,6 +1010,7 @@ final class Workspace {
     }
 
     func favorite(_ path: String) async throws {
+        try reachable()
         var paths: [String] = favorites
         if let server { paths = try await server.call("get_favorites") }
         if paths.contains(path) { paths.removeAll { $0 == path } } else { paths.append(path) }
@@ -828,8 +1020,10 @@ final class Workspace {
     }
 
     func save(_ note: Note, original: Note?) async throws {
+        try reachable()
         if let server {
             try await server.save(note, original: original)
+            if place != nil { keep.keep(note) }
             if let original, original.title != note.title {
                 do {
                     try await server.send("title_changed", ["path": note.path, "oldTitle": original.title, "newTitle": note.title])
@@ -861,11 +1055,14 @@ final class Workspace {
     /// Puts a note from the trash back where it was.
     func restore(_ item: Trashed) async throws {
         guard let server else { return }
+        try reachable()
         try await server.send("restore_trashed", ["id": item.id])
         try await refresh()
     }
 
     func trash(_ note: Note) async throws {
+        try reachable()
+        keep.forget(note.path)
         if let server {
             guard try await server.read(note.path) == note else {
                 throw Problem("This note changed on the desktop. Refresh and review it first.")
