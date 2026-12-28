@@ -19,20 +19,23 @@ struct Theme {
     let face: String?
     private let dark: Bool
 
+    /// With no palette from the desktop, the colours are the desktop's own stock
+    /// themes (`src/styles/tokens.css`): warm paper and an ink indigo, in light
+    /// and in dark. Change one and change the other.
     init(_ settings: Preferences, appearance: Appearance, scheme: ColorScheme) {
         let custom = appearance == .vault ? settings.palette?.colors : nil
         dark = scheme == .dark
         let fg = Color(hex: custom?["foreground"])
-        panel = Color(hex: custom?["background"]) ?? Color(rgb: dark ? 0x1f1e1c : 0xffffff)
-        sidebar = custom != nil ? panel.mix(with: dark ? .black : .white, by: 0.12) : Color(rgb: dark ? 0x1d1d1b : 0xf6f7f9)
-        ink = fg?.mix(with: dark ? .white : .black, by: 0.35) ?? Color(rgb: dark ? 0xe8e6e0 : 0x17181a)
+        panel = Color(hex: custom?["background"]) ?? Color(rgb: dark ? 0x211f1c : 0xfdfbf6)
+        sidebar = custom != nil ? panel.mix(with: dark ? .black : .white, by: 0.12) : Color(rgb: dark ? 0x1c1a17 : 0xf5f1e8)
+        ink = fg?.mix(with: dark ? .white : .black, by: 0.35) ?? Color(rgb: dark ? 0xece7dc : 0x211d18)
         prose = fg?.mix(with: ink, by: 0.25) ?? ink
-        muted = fg?.mix(with: panel, by: 0.20) ?? Color(rgb: dark ? 0xaba89f : 0x62666f)
-        border = custom != nil ? panel.mix(with: prose, by: 0.18) : Color(rgb: dark ? 0x393834 : 0xd3d7dd)
-        active = custom != nil ? panel.mix(with: ink, by: 0.14) : Color(rgb: dark ? 0x32312d : 0xe3e6eb)
+        muted = fg?.mix(with: panel, by: 0.20) ?? Color(rgb: dark ? 0xaea698 : 0x6a6255)
+        border = custom != nil ? panel.mix(with: prose, by: 0.18) : Color(rgb: dark ? 0x3a362f : 0xdbd4c4)
+        active = custom != nil ? panel.mix(with: ink, by: 0.14) : Color(rgb: dark ? 0x35312b : 0xe6dfd0)
         let requested = appearance == .vault ? Color(hex: settings.accentHex) : nil
-        accent = requested ?? Color(rgb: dark ? 0x65a5ef : 0x1f66c1)
-        link = Color(hex: custom?["blue"])?.mix(with: ink, by: 0.30) ?? Color(rgb: dark ? 0x8eaee0 : 0x3f6db0)
+        accent = requested ?? Color(rgb: dark ? 0xa3aeea : 0x44509a)
+        link = Color(hex: custom?["blue"])?.mix(with: ink, by: 0.30) ?? Color(rgb: dark ? 0xa9c3d9 : 0x42627f)
         tag = Color(hex: custom?["green"]) ?? Color(rgb: dark ? 0xb5cdab : 0x315e37)
         late = Color(hex: custom?["red"]) ?? Color(rgb: dark ? 0xe58a6f : 0xa3401c)
         let rgb = accent.resolve(in: EnvironmentValues())

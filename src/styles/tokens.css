@@ -1,16 +1,19 @@
 :root {
-  /* Surfaces. One cool neutral grey family to go with the blue accent (a warm
-     beige chrome under a blue accent read as two themes at once). The sidebar
-     is a faint tint of the page so the two read as separate planes without a
-     heavy rule; hover and active step down from it. The app ground is a hair
-     off white and panels and cards are white, so a card lifts off it by its
-     own tone rather than by a resting shadow. */
-  --bg-app:       #fbfbfa;
-  --bg-sidebar:   #f6f7f9;
-  --bg-hover:     #eef0f3;
-  --bg-active:    #e3e6eb;
-  --bg-panel:     #ffffff;
-  /* A card or a stat tile on the page: on white paper the page itself (its
+  /* Surfaces. Warm paper, not white: the page is a soft off-white with a
+     little yellow in it, and every grey around it (sidebar, hover, borders,
+     the text tones) is taken from the same warm family, so nothing reads as
+     a cold sheet under a screen-blue. The accent is an ink indigo, which sits
+     on warm paper the way ink does; a saturated blue on white was sterile.
+     The sidebar is a tint of the page so the two read as separate planes
+     without a heavy rule; hover and active step down from it. The app ground
+     is a step off the page and panels and cards are the page's own tone, so
+     a card lifts off it by its tone rather than by a resting shadow. */
+  --bg-app:       #f9f6ef;
+  --bg-sidebar:   #f5f1e8;
+  --bg-hover:     #eee9dd;
+  --bg-active:    #e6dfd0;
+  --bg-panel:     #fdfbf6;
+  /* A card or a stat tile on the page: on light paper the page itself (its
      border sets it apart); a dark desktop palette lifts it a step (below). */
   --bg-raised:    var(--bg-panel);
   /* What the nearest container paints: the page by default; the editor page,
@@ -24,38 +27,38 @@
      read. Faintness for its own sake — placeholders of placeholders, inert
      marks, empty tracker dots — is --text-disabled / --mark-faint, which
      carry no contrast promise and must not hold information alone. */
-  --text-primary:   #17181a;
+  --text-primary:   #211d18;
   /* Running text on the page. A stock theme sets it in the primary tone; a
      desktop palette keeps its own foreground here and lifts --text-primary
      above it, so titles and headings stand a step clear of the prose. */
   --text-body:      var(--text-primary);
-  --text-secondary: #4a4e56;
-  --text-tertiary:  #62666f;
-  --text-disabled:  #9fa3ab;
+  --text-secondary: #514a3f;
+  --text-tertiary:  #6a6255;
+  --text-disabled:  #a69f91;
   --mark-faint:     var(--text-disabled);
   --text-inverse:   #ffffff;
 
   /* Borders. A step darker than a hairline: on white, cards, inputs and the
      stat tiles need an edge that reads without a shadow. */
-  --border:       #d3d7dd;
-  --border-focus: #a9adb4;
+  --border:       #dbd4c4;
+  --border-focus: #b3ab9a;
 
-  /* Accents. Deep enough to hold 4.5:1 as link text on white, on the sidebar's
+  /* Accents. Deep enough to hold 4.5:1 as text on the page, on the sidebar's
      hover, on its own light wash (an active filter chip) and as a fill behind
      white text. */
-  --accent:       #1f66c1;
-  --accent-light: #ebf2fc;
+  --accent:       #44509a;
+  --accent-light: #e9e8f3;
   /* The accent as a fill behind --text-inverse (the primary button). The
      same colour here; the dark theme's accent is lifted to read as text and
      marks on a dark page, which leaves white on it short of 4.5:1, so there
-     the fill is a deeper step of the same blue. */
+     the fill is a deeper step of the same indigo. */
   --accent-fill:  var(--accent);
   /* Links (wiki and web): the accent is the action colour — the primary
      button, the selection, today — so a link takes its own tone beside it:
-     lighter and quieter than the accent, a touch toward indigo, and always
+     a quiet slate blue, greyer than the accent's indigo, and always
      underlined, so it reads as a link by its line as much as by its colour.
      Holds 4.5:1 on the page, the sidebar and a hovered row. */
-  --link:         #3f6db0;
+  --link:         #42627f;
   --danger:       #d64545;
   /* Danger as text (an overdue date, a negative sum, "No results"): --danger
      is a fill and an icon colour, under 4.5:1 as small text. This one holds
@@ -92,11 +95,11 @@
      wash plus a blur) and float on one shadow. On white a wash of the page
      colour hardly dimmed at all, so the light scrim is a wash of the ink,
      strong enough that a dialog reads as in front, not beside. */
-  --scrim:          rgba(20, 22, 26, 0.32);
+  --scrim:          rgba(30, 25, 18, 0.32);
   --scrim-blur:     3px;
-  --shadow-sm:      0 1px 2px rgba(20, 22, 26, 0.06), 0 1px 3px rgba(20, 22, 26, 0.05);
-  --shadow-md:      0 4px 14px rgba(20, 22, 26, 0.08), 0 1px 3px rgba(20, 22, 26, 0.06);
-  --shadow-overlay: 0 24px 64px rgba(20, 22, 26, 0.16), 0 2px 8px rgba(20, 22, 26, 0.08);
+  --shadow-sm:      0 1px 2px rgba(30, 25, 18, 0.06), 0 1px 3px rgba(30, 25, 18, 0.05);
+  --shadow-md:      0 4px 14px rgba(30, 25, 18, 0.08), 0 1px 3px rgba(30, 25, 18, 0.06);
+  --shadow-overlay: 0 24px 64px rgba(30, 25, 18, 0.16), 0 2px 8px rgba(30, 25, 18, 0.08);
 
   /* Git status */
   --git-clean:    #0f9960;
@@ -190,7 +193,7 @@
   /* Code blocks. shiki's CSS-variables theme (Shell/codeBlock.ts) colours
      tokens with these, so highlighting follows the theme without a re-render.
      Light/dark are hand-picked hues; the desktop palette maps its own names. */
-  --code-background:              #f5f6f8;
+  --code-background:              #f4f0e7;
   --code-foreground:              var(--text-primary);
   --code-token-comment:           var(--text-secondary);
   --code-token-punctuation:       var(--text-secondary);
@@ -239,24 +242,24 @@
    chosen, or always when `data-theme="dark"` is set from Settings. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]):not([data-theme="dark"]) {
-    --bg-app:       #191918;
-    --bg-sidebar:   #1d1d1b;
-    --bg-hover:     #262522;
-    --bg-active:    #2e2c28;
-    --bg-panel:     #1f1e1c;
+    --bg-app:       #1a1815;
+    --bg-sidebar:   #1c1a17;
+    --bg-hover:     #292621;
+    --bg-active:    #332f29;
+    --bg-panel:     #211f1c;
 
-    --text-primary:   #e8e6e0;
-    --text-secondary: #b0ada5;
-    --text-tertiary:  #8e8b83;
-    --text-disabled:  #5c5a54;
+    --text-primary:   #ece7dc;
+    --text-secondary: #b8b0a2;
+    --text-tertiary:  #9a9284;
+    --text-disabled:  #5f5a51;
 
-    --border:       #2c2b28;
-    --border-focus: #4a4844;
+    --border:       #302d27;
+    --border-focus: #4f4a42;
 
-    --accent:       #3b8be6;
-    --accent-light: #1c2c3e;
-    --accent-fill:  #2b70d1;
-    --link:         #8eaee0;
+    --accent:       #7783d6;
+    --accent-light: #2a2c44;
+    --accent-fill:  #4f5cae;
+    --link:         #a9c3d9;
     --danger-text:  #f28b82;
 
     --scrim:          color-mix(in srgb, #000 45%, transparent);
@@ -264,7 +267,7 @@
     --shadow-md:      0 4px 14px rgba(0, 0, 0, 0.35), 0 1px 3px rgba(0, 0, 0, 0.3);
     --shadow-overlay: 0 24px 64px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.35);
 
-    --code-background:              #161514;
+    --code-background:              #181613;
     --code-token-keyword:           #c678dd;
     --code-token-string:            #98c379;
     --code-token-string-expression: #56b6c2;
@@ -275,24 +278,24 @@
 }
 
 :root[data-theme="dark"] {
-  --bg-app:       #191918;
-  --bg-sidebar:   #1d1d1b;
-  --bg-hover:     #262522;
-  --bg-active:    #2e2c28;
-  --bg-panel:     #1f1e1c;
+  --bg-app:       #1a1815;
+  --bg-sidebar:   #1c1a17;
+  --bg-hover:     #292621;
+  --bg-active:    #332f29;
+  --bg-panel:     #211f1c;
 
-  --text-primary:   #e8e6e0;
-  --text-secondary: #b0ada5;
-  --text-tertiary:  #8e8b83;
-  --text-disabled:  #5c5a54;
+  --text-primary:   #ece7dc;
+  --text-secondary: #b8b0a2;
+  --text-tertiary:  #9a9284;
+  --text-disabled:  #5f5a51;
 
-  --border:       #2c2b28;
-  --border-focus: #4a4844;
+  --border:       #302d27;
+  --border-focus: #4f4a42;
 
-  --accent:       #3b8be6;
-  --accent-light: #1c2c3e;
-  --accent-fill:  #2b70d1;
-  --link:         #8eaee0;
+  --accent:       #7783d6;
+  --accent-light: #2a2c44;
+  --accent-fill:  #4f5cae;
+  --link:         #a9c3d9;
   --danger-text:  #f28b82;
 
   --scrim:          color-mix(in srgb, #000 45%, transparent);
@@ -300,7 +303,7 @@
   --shadow-md:      0 4px 14px rgba(0, 0, 0, 0.35), 0 1px 3px rgba(0, 0, 0, 0.3);
   --shadow-overlay: 0 24px 64px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.35);
 
-  --code-background:              #161514;
+  --code-background:              #181613;
   --code-token-keyword:           #c678dd;
   --code-token-string:            #98c379;
   --code-token-string-expression: #56b6c2;
