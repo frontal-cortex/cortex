@@ -61,7 +61,7 @@ The assistant is on unless you switch it off under **Settings → Voice → Assi
 - **It asks when it needs to.** "How much did the rice weigh?" is said aloud and the microphone opens for your answer; whatever you say next is the answer. "Never mind" calls it off. For ten minutes afterwards a new request continues the same conversation ("and what about business class?").
 - **Call it by name** to send a sentence to it whatever else it could mean: "Claude, remind me why the sky is blue."
 - **Stop** (or closing the panel) stops it. Anything it had already written stays and is reported.
-- **Undo** takes back everything one request changed, as one step. This needs the vault's automatic versions (`auto_commit`) to be on: the request's changes are saved as one version, and Undo reverses that version. It is refused if those notes have changed since.
+- **Undo** takes back everything one request changed, as one step. This needs the vault's automatic versions (`auto_commit`) to be on: the request's changes are saved as one version, and Undo reverses that version. It is refused if those notes have changed since. An earlier request can be taken back too, from [the record of what it did](#what-it-did).
 
 What stays as before: Cortex's own commands (done, snooze, focus, reminders, the briefing, undo, opening notes) are still carried out at once by Cortex itself and never sent anywhere. "Note that…" still only saves your words.
 
@@ -74,6 +74,102 @@ What the assistant can and cannot do is fixed by Cortex, not by anything it read
 - A paired device that is not signed in cannot use it.
 
 Its numbers are estimates and its research is a starting point: prices change, and calories from a picture are a guess until you give it weights.
+
+### What it did
+
+Cortex keeps a record of every request to the assistant that has ended: when it was asked, the words, how it ended, what the assistant said, which notes it created or changed, and the version that holds the change. Any of them that saved a version can be taken back later, not only the latest.
+
+Taking back an earlier request reverses just what that request changed and leaves everything done since in place. It is allowed when that can be worked out cleanly: the notes it touched have not been changed afterwards, or were changed somewhere else in the note. It is refused, and nothing is changed, when later work stands in the way: a note it created has been edited since, or the lines it wrote have been rewritten. The refusal names the notes. Changes that were waiting, unsaved, are saved as their own version first, so they are never mixed into the reversal. Nothing is taken back while the assistant is in the middle of another request.
+
+The record is one file in the vault's cache, `.brain/assistant/history.jsonl`, and holds about the last 500 requests. It is there, and not read back from the vault's versions, because a version cannot say most of it: a request that only answered a question saves no version, and a version's title has sixty characters of the request and none of the answer. It is in the cache, which git ignores, because the words of a request are yours: they stay on the computer that holds the vault, are not pushed or synced with it, and are not written to any log. Deleting `.brain/` deletes the record; the notes and their versions are untouched. The assistant can write files in the vault, so the record is trusted for what it shows and not for what it can undo: Undo only ever reverses a version the assistant itself saved, in the history the vault is on.
+
+There is no screen for the record on the desktop yet. Two commands carry it, on the desktop and for served devices alike. A paired device that is not signed in is refused both.
+
+**`assistant_history`** lists past requests, newest first.
+
+| Argument | | |
+| --- | --- | --- |
+| `limit` | number, optional | How many entries to return. 20 when left out; less than 1 is 1, more than 100 is 100. |
+| `before` | string, optional | The `next` of the page before. Leave out for the newest page. |
+
+It answers `{"entries": [...], "next": "<id>" or null}`. `next` is the value to send as `before` for the next, older page, and is `null` when there is nothing older. Paging by entry, not by position, means a request that ends while someone is reading does not shift the pages. An unknown `before` answers an empty page.
+
+Each entry:
+
+| Key | | |
+| --- | --- | --- |
+| `id` | string | Names the entry. What `assistant_undo` takes. |
+| `at`, `ended` | string | When it was asked and when it ended: RFC 3339 in UTC, to the second (`2026-12-28T17:03:11Z`). |
+| `text` | string | The request, in the person's words, whole. Empty when the request was only a picture. |
+| `images` | list of strings | Pictures sent with it, as paths in the vault (`assets/…`). |
+| `model` | string | The model asked for: `opus`, `fable`, `sonnet` or `haiku`. |
+| `outcome` | string | `done`: it finished and answered. `stopped`: the person stopped it; what it had written stayed. `failed`: it could not finish. `undone`: it was taken back since (this replaces the other three). |
+| `say` | string | What the assistant said at the end. For `stopped` it is `Stopped.`; for `failed` it is the reason. |
+| `question` | string or null | The question it ended on, when it needed an answer to go on. |
+| `note` | string or null | The path of the note it named as the one to open. |
+| `notes` | list | The notes it touched, each `{"path", "title", "change"}` with `change` one of `created`, `changed`, `deleted`. The title is the note's when the request ended; a note may have been renamed or removed since, and reading it then answers 404. An entry that was taken back keeps its list. |
+| `files` | list of strings | Anything else it changed that is not a note: pictures, a collection's properties (`.cortex/schemas/…`). |
+| `commit` | string or null | The version (git commit) that holds what it changed. `null` when it changed nothing, or the vault does not save versions by itself. |
+| `undo` | boolean | Whether there is something left to take back: it saved a version and has not been taken back. `true` does not promise the undo will be accepted. |
+
+```json
+{
+  "entries": [
+    {
+      "id": "r1798477391123",
+      "at": "2026-12-28T17:03:11Z",
+      "ended": "2026-12-28T17:04:02Z",
+      "text": "Find me the cheapest flights from Barcelona to Houston in March",
+      "images": [],
+      "model": "opus",
+      "outcome": "done",
+      "say": "The cheapest is 412 euros with one stop in Lisbon. I wrote up five options.",
+      "question": null,
+      "note": "notes/research/flights-barcelona-houston.md",
+      "notes": [
+        {"path": "notes/research/flights-barcelona-houston.md", "title": "Flights from Barcelona to Houston", "change": "created"},
+        {"path": "notes/journal/2026-12-28.md", "title": "2026-12-28", "change": "changed"}
+      ],
+      "files": [],
+      "commit": "3fe5d68089384985565271be2633ba8eb26b0ce2",
+      "undo": true
+    },
+    {
+      "id": "r1798470105377",
+      "at": "2026-12-28T15:01:45Z",
+      "ended": "2026-12-28T15:01:52Z",
+      "text": "What did I decide about the kitchen?",
+      "images": [],
+      "model": "haiku",
+      "outcome": "done",
+      "say": "You chose the oak worktop on the twelfth and still need a quote for fitting.",
+      "question": null,
+      "note": null,
+      "notes": [],
+      "files": [],
+      "commit": null,
+      "undo": false
+    }
+  ],
+  "next": "r1798470105377"
+}
+```
+
+A request appears once it has ended, not while it runs. The last event `assistant_poll` gives for a request (`"kind": "done"`) now carries `"entry"`, the id of its entry here.
+
+**`assistant_undo`** takes `{"id": "<entry id>"}` and answers `null` when the request has been taken back; the entry's `outcome` is then `undone`. It still takes the id `assistant_start` gave, for the request in hand, exactly as before. When it refuses, nothing has been changed, the status is 400, and the answer is one of these sentences:
+
+| Answer | When |
+| --- | --- |
+| `“Flights from Barcelona to Houston” has changed since this request, so it can no longer be taken back as one step. Nothing was changed.` | Later changes to the same notes stand in the way. Up to three notes are named, then "and 2 more". |
+| `That request was already taken back.` | Its `outcome` is `undone`. |
+| `There is nothing saved from that request to take back.` | Its `commit` is `null`. |
+| `What that request saved is not there any more, so there is nothing to take back.` | The version is no longer in the vault's history. |
+| `The assistant is working on a request. Take this back when it has finished.` | Another request is running. |
+| `There are unsaved changes in the vault. Save a version first, then undo.` | The vault does not save versions by itself, and something is unsaved. |
+| `A note was being written while this was taken back, so nothing was changed. Try again.` | Something else saved one of those notes at that very moment. |
+| `That request is no longer known.` | No entry or request has that id. |
+| `Sign in on this device to use the assistant.` | A paired device that is not signed in. |
 
 ## What voice will and will not do
 

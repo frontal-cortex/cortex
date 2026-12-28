@@ -20,10 +20,30 @@ pub fn list_tags(ctx: &AppCtx) -> Result<Vec<cortex_core::tags::TagNode>> {
     Ok(cortex_core::vault::list_tags(&ctx.vault_path()?))
 }
 pub fn read_note(ctx: &AppCtx, path: String) -> Result<Note> {
+    read_note_versioned(ctx, path).map(|(note, _)| note)
+}
+
+/// The version of a note that is not there. A writer that sends it as its base
+/// is saying "only if nothing is at this path yet".
+pub const ABSENT: &str = "absent";
+
+/// The version of a note's file: a token that is the same exactly when the
+/// bytes on disk are. Opaque to clients; they hand back what a read gave them.
+pub fn version(content: Option<&[u8]>) -> String {
+    use sha2::{Digest, Sha256};
+    match content {
+        Some(bytes) => hex::encode(Sha256::digest(bytes)),
+        None => ABSENT.to_string(),
+    }
+}
+
+/// A note and the version of the file it was read from, from one read.
+pub fn read_note_versioned(ctx: &AppCtx, path: String) -> Result<(Note, String)> {
     let root = ctx.vault_path()?;
     let abs = root.join(&path);
     let content = std::fs::read_to_string(&abs)?;
-    note::parse_note(&path, &content)
+    let version = version(Some(content.as_bytes()));
+    Ok((note::parse_note(&path, &content)?, version))
 }
 
 /// Resolved target of a `![[note#section]]` transclusion.
@@ -89,14 +109,51 @@ pub fn resolve_ref(ctx: &AppCtx, target: String) -> Result<NoteRef> {
 
 // ── Write / Create / Delete ──────────────────────────────────────────────────
 pub fn write_note(ctx: &AppCtx, path: String, note: Note) -> Result<()> {
+    write_note_from(ctx, path, note, None).map(|_| ())
+}
+
+/// Write a note, and when `base` is given only if the file is still at that
+/// version: the one the writer's edit was made from (see [`version`]). Returns
+/// the version the file has afterwards.
+///
+/// The comparison and the write are one step for every writer that goes
+/// through the command table, because the table runs this under the vault's
+/// writer mutex (`AppCtx::organizer`). Refused with [`AppError::Conflict`], and
+/// nothing written, when the file has changed, gone or appeared since. A
+/// writer that gives no base writes as it always did.
+pub fn write_note_from(ctx: &AppCtx, path: String, note: Note, base: Option<&str>) -> Result<String> {
     let root = ctx.vault_path()?;
     let abs = root.join(&path);
+    let content = note::serialize_note(&note)?;
+
+    if let Some(base) = base {
+        let current = match std::fs::read(&abs) {
+            Ok(bytes) => Some(bytes),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e.into()),
+        };
+        let now = version(current.as_deref());
+        if now != base {
+            // The same save sent again, after its answer was lost on the way
+            // back: what it wanted written is what is there.
+            if current.as_deref() == Some(content.as_bytes()) {
+                return Ok(now);
+            }
+            return Err(AppError::Conflict(
+                match (&current, base) {
+                    (None, _) => "This note was moved or deleted after it was opened, so nothing was saved.",
+                    (Some(_), ABSENT) => "There is already a note here, so nothing was saved.",
+                    (Some(_), _) => "This note has changed since it was opened, so nothing was saved. Open it again and make the change there.",
+                }
+                .into(),
+            ));
+        }
+    }
 
     if let Some(parent) = abs.parent() {
         std::fs::create_dir_all(parent)?;
     }
 
-    let content = note::serialize_note(&note)?;
     watcher::record_self_write(&ctx.self_writes, &path, &content);
     std::fs::write(&abs, &content)?;
 
@@ -105,7 +162,7 @@ pub fn write_note(ctx: &AppCtx, path: String, note: Note) -> Result<()> {
         let _ = cortex_core::index::index_file(&root, &abs, db);
     }
 
-    Ok(())
+    Ok(version(Some(content.as_bytes())))
 }
 pub fn create_note(ctx: &AppCtx, path: String, title: String, created: String) -> Result<Note> {
     let root = ctx.vault_path()?;

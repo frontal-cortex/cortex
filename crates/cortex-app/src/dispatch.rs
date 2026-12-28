@@ -54,6 +54,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { name: "assistant_poll", mode: Mode::Sync, exposure: Exposure::Both },
     CommandInfo { name: "assistant_cancel", mode: Mode::Sync, exposure: Exposure::Both },
     CommandInfo { name: "assistant_undo", mode: Mode::Blocking, exposure: Exposure::Both },
+    CommandInfo { name: "assistant_history", mode: Mode::Blocking, exposure: Exposure::Both },
     CommandInfo { name: "voice_status", mode: Mode::Sync, exposure: Exposure::Both },
     CommandInfo { name: "voice_transcribe", mode: Mode::Blocking, exposure: Exposure::Both },
     CommandInfo { name: "voice_install", mode: Mode::Blocking, exposure: Exposure::Desktop },
@@ -242,6 +243,7 @@ pub(crate) fn dispatch_as(ctx:&Arc<AppCtx>,name:&str,args:Value,principal:&str,a
             if principal == "paired" { Err(cortex_core::error::AppError::Other("Sign in on this device to use the assistant.".into())) }
             else { parse(name, args).and_then(|a| crate::assistant::undo(ctx, a)) }
         }
+        "assistant_history" => parse(name, args).and_then(|a| crate::assistant::history(ctx, principal, a)),
         "voice_status" => crate::voice::status(ctx),
         "voice_cancel_install" => crate::voice::cancel_install(ctx),
         "voice_configure" => parse(name, args).and_then(|a| crate::voice::configure(ctx, a)),
@@ -568,7 +570,12 @@ pub(crate) fn dispatch_as(ctx:&Arc<AppCtx>,name:&str,args:Value,principal:&str,a
             #[serde(rename_all = "camelCase")]
             struct Args { path: String, }
             let a: Args = parse("read_note", args)?;
-            json(crate::commands::notes::read_note(ctx, a.path))
+            // The note as always, and beside it the version a writer hands
+            // back as `baseVersion` to save only if nothing changed meanwhile.
+            let (note, version) = crate::commands::notes::read_note_versioned(ctx, a.path)?;
+            let mut out = json(Ok(note))?;
+            out["version"] = Value::String(version);
+            Ok(out)
         })(),
         "resolve_ref" => (|| {
             #[derive(serde::Deserialize)]
@@ -580,9 +587,15 @@ pub(crate) fn dispatch_as(ctx:&Arc<AppCtx>,name:&str,args:Value,principal:&str,a
         "write_note" => (|| {
             #[derive(serde::Deserialize)]
             #[serde(rename_all = "camelCase")]
-            struct Args { path: String, note: Note, }
+            struct Args { path: String, note: Note, #[serde(default)] base_version: Option<String>, }
             let a: Args = parse("write_note", args)?;
-            json(crate::commands::notes::write_note(ctx, a.path, a.note))
+            match a.base_version {
+                // No version named: written whatever is there, answered with
+                // nothing, as before there were versions.
+                None => json(crate::commands::notes::write_note(ctx, a.path, a.note)),
+                Some(base) => crate::commands::notes::write_note_from(ctx, a.path, a.note, Some(&base))
+                    .map(|version| serde_json::json!({ "version": version })),
+            }
         })(),
         "create_note" => (|| {
             #[derive(serde::Deserialize)]

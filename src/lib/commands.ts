@@ -478,6 +478,64 @@ export interface Note {
   body: string;
 }
 
+/** A note as `read_note` answers it: the note, and beside it the version of
+ *  the file it was read from. The version is an opaque token that changes
+ *  whenever the file does. Hand it back to `writeNoteFrom` to save only if
+ *  nothing else has written the note in between. It is not part of the note:
+ *  a `version` left inside a note that is written is ignored by the host. */
+export type VersionedNote = Note & { version: string };
+
+/** The version to name as the base when a note must not exist yet. */
+export const ABSENT_NOTE = "absent";
+
+// ── The assistant's history (crates/cortex-app/src/assistant/history.rs) ─────
+
+/** A note one request created, changed or deleted, titled as it was then. */
+export interface AssistantTouchedNote {
+  path: string;
+  title: string;
+  change: "created" | "changed" | "deleted";
+}
+
+/** One past request to the assistant. */
+export interface AssistantHistoryEntry {
+  /** Names the entry: what `assistantUndo` takes, and the page cursor. */
+  id: string;
+  /** When it was asked and when it ended: RFC 3339, UTC (`2026-12-28T17:03:11Z`). */
+  at: string;
+  ended: string;
+  /** The request in the person's words. Empty when it was only a picture. */
+  text: string;
+  /** Pictures sent with it, as vault paths (`assets/…`). */
+  images: string[];
+  /** The model that was asked for: `opus`, `fable`, `sonnet` or `haiku`. */
+  model: string;
+  /** How it ended. `undone` replaces the others once it has been taken back. */
+  outcome: "done" | "stopped" | "failed" | "undone";
+  /** What the assistant said at the end; for `failed`, why it could not finish. */
+  say: string;
+  /** The question it ended on, when it needed an answer to go on. */
+  question: string | null;
+  /** The note it named as the one to open, when that note was there. */
+  note: string | null;
+  notes: AssistantTouchedNote[];
+  /** Whatever else it changed that is not a note: pictures, a collection's properties. */
+  files: string[];
+  /** The commit holding what it changed; null when it changed nothing or the
+   *  vault does not save versions by itself. */
+  commit: string | null;
+  /** Whether there is something of it left to take back. Taking it back can
+   *  still be refused, when the same notes were changed afterwards. */
+  undo: boolean;
+}
+
+export interface AssistantHistoryPage {
+  /** Newest first. */
+  entries: AssistantHistoryEntry[];
+  /** Pass as `before` for the next (older) page; null on the last one. */
+  next: string | null;
+}
+
 /** Settings → Serve to my devices (saved in this machine's config directory). */
 export interface ServeConfig {
   enabled: boolean;
@@ -1086,13 +1144,22 @@ export const commands = {
     invoke<TagNode[]>("list_tags"),
 
   readNote: (path: string) =>
-    invoke<Note>("read_note", { path }),
+    invoke<VersionedNote>("read_note", { path }),
 
   resolveRef: (target: string) =>
     invoke<NoteRef>("resolve_ref", { target }),
 
   writeNote: (path: string, note: Note) =>
     touched(invoke<void>("write_note", { path, note })),
+
+  /** Write a note only if its file is still at `baseVersion`: the `version`
+   *  of the read this edit was made from (`ABSENT_NOTE` for a note that must
+   *  not be there yet). The host compares and writes as one step. Resolves
+   *  with the note's new version. When the note changed, moved or appeared in
+   *  between, nothing is written and this rejects with the host's message,
+   *  which ends "so nothing was saved."; over HTTP the status is 409. */
+  writeNoteFrom: (path: string, note: Note, baseVersion: string) =>
+    touched(invoke<{ version: string }>("write_note", { path, note, baseVersion })),
 
   createNote: (path: string, title: string, created: string) =>
     invoke<Note>("create_note", { path, title, created }),
@@ -1355,6 +1422,21 @@ export const commands = {
 
   discardAgentBranch: (branchName: string) =>
     invoke<void>("discard_agent_branch", { branchName }),
+
+  // ── The assistant's history ───────────────────────────────────────────────
+  // Starting a request and following it is in voiceAssistant.ts; this is the
+  // record of the ones that have ended (docs/voice.md, "What it did").
+
+  /** Past requests, newest first: `limit` at a time (20 when not given, 100
+   *  at most), starting after the entry `before` names. */
+  assistantHistory: (limit?: number, before?: string) =>
+    invoke<AssistantHistoryPage>("assistant_history", { limit: limit ?? null, before: before ?? null }),
+
+  /** Take back what one request changed, by its history entry's `id` (or the
+   *  id a request in hand was started under). Rejects, with nothing changed,
+   *  when the same notes were changed afterwards. */
+  assistantUndo: (id: string) =>
+    touched(invoke<void>("assistant_undo", { id })),
 
   // ── Terminal ──────────────────────────────────────────────────────────────
   // A real pty running the user's shell (see src-tauri/src/terminal.rs).

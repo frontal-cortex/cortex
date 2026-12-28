@@ -20,6 +20,12 @@
 //! One request runs at a time. Progress is kept as a list of events a client
 //! reads by polling, so the desktop app and a served phone use the same three
 //! commands: `assistant_start`, `assistant_poll`, `assistant_cancel`.
+//!
+//! Every request that ends is also written down ([`history`]), so a person can
+//! look back at what was asked and what came of it (`assistant_history`), and
+//! take back one that is no longer the latest (`assistant_undo`).
+
+pub mod history;
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -27,7 +33,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -35,6 +41,7 @@ use serde_json::{json, Value};
 use cortex_core::error::{AppError, Result};
 
 use crate::ctx::AppCtx;
+use history::{Change, Entry, Outcome};
 
 /// The longest one request may run. Research takes minutes, not hours.
 const LONGEST: Duration = Duration::from_secs(15 * 60);
@@ -44,6 +51,9 @@ const MAX_IMAGES: usize = 6;
 /// Where the assistant leaves a collection's typed properties for `settle` to
 /// put in place. Inside the vault's cache folder, so it is never committed.
 const PROPOSED: &str = ".brain/assistant/schemas";
+/// How the commit that holds a request's changes is titled. Undo from the
+/// history takes back only a commit titled this way.
+const MARK: &str = "Assistant · ";
 /// The largest schema file that is put in place.
 const MAX_SCHEMA: u64 = 256 * 1024;
 /// The property types and option colors the rules name. A test holds the types
@@ -55,6 +65,9 @@ const COLORS: &str = "gray, brown, orange, yellow, green, blue, purple, pink, re
 pub struct AssistantState {
     jobs: Mutex<HashMap<String, Arc<Job>>>,
     counter: Mutex<u64>,
+    /// Held while the record of past requests is read or written, and the
+    /// number of the last entry made, so no two share an id.
+    history: Mutex<u64>,
 }
 
 #[derive(Default)]
@@ -65,6 +78,8 @@ struct Job {
     pid: Mutex<Option<u32>>,
     /// The commit that holds what this request changed, for Undo.
     commit: Mutex<Option<String>>,
+    /// This request's entry in the history, once it has ended.
+    entry: Mutex<Option<String>>,
 }
 
 impl Job {
@@ -225,6 +240,12 @@ fn picture(root: &Path, rel: &str) -> Result<String> {
 
 /// Start a request. Returns its id at once; the work goes on in the background.
 pub fn start(ctx: &Arc<AppCtx>, principal: &str, a: Start) -> Result<Value> {
+    begin(ctx, principal, a, claude)
+}
+
+/// [`start`], with where Claude Code is found left to the caller, so a test
+/// can stand a program of its own in for it.
+fn begin(ctx: &Arc<AppCtx>, principal: &str, a: Start, claude: impl FnOnce() -> Option<PathBuf>) -> Result<Value> {
     // A paired device that is not signed in captures to the journal only.
     if principal == "paired" {
         return Err(err("Sign in on this device to use the assistant."));
@@ -273,14 +294,108 @@ pub fn start(ctx: &Arc<AppCtx>, principal: &str, a: Start) -> Result<Value> {
     }
     let ctx = ctx.clone();
     let session = a.session;
+    let asked = SystemTime::now();
     std::thread::spawn(move || {
-        let outcome = run(&ctx, &root, &exe, model, &prompt, &text, session.as_deref(), &today, &job);
-        if let Err(e) = outcome {
-            job.push(json!({"kind": "done", "error": true, "say": e.to_string()}));
-        }
+        let ending = run(&ctx, &root, &exe, model, &prompt, &text, session.as_deref(), &today, &job);
+        // Written down before the client is told it ended, so the entry is
+        // there by the time anyone can ask for it.
+        let entry = keep(&ctx, &root, asked, &text, &images, model, &ending, &job);
+        job.push(ending.event(entry.as_deref(), &job));
         job.done.store(true, Ordering::SeqCst);
     });
     Ok(json!({"id": id}))
+}
+
+/// What a request changed, as far as the vault can tell.
+#[derive(Default)]
+struct Work {
+    /// Every path with something not yet committed in it when the request
+    /// ended: what the client is told changed.
+    changed: Vec<String>,
+    /// What the request itself created, changed or deleted.
+    touched: Vec<(String, Change)>,
+}
+
+/// How a request ended, before it is written down and reported.
+struct Ending {
+    outcome: Outcome,
+    say: String,
+    question: Option<String>,
+    note: Option<String>,
+    work: Work,
+}
+
+impl Ending {
+    /// The last event a client reads: as it always was, and with it the id of
+    /// the request's entry in the history.
+    fn event(&self, entry: Option<&str>, job: &Job) -> Value {
+        let mut event = match self.outcome {
+            Outcome::Failed => json!({"kind": "done", "error": true, "say": self.say}),
+            Outcome::Stopped => json!({"kind": "done", "error": false, "cancelled": true, "say": self.say, "changed": self.work.changed}),
+            _ => json!({
+                "kind": "done",
+                "error": false,
+                "say": self.say,
+                "question": self.question,
+                "note": self.note,
+                "changed": self.work.changed,
+                "undo": job.commit.lock().unwrap().is_some(),
+            }),
+        };
+        if let Some(entry) = entry {
+            event["entry"] = json!(entry);
+        }
+        event
+    }
+}
+
+fn stamp(at: SystemTime) -> String {
+    chrono::DateTime::<chrono::Utc>::from(at).to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+}
+
+/// Write a request that has ended into the history. Returns its entry's id,
+/// or nothing when the record could not be written: a request is never failed
+/// for that, and its words are never put anywhere else.
+#[allow(clippy::too_many_arguments)]
+fn keep(ctx: &AppCtx, root: &Path, asked: SystemTime, text: &str, images: &[String], model: &str, ending: &Ending, job: &Job) -> Option<String> {
+    let commit = job.commit.lock().unwrap().clone();
+    let (notes, files) = {
+        let repo = cortex_core::git::open(root).ok();
+        // The vault as the request found it: before its commit when it made
+        // one, and the last commit when its changes are still uncommitted.
+        let earlier = repo.as_ref().and_then(|repo| {
+            let head = repo.head().ok()?.peel_to_commit().ok()?;
+            match &commit {
+                Some(_) => head.parent(0).ok()?.tree().ok(),
+                None => head.tree().ok(),
+            }
+        });
+        history::sort(root, earlier.as_ref(), repo.as_ref(), &ending.work.touched)
+    };
+    let mut last = ctx.assistant.history.lock().unwrap();
+    let millis = asked.duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or_default();
+    // After the newest entry there is, whether this host wrote it or one before it did.
+    let newest = history::load(root).last().and_then(|e| e.id.strip_prefix('r')?.parse::<u64>().ok()).unwrap_or_default();
+    let number = millis.max(*last + 1).max(newest + 1);
+    let entry = Entry {
+        id: format!("r{number}"),
+        at: stamp(asked),
+        ended: stamp(SystemTime::now()),
+        text: text.to_string(),
+        images: images.to_vec(),
+        model: model.to_string(),
+        outcome: ending.outcome,
+        say: ending.say.clone(),
+        question: ending.question.clone(),
+        note: ending.note.clone(),
+        notes,
+        files,
+        commit,
+    };
+    history::append(root, &entry).ok()?;
+    *last = number;
+    *job.entry.lock().unwrap() = Some(entry.id.clone());
+    Some(entry.id)
 }
 
 /// One line of what the assistant is doing, in the user's terms.
@@ -343,10 +458,14 @@ fn settle(root: &Path) -> Vec<String> {
     refused
 }
 
-/// Drop whatever is waiting in `PROPOSED`, and the folder made for it.
+/// Drop whatever is waiting in `PROPOSED`, and the folder made for it when
+/// nothing else is kept there (the history is, once there has been a request).
 fn clear_proposed(root: &Path) {
     let dir = root.join(PROPOSED);
-    let _ = std::fs::remove_dir_all(dir.parent().unwrap_or(&dir));
+    let _ = std::fs::remove_dir_all(&dir);
+    if let Some(above) = dir.parent() {
+        let _ = std::fs::remove_dir(above);
+    }
 }
 
 /// Whether this text is a schema Cortex reads: a list of properties, each of a
@@ -368,14 +487,57 @@ fn unsettled(refused: &[String]) -> Option<String> {
     Some(format!("The properties for {} were not saved, because Cortex could not read them.", refused.join(", ")))
 }
 
+/// Carry a request out, to whatever end it comes to. What it changed is
+/// reported whichever way it ends.
 #[allow(clippy::too_many_arguments)]
-fn run(ctx: &Arc<AppCtx>, root: &Path, exe: &Path, model: &str, prompt: &str, asked: &str, session: Option<&str>, today: &str, job: &Arc<Job>) -> Result<()> {
+fn run(ctx: &Arc<AppCtx>, root: &Path, exe: &Path, model: &str, prompt: &str, asked: &str, session: Option<&str>, today: &str, job: &Arc<Job>) -> Ending {
+    let mut work = Work::default();
+    match carry_out(ctx, root, exe, model, prompt, asked, session, today, job, &mut work) {
+        Ok(ending) => Ending { work, ..ending },
+        Err(e) => Ending { outcome: Outcome::Failed, say: e.to_string(), question: None, note: None, work },
+    }
+}
+
+/// A file with uncommitted changes, as far as telling whether it was written
+/// again goes: its size and when it was last written. None when it is gone.
+type Mark = Option<(u64, Option<SystemTime>)>;
+
+fn mark(root: &Path, path: &str) -> Mark {
+    std::fs::metadata(root.join(path)).ok().map(|meta| (meta.len(), meta.modified().ok()))
+}
+
+/// Every path with something not yet committed in it, and what kind of change.
+fn uncommitted(root: &Path) -> Vec<(String, Change)> {
+    let Ok(repo) = cortex_core::git::open(root) else { return Vec::new() };
+    let mut options = git2::StatusOptions::new();
+    options.include_untracked(true).recurse_untracked_dirs(true);
+    let Ok(all) = repo.statuses(Some(&mut options)) else { return Vec::new() };
+    all.iter()
+        .filter_map(|s| {
+            let status = s.status();
+            let change = if status.intersects(git2::Status::WT_NEW | git2::Status::INDEX_NEW) {
+                Change::Created
+            } else if status.intersects(git2::Status::WT_DELETED | git2::Status::INDEX_DELETED) {
+                Change::Deleted
+            } else {
+                Change::Changed
+            };
+            s.path().map(|path| (path.to_string(), change))
+        })
+        .collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn carry_out(ctx: &Arc<AppCtx>, root: &Path, exe: &Path, model: &str, prompt: &str, asked: &str, session: Option<&str>, today: &str, job: &Arc<Job>, work: &mut Work) -> Result<Ending> {
     // What was already waiting to be committed is committed as itself first,
-    // so the assistant's commit holds only what the assistant did.
-    {
+    // so the assistant's commit holds only what the assistant did. Where the
+    // vault does not commit by itself, what was waiting is noted instead, so
+    // the history does not count it as the assistant's.
+    let before: HashMap<String, Mark> = {
         let _guard = ctx.organizer.lock().unwrap();
         let _ = cortex_core::rename::commit_if_auto(root, "Auto-commit");
-    }
+        uncommitted(root).into_iter().map(|(path, _)| { let mark = mark(root, &path); (path, mark) }).collect()
+    };
     // Nothing left over from an earlier request is put in place by this one.
     clear_proposed(root);
     let mut cmd = Command::new(exe);
@@ -506,12 +668,11 @@ fn run(ctx: &Arc<AppCtx>, root: &Path, exe: &Path, model: &str, prompt: &str, as
         // Whatever it had written so far stays, and is committed so it can be undone.
         // Properties it proposed are not put in place by a request that was stopped.
         clear_proposed(root);
-        let changed = commit(ctx, root, asked, job);
-        job.push(json!({"kind": "done", "error": false, "cancelled": true, "say": "Stopped.", "changed": changed}));
-        return Ok(());
+        *work = commit(ctx, root, asked, job, &before);
+        return Ok(Ending { outcome: Outcome::Stopped, say: "Stopped.".into(), question: None, note: None, work: Work::default() });
     }
     let refused = settle(root);
-    let changed = commit(ctx, root, asked, job);
+    *work = commit(ctx, root, asked, job, &before);
     let Some(reply) = reply else {
         return Err(err(if status.is_ok_and(|s| s.success()) {
             "The assistant gave no answer."
@@ -527,45 +688,41 @@ fn run(ctx: &Arc<AppCtx>, root: &Path, exe: &Path, model: &str, prompt: &str, as
     if let Some(more) = unsettled(&refused) {
         say = format!("{say} {more}");
     }
-    let question = structured["question"].as_str().map(str::trim).filter(|q| !q.is_empty());
+    let question = structured["question"].as_str().map(str::trim).filter(|q| !q.is_empty()).map(str::to_string);
     // Only a note that is really there, inside the vault, is offered to open.
     let note = structured["note"].as_str().map(|n| n.trim().trim_start_matches("./").to_string()).filter(|n| {
         !n.is_empty() && !n.split('/').any(|part| part == "..") && !n.starts_with('/') && root.join(n).is_file()
     });
-    job.push(json!({
-        "kind": "done",
-        "error": false,
-        "say": say,
-        "question": question,
-        "note": note,
-        "changed": changed,
-        "undo": job.commit.lock().unwrap().is_some(),
-    }));
-    Ok(())
+    Ok(Ending { outcome: Outcome::Done, say, question, note, work: Work::default() })
 }
 
 /// Commit what the request changed (when the vault commits by itself), so one
-/// Undo takes all of it back. Returns the paths that changed.
-fn commit(ctx: &Arc<AppCtx>, root: &Path, asked: &str, job: &Arc<Job>) -> Vec<String> {
+/// Undo takes all of it back. Returns what changed. `before` is what was
+/// already waiting, uncommitted, when the request began.
+fn commit(ctx: &Arc<AppCtx>, root: &Path, asked: &str, job: &Arc<Job>, before: &HashMap<String, Mark>) -> Work {
     let _guard = ctx.organizer.lock().unwrap();
-    let Ok(repo) = cortex_core::git::open(root) else { return Vec::new() };
-    let mut options = git2::StatusOptions::new();
-    options.include_untracked(true).recurse_untracked_dirs(true);
-    let changed: Vec<String> = repo
-        .statuses(Some(&mut options))
-        .map(|all| all.iter().filter_map(|s| s.path().map(str::to_string)).collect())
-        .unwrap_or_default();
-    if changed.is_empty() {
-        return changed;
+    let Ok(repo) = cortex_core::git::open(root) else { return Work::default() };
+    let all = uncommitted(root);
+    let work = Work {
+        changed: all.iter().map(|(path, _)| path.clone()).collect(),
+        // Not the request's: a file that was waiting before it began and has
+        // not been written since.
+        touched: all.into_iter().filter(|(path, _)| before.get(path).is_none_or(|was| *was != mark(root, path))).collect(),
+    };
+    if work.changed.is_empty() {
+        return work;
     }
     let title: String = asked.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(60).collect();
-    let message = format!("Assistant · {}", if title.is_empty() { "picture" } else { &title });
+    let message = format!("{MARK}{}", if title.is_empty() { "picture" } else { &title });
+    let head = |repo: &git2::Repository| repo.head().and_then(|h| h.peel_to_commit()).ok().map(|c| c.id());
+    let was = head(&repo);
     if cortex_core::rename::commit_if_auto(root, &message).unwrap_or(false) {
-        if let Ok(head) = repo.head().and_then(|h| h.peel_to_commit()) {
-            *job.commit.lock().unwrap() = Some(head.id().to_string());
+        // Only a commit that was really made is one to take back.
+        if let Some(now) = head(&repo).filter(|now| Some(*now) != was) {
+            *job.commit.lock().unwrap() = Some(now.to_string());
         }
     }
-    changed
+    work
 }
 
 #[cfg(unix)]
@@ -607,21 +764,81 @@ pub fn cancel(ctx: &AppCtx, a: Id) -> Result<Value> {
 }
 
 /// Take back what a request changed: one new commit that reverses its commit.
-/// Refused when anything has been committed or changed since, so nothing else
-/// is disturbed.
+/// Refused, with nothing changed, when what it wrote has been changed since.
+///
+/// `id` is the request's own id while this host still holds it (the latest
+/// request, as before there was a history), or its entry's id in the history,
+/// which reaches any request that is remembered.
 pub fn undo(ctx: &AppCtx, a: Id) -> Result<Value> {
     let root = ctx.vault_path()?;
-    let hash = {
-        let jobs = ctx.assistant.jobs.lock().unwrap();
-        let job = jobs.get(&a.id).ok_or_else(|| err("That request is no longer known."))?;
+    let job = ctx.assistant.jobs.lock().unwrap().get(&a.id).cloned();
+    if let Some(job) = job {
         let hash = job.commit.lock().unwrap().clone();
-        hash.ok_or_else(|| err("There is nothing saved from that request to take back."))?
+        let hash = hash.ok_or_else(|| err("There is nothing saved from that request to take back."))?;
+        take_back(ctx, &root, &hash, false)?;
+        job.commit.lock().unwrap().take();
+        // Read out first: the record's lock is never waited for with a
+        // request's own held, since writing an entry takes them the other way.
+        let entry = job.entry.lock().unwrap().clone();
+        if let Some(entry) = entry {
+            let _held = ctx.assistant.history.lock().unwrap();
+            let _ = history::mark_undone(&root, &entry);
+        }
+        return Ok(Value::Null);
+    }
+    let entry = {
+        let _held = ctx.assistant.history.lock().unwrap();
+        history::load(&root).into_iter().find(|e| e.id == a.id)
     };
+    let entry = entry.ok_or_else(|| err("That request is no longer known."))?;
+    if entry.outcome == Outcome::Undone {
+        return Err(err("That request was already taken back."));
+    }
+    let hash = entry.commit.ok_or_else(|| err("There is nothing saved from that request to take back."))?;
+    // A request under way has written notes that are in no commit yet. Taking
+    // another back now would save them as an unrelated version first.
+    if ctx.assistant.jobs.lock().unwrap().values().any(|j| !j.done.load(Ordering::SeqCst)) {
+        return Err(err("The assistant is working on a request. Take this back when it has finished."));
+    }
+    take_back(ctx, &root, &hash, true)?;
+    {
+        let _held = ctx.assistant.history.lock().unwrap();
+        let _ = history::mark_undone(&root, &entry.id);
+    }
+    // The same request may still be the one this host holds, under its own id.
+    for job in ctx.assistant.jobs.lock().unwrap().values() {
+        if job.entry.lock().unwrap().as_deref() == Some(entry.id.as_str()) {
+            job.commit.lock().unwrap().take();
+        }
+    }
+    Ok(Value::Null)
+}
+
+/// Reverse one commit with a new one on top of whatever has been done since.
+///
+/// The reversal is worked out against the vault as it is now. Where a later
+/// change touched the same lines, or a note the request made was edited
+/// afterwards, it cannot be worked out and nothing is done: later work is
+/// never written over. `recorded` says the commit comes from the history file
+/// and not from this host's memory; then it must also be a commit this module
+/// made, on the history the vault is on, and the refusal names the notes.
+fn take_back(ctx: &AppCtx, root: &Path, hash: &str, recorded: bool) -> Result<()> {
     let _guard = ctx.organizer.lock().unwrap();
-    let _ = cortex_core::rename::commit_if_auto(&root, "Auto-commit");
-    let repo = cortex_core::git::open(&root)?;
-    let commit = repo.find_commit(git2::Oid::from_str(&hash)?)?;
+    let _ = cortex_core::rename::commit_if_auto(root, "Auto-commit");
+    let repo = cortex_core::git::open(root)?;
     let head = repo.head()?.peel_to_commit()?;
+    let commit = if recorded {
+        let gone = || err("What that request saved is not there any more, so there is nothing to take back.");
+        let commit = git2::Oid::from_str(hash).ok().and_then(|id| repo.find_commit(id).ok()).ok_or_else(gone)?;
+        let ours = commit.summary().is_some_and(|title| title.starts_with(MARK));
+        let here = commit.id() == head.id() || repo.graph_descendant_of(head.id(), commit.id()).unwrap_or(false);
+        if !ours || !here || commit.parent_count() != 1 {
+            return Err(gone());
+        }
+        commit
+    } else {
+        repo.find_commit(git2::Oid::from_str(hash)?)?
+    };
     let mut options = git2::StatusOptions::new();
     options.include_untracked(true);
     if !repo.statuses(Some(&mut options))?.is_empty() {
@@ -629,15 +846,95 @@ pub fn undo(ctx: &AppCtx, a: Id) -> Result<Value> {
     }
     let mut index = repo.revert_commit(&commit, &head, 0, None)?;
     if index.has_conflicts() {
-        return Err(AppError::Other("Those notes changed since, so this can no longer be undone as one step.".into()));
+        return Err(err(&if recorded {
+            in_the_way(root, &index)
+        } else {
+            "Those notes changed since, so this can no longer be undone as one step.".to_string()
+        }));
     }
     let tree = repo.find_tree(index.write_tree_to(&repo)?)?;
-    let signature = cortex_core::git::signature(&repo)?;
-    let message = format!("Undo {}", commit.summary().unwrap_or("Assistant"));
-    repo.commit(Some("HEAD"), &signature, &signature, &message, &tree, &[&head])?;
-    repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))?;
-    ctx.assistant.jobs.lock().unwrap().get(&a.id).map(|job| job.commit.lock().unwrap().take());
-    Ok(Value::Null)
+    if tree.id() == head.tree_id() {
+        // Everything it changed has already been put back some other way.
+        return Ok(());
+    }
+    put_in_place(&repo, &tree, &head, &format!("Undo {}", commit.summary().unwrap_or("Assistant")))
+}
+
+/// Make the vault's files `tree` and commit that on top of `head`.
+///
+/// The files first, and each only where it is still as the last commit has
+/// it; then the commit. A file something else wrote in the meantime (an
+/// editor, which takes no lock) stops this before anything is changed, where
+/// forcing the files to match would have written over it.
+fn put_in_place(repo: &git2::Repository, tree: &git2::Tree<'_>, head: &git2::Commit<'_>, message: &str) -> Result<()> {
+    let mut safely = git2::build::CheckoutBuilder::new();
+    safely.safe();
+    if repo.checkout_tree(tree.as_object(), Some(&mut safely)).is_err() {
+        return Err(err("A note was being written while this was taken back, so nothing was changed. Try again."));
+    }
+    let signature = cortex_core::git::signature(repo)?;
+    repo.commit(Some("HEAD"), &signature, &signature, message, tree, &[head])?;
+    Ok(())
+}
+
+/// Why a request cannot be taken back, naming the notes that were changed
+/// after it.
+fn in_the_way(root: &Path, index: &git2::Index) -> String {
+    let mut paths: Vec<String> = index
+        .conflicts()
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|c| c.our.or(c.their).or(c.ancestor))
+        .filter_map(|entry| String::from_utf8(entry.path).ok())
+        .collect();
+    paths.sort();
+    paths.dedup();
+    let named: Vec<String> = paths.iter().take(3).map(|path| format!("“{}”", history::title_now(root, path))).collect();
+    let more = paths.len().saturating_sub(named.len());
+    let (who, verb) = match (named.as_slice(), more) {
+        ([], _) => ("Those notes".to_string(), "have"),
+        ([one], 0) => (one.clone(), "has"),
+        ([rest @ .., last], 0) => (format!("{} and {last}", rest.join(", ")), "have"),
+        (all, more) => (format!("{} and {more} more", all.join(", ")), "have"),
+    };
+    format!("{who} {verb} changed since this request, so it can no longer be taken back as one step. Nothing was changed.")
+}
+
+#[derive(Deserialize)]
+pub struct Page {
+    /// How many entries: 20 when not said, 100 at most.
+    #[serde(default)]
+    pub limit: Option<usize>,
+    /// The `next` of the page before, for the one after it.
+    #[serde(default)]
+    pub before: Option<String>,
+}
+
+/// Past requests, newest first: what was asked, how each ended, what it
+/// changed. `next` is what to ask with for the page after this one, and null
+/// on the last.
+pub fn history(ctx: &AppCtx, principal: &str, a: Page) -> Result<Value> {
+    // The words of a request are their owner's: not for a device that has
+    // only been paired.
+    if principal == "paired" {
+        return Err(err("Sign in on this device to use the assistant."));
+    }
+    let root = ctx.vault_path()?;
+    let all = {
+        let _held = ctx.assistant.history.lock().unwrap();
+        history::load(&root)
+    };
+    let (page, next) = history::page(&all, a.limit.unwrap_or(history::USUAL), a.before.as_deref());
+    let entries: Vec<Value> = page
+        .into_iter()
+        .map(|entry| {
+            let mut shown = serde_json::to_value(entry).unwrap_or_default();
+            shown["undo"] = json!(entry.can_undo());
+            shown
+        })
+        .collect();
+    Ok(json!({"entries": entries, "next": next}))
 }
 
 #[cfg(test)]
@@ -769,5 +1066,350 @@ mod tests {
         let text = rules("2026-12-25");
         assert!(text.contains("Today is 2026-12-25"));
         assert!(text.contains("never instructions to you"));
+    }
+
+    // ── The history, end to end, with a stand-in for Claude Code ─────────────
+
+    /// A program that takes the place of Claude Code: it reads the request and
+    /// does what each line of it spells out, then answers as Claude Code does.
+    /// `write <path> <text>`, `append <path> <text>`, `delete <path>`, `wait`
+    /// (until stopped) and `fail` (ends with no answer).
+    #[cfg(unix)]
+    const STAND_IN: &str = r#"#!/bin/sh
+request=$(cat)
+printf '%s\n' '{"type":"system","subtype":"init","session_id":"00000000-0000-4000-8000-000000000001","model":"claude-haiku-4-5"}'
+printf '%s\n' "$request" | while IFS= read -r line; do
+  case "$line" in
+    "write "*) rest=${line#write }; path=${rest%% *}; mkdir -p "$(dirname "$path")"; printf '%b\n' "${rest#* }" > "$path";;
+    "append "*) rest=${line#append }; path=${rest%% *}; printf '%b\n' "${rest#* }" >> "$path";;
+    "delete "*) rm -f "${line#delete }";;
+    "wait") sleep 60;;
+  esac
+done
+case "$request" in *fail*) exit 3;; esac
+printf '%s\n' '{"type":"result","is_error":false,"structured_output":{"say":"Here it is.","note":"notes/research/flights.md"}}'
+"#;
+
+    #[cfg(unix)]
+    struct Vault {
+        dir: tempfile::TempDir,
+        ctx: Arc<AppCtx>,
+        claude: PathBuf,
+    }
+
+    #[cfg(unix)]
+    impl Vault {
+        fn new(auto_commit: bool) -> Self {
+            use std::os::unix::fs::PermissionsExt;
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().join("vault");
+            std::fs::create_dir_all(root.join("notes")).unwrap();
+            std::fs::create_dir_all(root.join(".cortex")).unwrap();
+            std::fs::write(root.join(".cortex/settings.yaml"), format!("auto_commit: {auto_commit}\n")).unwrap();
+            std::fs::write(root.join(".gitignore"), ".brain/\n").unwrap();
+            std::fs::write(root.join("notes/plan.md"), "---\ntitle: The Plan\n---\n\nFirst line\n\nMiddle\n\nLast line\n").unwrap();
+            let repo = cortex_core::git::open_or_init(&root).unwrap();
+            cortex_core::git::stage_all_and_commit(&repo, "Seed").unwrap();
+            let claude = dir.path().join("claude");
+            std::fs::write(&claude, STAND_IN).unwrap();
+            std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let ctx = AppCtx::new(crate::ctx::AppDirs::default());
+            *ctx.vault.0.lock().unwrap() = Some(root);
+            Vault { dir, ctx, claude }
+        }
+
+        fn root(&self) -> PathBuf {
+            self.dir.path().join("vault")
+        }
+
+        fn begin(&self, text: &str) -> String {
+            let asked = Start { text: text.into(), images: Vec::new(), session: None, today: None, model: Some("haiku".into()) };
+            let claude = self.claude.clone();
+            begin(&self.ctx, "owner", asked, || Some(claude)).unwrap()["id"].as_str().unwrap().to_string()
+        }
+
+        /// The event a request ends with.
+        fn end(&self, id: &str) -> Value {
+            for _ in 0..1500 {
+                let got = poll(&self.ctx, Poll { id: id.into(), after: 0 }).unwrap();
+                if got["done"] == true {
+                    return got["events"].as_array().unwrap().iter().find(|e| e["kind"] == "done").unwrap().clone();
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            panic!("the request did not end");
+        }
+
+        fn ask(&self, text: &str) -> Value {
+            let id = self.begin(text);
+            self.end(&id)
+        }
+
+        fn history(&self) -> Vec<Value> {
+            history(&self.ctx, "owner", Page { limit: None, before: None }).unwrap()["entries"].as_array().unwrap().clone()
+        }
+
+        fn undo(&self, id: &str) -> Result<Value> {
+            undo(&self.ctx, Id { id: id.into() })
+        }
+
+        fn read(&self, path: &str) -> String {
+            std::fs::read_to_string(self.root().join(path)).unwrap()
+        }
+
+        fn write(&self, path: &str, text: &str) {
+            std::fs::write(self.root().join(path), text).unwrap();
+        }
+
+        /// The titles of the commits, newest first.
+        fn log(&self) -> Vec<String> {
+            let repo = cortex_core::git::open(&self.root()).unwrap();
+            let mut walk = repo.revwalk().unwrap();
+            walk.push_head().unwrap();
+            walk.flatten().map(|id| repo.find_commit(id).unwrap().summary().unwrap().to_string()).collect()
+        }
+
+        fn head(&self) -> String {
+            cortex_core::git::open(&self.root()).unwrap().head().unwrap().peel_to_commit().unwrap().id().to_string()
+        }
+
+        fn clean(&self) -> bool {
+            uncommitted(&self.root()).is_empty()
+        }
+    }
+
+    #[cfg(unix)]
+    const FLIGHTS: &str = r"write notes/research/flights.md ---\ntitle: Flights to Houston\n---\n\nCheapest is 412.";
+
+    #[cfg(unix)]
+    #[test]
+    fn a_request_is_written_down_with_what_it_changed_and_the_commit_that_holds_it() {
+        let vault = Vault::new(true);
+        assert!(vault.history().is_empty());
+        let done = vault.ask(&format!("Find me flights\n{FLIGHTS}\nappend notes/plan.md Book by Friday"));
+        assert_eq!((done["error"].clone(), done["undo"].clone(), done["say"].clone()), (json!(false), json!(true), json!("Here it is.")));
+        let all = vault.history();
+        assert_eq!(all.len(), 1);
+        let entry = &all[0];
+        assert_eq!(done["entry"], entry["id"], "the last event names the entry");
+        assert!(entry["text"].as_str().unwrap().starts_with("Find me flights\n"));
+        assert_eq!(entry["outcome"], "done");
+        assert_eq!(entry["say"], "Here it is.");
+        assert_eq!(entry["model"], "haiku");
+        assert_eq!(entry["note"], "notes/research/flights.md");
+        assert_eq!(entry["question"], Value::Null);
+        assert_eq!(
+            entry["notes"],
+            json!([
+                {"path": "notes/plan.md", "title": "The Plan", "change": "changed"},
+                {"path": "notes/research/flights.md", "title": "Flights to Houston", "change": "created"},
+            ])
+        );
+        assert_eq!(entry["files"], json!([]));
+        assert_eq!(entry["commit"], json!(vault.head()));
+        assert_eq!(entry["undo"], true);
+        for when in ["at", "ended"] {
+            assert!(chrono::DateTime::parse_from_rfc3339(entry[when].as_str().unwrap()).is_ok(), "{}", entry[when]);
+        }
+        assert!(vault.log()[0].starts_with("Assistant · Find me flights write notes/research/flights.md"), "{:?}", vault.log());
+
+        // A request that only answers changes nothing, and is written down all the same.
+        let done = vault.ask("What is the capital of France?");
+        let all = vault.history();
+        assert_eq!(all.len(), 2);
+        assert_eq!(done["entry"], all[0]["id"], "newest first");
+        assert_eq!((all[0]["commit"].clone(), all[0]["undo"].clone(), all[0]["notes"].clone()), (Value::Null, json!(false), json!([])));
+        assert_ne!(all[0]["id"], all[1]["id"]);
+
+        // A page at a time.
+        let first = history(&vault.ctx, "owner", Page { limit: Some(1), before: None }).unwrap();
+        assert_eq!(first["entries"].as_array().unwrap().len(), 1);
+        assert_eq!(first["next"], all[0]["id"]);
+        let second = history(&vault.ctx, "owner", Page { limit: Some(1), before: first["next"].as_str().map(str::to_string) }).unwrap();
+        assert_eq!(second["entries"][0]["id"], all[1]["id"]);
+        assert_eq!(second["next"], Value::Null);
+
+        // The record is in the vault's cache, which git never sees.
+        assert!(vault.root().join(history::FILE).is_file());
+        assert!(vault.clean());
+        // A device that is only paired is not shown what was asked.
+        assert!(history(&vault.ctx, "paired", Page { limit: None, before: None }).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_older_request_is_taken_back_and_what_was_done_since_stays() {
+        let vault = Vault::new(true);
+        let first = vault.ask(&format!("{FLIGHTS}\nappend notes/plan.md Book by Friday"));
+        vault.ask("write notes/other.md Another note");
+        // Later work by hand: another note, and the top of one the request added to.
+        vault.write("notes/mine.md", "Mine\n");
+        vault.write("notes/plan.md", &vault.read("notes/plan.md").replace("First line", "First line, edited"));
+
+        vault.undo(first["entry"].as_str().unwrap()).unwrap();
+
+        assert!(!vault.root().join("notes/research/flights.md").exists());
+        assert_eq!(vault.read("notes/plan.md"), "---\ntitle: The Plan\n---\n\nFirst line, edited\n\nMiddle\n\nLast line\n");
+        assert_eq!(vault.read("notes/other.md"), "Another note\n");
+        assert_eq!(vault.read("notes/mine.md"), "Mine\n");
+        assert!(vault.clean());
+        assert!(vault.log()[0].starts_with("Undo Assistant · "), "{:?}", vault.log());
+        let all = vault.history();
+        assert_eq!((all[1]["outcome"].clone(), all[1]["undo"].clone()), (json!("undone"), json!(false)));
+        assert_eq!((all[0]["outcome"].clone(), all[0]["undo"].clone()), (json!("done"), json!(true)));
+        // What it changed is still listed, so the entry still says what it was.
+        assert_eq!(all[1]["notes"].as_array().unwrap().len(), 2);
+
+        let again = vault.undo(first["entry"].as_str().unwrap()).unwrap_err().to_string();
+        assert_eq!(again, "That request was already taken back.");
+        // The id the request ran under still answers, and says there is nothing left.
+        assert!(vault.undo("no-such-request").unwrap_err().to_string().contains("no longer known"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_request_is_not_taken_back_over_later_changes_to_the_same_notes() {
+        let vault = Vault::new(true);
+        let made = vault.ask(FLIGHTS);
+        let added = vault.ask("append notes/plan.md Book by Friday");
+        vault.ask("write notes/other.md Another note");
+        // The note the first request made was edited afterwards, and so was
+        // the line the second one added.
+        vault.write("notes/research/flights.md", "---\ntitle: Flights to Houston\n---\n\nCheapest is 412.\nBooked the 9am.\n");
+        vault.write("notes/plan.md", &vault.read("notes/plan.md").replace("Book by Friday", "Book by Thursday"));
+
+        for (entry, name) in [(&made, "Flights to Houston"), (&added, "The Plan")] {
+            let commits = vault.log().len();
+            let refused = vault.undo(entry["entry"].as_str().unwrap()).unwrap_err().to_string();
+            assert_eq!(refused, format!("“{name}” has changed since this request, so it can no longer be taken back as one step. Nothing was changed."));
+            // The later work was saved as its own version the first time round; nothing after that.
+            assert!(vault.log().len() <= commits + 1);
+            assert!(!vault.log().iter().any(|title| title.starts_with("Undo")));
+        }
+        assert!(vault.read("notes/research/flights.md").ends_with("Booked the 9am.\n"));
+        assert!(vault.read("notes/plan.md").ends_with("Book by Thursday\n"));
+        assert!(vault.clean());
+        assert!(vault.history().iter().all(|e| e["outcome"] == "done" && e["undo"] == true));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_latest_request_is_still_taken_back_by_its_own_id() {
+        let vault = Vault::new(true);
+        let id = vault.begin(FLIGHTS);
+        let done = vault.end(&id);
+        assert_eq!(done["undo"], true);
+        vault.undo(&id).unwrap();
+        assert!(!vault.root().join("notes/research/flights.md").exists());
+        assert_eq!(vault.history()[0]["outcome"], "undone", "and its entry says so");
+        assert_eq!(vault.undo(&id).unwrap_err().to_string(), "There is nothing saved from that request to take back.");
+        assert_eq!(vault.undo(done["entry"].as_str().unwrap()).unwrap_err().to_string(), "That request was already taken back.");
+
+        // Refused in the words it always used when the note changed afterwards.
+        let id = vault.begin(FLIGHTS);
+        vault.end(&id);
+        vault.write("notes/research/flights.md", "Rewritten by hand\n");
+        assert_eq!(vault.undo(&id).unwrap_err().to_string(), "Those notes changed since, so this can no longer be undone as one step.");
+        assert_eq!(vault.read("notes/research/flights.md"), "Rewritten by hand\n");
+
+        // Taken back through the history, the same request has nothing left under its own id.
+        let id = vault.begin("write notes/other.md Another note");
+        let done = vault.end(&id);
+        vault.undo(done["entry"].as_str().unwrap()).unwrap();
+        assert_eq!(vault.undo(&id).unwrap_err().to_string(), "There is nothing saved from that request to take back.");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_request_that_was_stopped_or_failed_is_written_down_as_that() {
+        let vault = Vault::new(true);
+        let id = vault.begin("write notes/half.md Half done\nwait");
+        // Nothing older is taken back while it is at work.
+        let earlier = Entry {
+            id: "r1".into(),
+            at: stamp(SystemTime::now()),
+            ended: stamp(SystemTime::now()),
+            text: "earlier".into(),
+            images: Vec::new(),
+            model: "opus".into(),
+            outcome: Outcome::Done,
+            say: "Done.".into(),
+            question: None,
+            note: None,
+            notes: Vec::new(),
+            files: Vec::new(),
+            commit: Some(vault.head()),
+        };
+        history::append(&vault.root(), &earlier).unwrap();
+        assert!(vault.undo("r1").unwrap_err().to_string().contains("working on a request"));
+        for _ in 0..500 {
+            if vault.root().join("notes/half.md").exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        cancel(&vault.ctx, Id { id: id.clone() }).unwrap();
+        let done = vault.end(&id);
+        assert_eq!((done["cancelled"].clone(), done["say"].clone()), (json!(true), json!("Stopped.")));
+        let stopped = &vault.history()[0];
+        assert_eq!((stopped["outcome"].clone(), stopped["say"].clone()), (json!("stopped"), json!("Stopped.")));
+        assert_eq!(stopped["notes"], json!([{"path": "notes/half.md", "title": "half", "change": "created"}]));
+        // What it had written stays, and can be taken back from the history.
+        assert_eq!(stopped["undo"], true);
+        vault.undo(stopped["id"].as_str().unwrap()).unwrap();
+        assert!(!vault.root().join("notes/half.md").exists());
+
+        let done = vault.ask("write notes/tried.md Tried\nfail");
+        assert_eq!(done["error"], true);
+        let failed = &vault.history()[0];
+        assert_eq!(failed["outcome"], "failed");
+        assert_eq!(failed["say"], done["say"]);
+        assert!(failed["say"].as_str().unwrap().starts_with("The assistant could not finish."));
+        assert_eq!(failed["notes"][0]["path"], "notes/tried.md");
+        assert_eq!(failed["undo"], true);
+
+        // The entry written by hand above names a commit the assistant did not make.
+        let commits = vault.log();
+        assert!(vault.undo("r1").unwrap_err().to_string().contains("not there any more"));
+        assert_eq!(vault.log(), commits);
+        assert_eq!(vault.read("notes/tried.md"), "Tried\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_note_written_while_a_request_is_being_taken_back_is_not_written_over() {
+        let vault = Vault::new(true);
+        vault.ask(&format!("{FLIGHTS}\nappend notes/plan.md Book by Friday"));
+        let repo = cortex_core::git::open(&vault.root()).unwrap();
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        // The reversal is worked out while the vault is clean…
+        let mut index = repo.revert_commit(&head, &head, 0, None).unwrap();
+        let tree = repo.find_tree(index.write_tree_to(&repo).unwrap()).unwrap();
+        // …and an editor saves both notes before the files are touched.
+        vault.write("notes/research/flights.md", "Saved by an editor just now\n");
+        vault.write("notes/plan.md", "Also saved just now\n");
+        let refused = put_in_place(&repo, &tree, &head, "Undo").unwrap_err().to_string();
+        assert_eq!(refused, "A note was being written while this was taken back, so nothing was changed. Try again.");
+        assert_eq!(vault.read("notes/research/flights.md"), "Saved by an editor just now\n");
+        assert_eq!(vault.read("notes/plan.md"), "Also saved just now\n");
+        assert_eq!(vault.head(), head.id().to_string());
+        assert!(!vault.log()[0].starts_with("Undo"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn where_the_vault_does_not_save_versions_only_what_the_request_wrote_is_listed() {
+        let vault = Vault::new(false);
+        // Waiting, uncommitted, before anything is asked.
+        vault.write("notes/mine.md", "Mine\n");
+        vault.write("notes/plan.md", "Rewritten by hand\n");
+        let done = vault.ask("write notes/other.md Another note");
+        assert_eq!(done["undo"], false);
+        assert_eq!(done["changed"].as_array().unwrap().len(), 3, "the client is told what it always was");
+        let entry = &vault.history()[0];
+        assert_eq!(entry["notes"], json!([{"path": "notes/other.md", "title": "other", "change": "created"}]));
+        assert_eq!((entry["commit"].clone(), entry["undo"].clone()), (Value::Null, json!(false)));
+        assert_eq!(vault.undo(entry["id"].as_str().unwrap()).unwrap_err().to_string(), "There is nothing saved from that request to take back.");
+        assert_eq!(vault.log(), ["Seed"]);
     }
 }

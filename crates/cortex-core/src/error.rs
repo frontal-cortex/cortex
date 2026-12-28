@@ -17,6 +17,11 @@ pub enum AppError {
     #[error("No vault open")]
     NoVault,
 
+    /// The thing being changed is no longer as the caller last saw it, so the
+    /// change was not made. A served client gets HTTP 409 for this one.
+    #[error("{0}")]
+    Conflict(String),
+
     #[error("{0}")]
     Other(String),
 }

@@ -456,6 +456,9 @@ async fn invoke(State(inner): State<Shared>, UrlPath(cmd): UrlPath<String>, head
         Ok(Some(Ok(value))) => Json(value).into_response(),
         Ok(Some(Err(AppError::Io(err)))) if cmd == "read_note" && err.kind() == std::io::ErrorKind::NotFound =>
             error(StatusCode::NOT_FOUND, "Note not found."),
+        // Refused because what it would change is no longer as the device last
+        // saw it: nothing was written, and the device should read again.
+        Ok(Some(Err(AppError::Conflict(message)))) => error(StatusCode::CONFLICT, message),
         Ok(Some(Err(err))) => error(StatusCode::BAD_REQUEST, err.to_string()),
         Ok(None) => error(StatusCode::NOT_FOUND, format!("There is no command called {cmd}.")),
         Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, format!("The command failed to run: {e}")),

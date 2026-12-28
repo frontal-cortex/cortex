@@ -279,6 +279,60 @@ two quick saves arrive in the order they were made, as they did on the desktop's
 main thread; and after every reconnect `vault://changed` fires once with
 "everything may have changed", because events sent while a phone slept are gone.
 
+### Saving a note only if it has not changed
+
+Two devices can have the same note open. So that the second save does not
+quietly replace the first, a writer can say which version of the note its edit
+was made from, and the host writes only if the note is still at that version.
+
+- `read_note` answers the note as it always did, with one more key beside
+  `path`, `frontmatter` and `body`: `version`, an opaque token for the bytes of
+  the file that was read. It changes whenever the file does.
+- `write_note` takes an optional `baseVersion` next to `path` and `note`. When
+  it is there, the host reads the file, compares and writes as one step, under
+  the same lock every command that changes a note takes. If the file is still
+  at that version it is written, and the answer is `{"version": "<new>"}`, the
+  version to base the next save on.
+- If the note has changed, been moved or deleted since, nothing is written and
+  the answer is HTTP **409** with a sentence saying so, for example
+  `"This note has changed since it was opened, so nothing was saved. Open it
+  again and make the change there."` Every other failure is still 400. On the
+  desktop, where there is no status, the same sentence is the error.
+- The same save sent twice (the first answer was lost on the way back) is not
+  a refusal: the file already holds what was asked for, so the answer is its
+  version.
+- `"baseVersion": "absent"` means "only if there is no note at this path yet",
+  for a note made on a device.
+- A writer that sends no `baseVersion` is written as before, whatever is
+  there, and answered with `null`. A `version` left inside `note` (a client
+  that sends back what it read) is ignored; only `baseVersion` counts.
+
+```
+POST /api/invoke/read_note   {"path": "notes/plan.md"}
+→ 200 {"path": "notes/plan.md", "frontmatter": {"title": "Plan"}, "body": "…", "version": "3ddb7516…"}
+
+POST /api/invoke/write_note  {"path": "notes/plan.md", "note": {…}, "baseVersion": "3ddb7516…"}
+→ 200 {"version": "f32eb028…"}        written
+→ 409 "This note has changed since it was opened, so nothing was saved. …"
+```
+
+The version goes beside the note in the read, not into the `Note` type and not
+into a second command. A second command could not be trusted: a version asked
+for after the read may belong to a newer file than the one the device is
+showing. And the note itself is a shape every part of Cortex passes around
+(the editor, the CLI, the MCP server, the phone), which now does not change.
+
+What this covers is every writer that goes through the command table: the
+desktop window, the served app, the iPhone. Something that writes the file
+directly (an editor, an agent, `git`) takes no lock, so a write of its own in
+the instant between the host's comparison and its write could still be
+replaced; the host cannot close that from its side. An edit such a program made
+any earlier is seen by the comparison and the save is refused.
+
+The iPhone app saves this way. The desktop editor and the served web app do
+not yet: they save as you type, from several places, and need a way to show a
+refused save before they can ask for one.
+
 `src/lib/host.ts` asks `/api/capabilities` whether the browser is signed in and
 what this host allows; the front door (`PairScreen`) handles *not signed in*,
 *can't reach the server* and *no vault open*.

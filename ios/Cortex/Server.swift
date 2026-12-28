@@ -118,6 +118,9 @@ struct Server {
     /// It marks a task done only for a person it can name.
     let person: Bool
 
+    /// How a request reaches the computer. A test answers it itself.
+    var transport: @Sendable (URLRequest) async throws -> (Data, URLResponse) = { try await Server.session.data(for: $0) }
+
     init(connection: Connection, vaultID: String? = nil, person: Bool = false) {
         self.connection = connection
         self.vaultID = vaultID
@@ -144,7 +147,7 @@ struct Server {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
-        let (data, response) = try await Self.session.data(for: req)
+        let (data, response) = try await transport(req)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             let message = try? JSONDecoder().decode(String.self, from: data)
             throw Problem(message ?? "Check your Cortex address and sign-in, then try again.",
@@ -170,7 +173,9 @@ struct Server {
         guard let id = info.vaultId, !id.isEmpty else {
             throw Problem("Update Cortex on the desktop to connect this iPhone to a specific vault.")
         }
-        return (Server(connection: connection, vaultID: id, person: info.login != nil), name)
+        var server = Server(connection: connection, vaultID: id, person: info.login != nil)
+        server.transport = transport
+        return (server, name)
     }
 
     /// Where the open vault is on the computer. Tasks and captures name it,
@@ -195,16 +200,28 @@ struct Server {
         try await call("read_note", ["path": path])
     }
 
+    static let changed = "This note changed on the desktop. Copy your draft or save it as a new note, then refresh."
+
+    /// Saves an edit only onto the note it was made from. The note is read
+    /// again and must still be `original`; the computer then writes only if
+    /// the file is still the one that read came from (its `version`), checking
+    /// and writing as one step. So an edit made on the desktop is never
+    /// written over, whenever it lands. A computer that sends no version
+    /// writes as it used to.
     func save(_ note: Note, original: Note?) async throws {
+        var args: [String: Any] = ["path": note.path, "note": try JSONSerialization.jsonObject(with: JSONEncoder().encode(note))]
         if let original {
-            let current = try await read(original.path)
+            struct Version: Decodable { let version: String? }
+            let data = try await request("invoke/read_note", ["path": original.path])
+            let current = try JSONDecoder().decode(Note.self, from: data)
             if current == note { return } // A previous response may have been lost.
-            guard current == original else {
-                throw Problem("This note changed on the desktop. Copy your draft or save it as a new note, then refresh.")
+            guard current == original else { throw Problem(Self.changed) }
+            if original.path == note.path, let version = try JSONDecoder().decode(Version.self, from: data).version {
+                args["baseVersion"] = version
             }
         }
-        let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(note))
-        try await send("write_note", ["path": note.path, "note": object])
+        do { try await send("write_note", args) }
+        catch let problem as Problem where problem.status == 409 { throw Problem(Self.changed, status: 409) }
     }
 
     func configuration() async throws -> (Journal, Preferences) {
