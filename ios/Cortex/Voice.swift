@@ -740,7 +740,9 @@ final class Voice {
     /// Saves what was typed, and what is attached to it.
     func saveTyped() async {
         guard phase == .writing else { return }
-        await keep(draft, plain: Capture.noted(draft) && !answering)
+        // Typed or spoken, the words that asked for it to be kept are not part of what is kept.
+        let noted = Capture.noted(draft) && !answering
+        await keep(noted ? Capture.words(of: draft) : draft, plain: noted)
     }
 
     // ── Saving ──────────────────────────────────────────────────────────────
