@@ -18,7 +18,7 @@ The [iPhone Duo design guidelines](https://developer.apple.com/design/human-inte
 
 1. Use a desktop build that supports vault IDs in Cortex Serve. Open the desired vault on the desktop and enable **Settings → Serve to my devices**. Follow the Tailscale command shown there. For an always-on host, use [the CLI instructions](../docs/SERVE.md#without-a-desktop-session) instead. Run only one host for a vault.
 2. With both devices on the same tailnet, tap the vault name and choose **Connect to desktop** (the same button ends the sample vault’s list of notes), then enter the HTTPS address from the host. Enter a pairing code only if the host requires it. The app uses Serve’s existing Tailscale identity and optional token header. The simulator also accepts HTTP on 127.0.0.1 for local testing.
-3. The address and code are stored together in this device’s Keychain. **More** (⋯) in the toolbar is always there and holds **Refresh**, **Appearance**, **Assistant** and **Connect to desktop**, which reads **Server** once connected; on a note it also has sharing, copying and the trash. Pressing the vault’s name at the top of the list opens the same server sheet. **Server → Disconnect and open sample vault** removes the saved connection. Pull down to refresh the library or reader. The app also refreshes on return to the foreground when neither the editor nor the connection sheet is open.
+3. The address and code are stored together in this device’s Keychain. **More** (⋯) in the toolbar is always there and holds **Refresh**, **Appearance**, **Assistant**, **Reminders** and **Connect to desktop**, which reads **Server** once connected; on a note it also has sharing, copying and the trash. Pressing the vault’s name at the top of the list opens the same server sheet. **Server → Disconnect and open sample vault** removes the saved connection. Pull down to refresh the library or reader. The app also refreshes on return to the foreground when neither the editor nor the connection sheet is open.
 
 ## The list
 
@@ -46,15 +46,31 @@ The app opens on **Home**, as the desktop does: the date and a greeting, the tas
 
 The weekly review, snoozing for longer, hidden tasks and briefing settings are on the desktop and in the browser.
 
+## Reminders
+
+The phone can say what is due without being opened, and without the computer being awake. It is off until you turn it on: **More** (⋯) → **Reminders** → **Remind me of tasks due**. That press is the only moment iOS asks whether Cortex may send notifications.
+
+- **A line in the morning.** On each day that has something due: “3 due today”, and under it the first three by name. **Morning line** in the same menu sets its hour, from 5 to 11; it starts at 8. Pressing the line opens Home.
+- **Each task by itself.** At 1 in the afternoon, each task due that day and still open has a reminder of its own, the most pressing first. Pressing one opens the task’s note, and **Back** leads Home. A day with more than eight tasks announces eight of them one by one; the morning line counts them all.
+- **Planned ahead, on the phone.** These are local notifications. The phone plans today and the six days after it from the tasks it last read and hands them to iOS, which delivers them with nothing else running: the computer can be asleep or out of reach. No server pushes anything, and the phone talks to nothing it did not already talk to. iOS keeps 64 notifications waiting for an app; Cortex hands it 60 at most, the nearest first.
+- **Planned again at every reading.** Whenever the phone reads the vault (on opening, on coming back to the app, on **Refresh**, after **Done** or **Add a task**) the reminders are planned again. A task done or moved since is not announced, and one of its reminders still on the Lock Screen is taken off. A task finished on the desktop is still announced if the phone has not read the vault since.
+- **With the app closed.** iOS also lets the app read the tasks now and then while it is out of sight (a background app refresh, `Cortex/Notices.swift`, allowed by `UIBackgroundModes` and the second name in `Info.plist`). iOS chooses when and whether, the computer must be reachable at that moment, and a phone that is locked and has closed the app completely cannot read its saved connection; in each of those cases what was planned stays as it was. The Simulator has no background refresh.
+- **Not today** quiets a task’s reminders until the day it returns. A late task is not announced again; Home leads with it.
+- **What shows.** A task’s title is on the Lock Screen. Nothing of a note’s text is ever put in a notification.
+- **Refused.** If notifications are turned off for Cortex in iOS Settings, **Reminders** in the menu reads “Turned off in iOS Settings”, the switch is greyed, and **Open iOS Settings** goes there. Turned on there, reminders start again by themselves.
+
+Which reminders there are for a set of tasks is decided in `Cortex/Reminders.swift` and tested in `Tests/ReminderTests.swift`.
+
 ## Calendar
 
 **Today** in the toolbar (the calendar icon) and the **Today** row of the list open the calendar on today. It is the desktop’s [calendar](../docs/calendar.md) fitted to the phone: one month, and under it everything in the vault that belongs to the picked day.
 
-- **A mark for each thing.** Each day of the month carries a dot for each thing on it, in the colour of what it is filed under: up to four, or three and a plus when the day holds more. The journal’s dot is in the accent colour, each collection keeps one colour in every month, a loose note’s is grey and a task’s is a ring. Today has a ring around its number and the picked day is filled. **In December 2026** under the month names the colours and counts what the month holds.
+- **A mark for each thing.** Each day of the month carries a dot for each thing on it, in the colour of what it is filed under: up to four, or three and a plus when the day holds more. The journal’s dot is in the accent colour, each collection keeps one colour in every month, a loose note’s is grey and a task’s is a ring. Today has a ring around its number and the picked day is filled. The chips under the month name the colours and count what the month holds.
+- **Hiding a group.** Each chip under the month is a group with something in it: every collection, Journal, Notes and Tasks, with its colour and how many things it has in the month. Press one to take its group out of the month’s marks and the days’ lists, and again to bring it back; a hidden chip is struck through and keeps its count. A day that holds hidden things says how many under its list, with **Show every group**. Today’s note keeps its place on today with the journal hidden. The choice is kept on this phone, for each vault, between launches; the desktop keeps its own.
 - **A day’s things** are listed under what they are filed under, each with why it is there: “Logged”, “Created”, the name of the date property that names the day (“Found on”, “Due”), or a range with both its ends. A tracker’s row that is named for its own date reads “Entry for 27 Dec” with its first figures under it. A task dated to a day that has passed says it is overdue.
 - **Today’s note is first on today.** **Today’s note** opens it and **Start today’s note** creates it from the journal template and opens the editor, as the Today button did before. Another day’s journal note leads that day in the same way.
 - **Moving about.** The arrows above the month, or a swipe across it, turn the month. **Today** beside them returns to today, as the toolbar’s button does from anywhere. Tap anything to read it; **Back** in the toolbar returns to the same day and month, with the list where you left it.
-- **Both displays.** Closed, the month and the day’s list are one column. Open, the calendar has the page beside the list of notes: the month and its summary on the left and the picked day’s list on the right, each scrolling on its own. Folding keeps the day. At the largest text sizes the two are one column on both displays.
+- **Both displays.** Closed, the month and the day’s list are one column. Open, the calendar has the page beside the list of notes: the month and its chips on the left and the picked day’s list on the right, each scrolling on its own. Folding keeps the day. At the largest text sizes the two are one column on both displays.
 - A day or a month with nothing dated says so. If the desktop cannot be reached the calendar says what went wrong where the day’s list is, keeps what it had already read, and offers **Try again**. Pull down to read it again.
 
 ## Capture
@@ -123,5 +139,7 @@ The script uses a temporary home, an isolated starter vault, a fresh code and a 
 To try voice in a simulator without speaking, launch a debug build with `-CortexVoiceFixture <file>`, where the file holds 16 kHz, 16-bit mono samples (`say -o said.wav --data-format=LEI16@16000 "…"` and strip the header). The recording is played in place of the microphone. The host must be built with `--features voice` and have a model installed.
 
 To look at capture with no request made, launch a debug build with `-CortexStage answer` (a long answer with a question), `-CortexStage steps` (Claude at work) or `-CortexStage listening` (the open microphone, with no sound).
+
+To see a reminder arrive without a task due, turn reminders on and launch a debug build with `-CortexRemind home` (the morning line) or `-CortexRemind <path of a note>` (a task’s): one made-up reminder comes twelve seconds later, and pressing it opens what the real one would.
 
 To make a request with no hand on the device, launch a debug build with `-CortexAsk "<words>"`: they are sent as if typed, once the vault is connected. On a phone, `xcrun devicectl device process launch --device <id> --console com.cortex.duo -- -assistantModel haiku -CortexAsk "…"` does it on a cheaper model for that launch only, and `xcrun devicectl device capture screenshot` shows what the phone shows, island included.

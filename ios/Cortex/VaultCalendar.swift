@@ -15,6 +15,8 @@ struct VaultCalendar: View {
     @ScaledMetric(relativeTo: .footnote) private var mark: CGFloat = 7
     /// The rows of a collection that names its rows for their days, to say what such a row holds.
     @State private var tables: [String: Held] = [:]
+    /// The groups switched off with the chips under the month, kept between launches.
+    @AppStorage(HiddenGroups.key) private var kept = Data()
 
     private struct Held {
         var table: ViewTable
@@ -37,6 +39,10 @@ struct VaultCalendar: View {
         let today = Journal.day()
         let month = book.calendarMonth, day = book.calendarDay
         let palette = Datebook.palette(book.entries.map(\.path))
+        // Everything read, and what of it is showing: the month's marks and the
+        // day's list are drawn from the second, the chips count the first.
+        let hidden = HiddenGroups(kept).of(book.name)
+        let shown = book.datebook.without(hidden)
         // Side by side only where the month and a day's list can each be read.
         let beside = (width > 0 ? width >= 560 : wide) && !type.isAccessibilitySize
         Group {
@@ -45,15 +51,15 @@ struct VaultCalendar: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
                             head(month, today: today)
-                            grid(month, day: day, today: today, palette: palette)
-                            tally(month, palette: palette)
+                            grid(month, day: day, today: today, shown: shown, palette: palette)
+                            chips(month, hidden: hidden, palette: palette)
                         }
                         .padding(.leading, 24).padding(.trailing, 16).padding(.top, -lift).padding(.bottom, 24)
                     }
                     .frame(width: min(340, max(280, width * 0.52)))
                     Kept(top: "summary") {
                         VStack(alignment: .leading, spacing: 0) {
-                            things(on: day, today: today, palette: palette, beside: true)
+                            things(on: day, today: today, shown: shown, hidden: hidden, palette: palette, beside: true)
                         }
                         .scrollTargetLayout()
                         .padding(.leading, 16).padding(.trailing, 24).padding(.top, -lift).padding(.bottom, 24)
@@ -64,9 +70,9 @@ struct VaultCalendar: View {
                 Kept(top: "head") {
                     VStack(alignment: .leading, spacing: 0) {
                         head(month, today: today).id("head")
-                        grid(month, day: day, today: today, palette: palette).id("month")
-                        things(on: day, today: today, palette: palette, beside: false)
-                        tally(month, palette: palette)
+                        grid(month, day: day, today: today, shown: shown, palette: palette).id("month")
+                        chips(month, hidden: hidden, palette: palette).id("groups")
+                        things(on: day, today: today, shown: shown, hidden: hidden, palette: palette, beside: false)
                     }
                     .scrollTargetLayout()
                     .frame(maxWidth: 650, alignment: .leading)
@@ -127,32 +133,56 @@ struct VaultCalendar: View {
         .padding(.bottom, 12)
     }
 
-    private func grid(_ month: String, day: String, today: String, palette: [String: Int]) -> some View {
-        MonthGrid(month: month, picked: day, today: today, datebook: book.datebook,
+    private func grid(_ month: String, day: String, today: String, shown: Datebook, palette: [String: Int]) -> some View {
+        MonthGrid(month: month, picked: day, today: today, datebook: shown,
                   color: { color($0, palette) }, pick: { book.pick($0) }, turn: { book.turnMonth(by: $0) })
             // A month is seven columns whatever the text size: its numbers grow only as far as a column holds.
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
-    /// The month in figures, which is also what each colour of mark stands for.
-    @ViewBuilder private func tally(_ month: String, palette: [String: Int]) -> some View {
+    /// The month in figures, which is also what each colour of mark stands
+    /// for: a chip for each group with something in the month. Pressed, a chip
+    /// takes its group out of the month and out of the days' lists, and
+    /// pressed again brings it back. A hidden group keeps its chip and its count.
+    @ViewBuilder private func chips(_ month: String, hidden: Set<String>, palette: [String: Int]) -> some View {
         let groups = book.datebook.tally(month)
         if !groups.isEmpty {
-            Text("In " + Datebook.title(month)).font(.footnote.weight(.semibold)).foregroundStyle(theme.muted)
-                .padding(.top, 24).padding(.bottom, 4).accessibilityAddTraits(.isHeader).id("tally")
-            ForEach(groups) { group in
-                HStack(spacing: 8) {
-                    Dot(tone: group.tone, color: color(group.tone, palette), size: mark)
-                    Text(group.name).foregroundStyle(theme.prose)
-                    Spacer(minLength: 8)
-                    Text("\(group.count)").monospacedDigit().foregroundStyle(theme.muted)
+            Flow(spacing: 8, line: 0) {
+                ForEach(groups) { group in
+                    let on = !hidden.contains(group.key)
+                    Button { toggle(group.key) } label: {
+                        HStack(spacing: 6) {
+                            Dot(tone: on ? group.tone : .task, color: color(group.tone, palette), size: mark)
+                            Text(group.name).strikethrough(!on).lineLimit(1).foregroundStyle(on ? theme.prose : theme.muted)
+                            Text("\(group.count)").monospacedDigit().foregroundStyle(theme.muted)
+                        }
+                        .font(.footnote).padding(.horizontal, 11).frame(minHeight: 34)
+                        .background(on ? theme.active : .clear, in: Capsule())
+                        .overlay { if !on { Capsule().strokeBorder(theme.border, style: StrokeStyle(lineWidth: 1, dash: [4, 3])) } }
+                        // The chip is as tall as a finger needs; what is drawn is a little less.
+                        .padding(.vertical, 5).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("\(group.name), \(Datebook.things(group.count)) in \(Datebook.title(month))")
+                    .accessibilityValue(on ? "Shown" : "Hidden")
+                    .accessibilityHint(on ? "Hides this group in the calendar" : "Shows this group in the calendar")
+                    .accessibilityAddTraits(.isToggle)
                 }
-                .font(.footnote).frame(minHeight: 26)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(group.name), \(Datebook.things(group.count))")
-                .id("tally " + group.id)
             }
+            .padding(.top, 10)
+            .accessibilityElement(children: .contain).accessibilityLabel("Show or hide a group")
         }
+    }
+
+    private func toggle(_ group: String) {
+        var groups = HiddenGroups(kept)
+        groups.toggle(group, in: book.name)
+        kept = groups.data
+    }
+
+    private func showEveryGroup() {
+        var groups = HiddenGroups(kept)
+        groups.clear(book.name)
+        kept = groups.data
     }
 
     private func color(_ tone: Datebook.Tone, _ palette: [String: Int]) -> Color {
@@ -167,11 +197,15 @@ struct VaultCalendar: View {
 
     // MARK: The day
 
-    @ViewBuilder private func things(on day: String, today: String, palette: [String: Int], beside: Bool) -> some View {
-        let datebook = book.datebook
+    @ViewBuilder private func things(on day: String, today: String, shown datebook: Datebook, hidden: Set<String>,
+                                     palette: [String: Int], beside: Bool) -> some View {
         let path = book.journalPath(day)
         let lead = datebook.note(on: day, journal: path)
         let sections = datebook.sections(on: day, journal: path)
+        // Today's note keeps its card with the journal hidden: the card is the way to the note.
+        let carded = day == today && lead == nil && book.datebook.note(on: day, journal: path) != nil
+        // What is on the day and not showing, which the list says so that a hidden thing is not taken for a missing one.
+        let unseen = book.datebook.count(on: day, in: hidden) - (carded ? 1 : 0)
         let count = datebook.items(on: day).count
         let known = datebook.knows(Datebook.month(day))
         let date = Day.date(day)
@@ -226,8 +260,8 @@ struct VaultCalendar: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading).id("reading")
             }
-        } else if sections.isEmpty && lead == nil {
-            Text(datebook.isEmpty(Datebook.month(day)) ? "Nothing is dated in \(Datebook.title(Datebook.month(day)))." : "Nothing on this day.")
+        } else if sections.isEmpty && lead == nil && unseen == 0 {
+            Text(book.datebook.isEmpty(Datebook.month(day)) ? "Nothing is dated in \(Datebook.title(Datebook.month(day)))." : "Nothing on this day.")
                 .font(.subheadline).foregroundStyle(theme.muted).padding(.vertical, 14).id("nothing")
         }
         ForEach(sections) { section in
@@ -241,6 +275,17 @@ struct VaultCalendar: View {
             .accessibilityLabel("\(section.name), \(Datebook.things(section.count))").accessibilityAddTraits(.isHeader)
             .id("group " + section.id)
             ForEach(section.items) { row($0, on: day, today: today) }
+        }
+        if known && unseen > 0 {
+            let alone = sections.isEmpty && lead == nil && day != today
+            VStack(alignment: .leading, spacing: 0) {
+                Text(Datebook.hiddenLine(unseen, alone: alone)).font(alone ? .subheadline : .footnote).foregroundStyle(theme.muted)
+                Button { showEveryGroup() } label: {
+                    Text("Show every group").font(.subheadline.weight(.semibold)).foregroundStyle(theme.accent)
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                }
+            }
+            .padding(.top, 14).id("unseen")
         }
     }
 
@@ -317,7 +362,8 @@ struct VaultCalendar: View {
     /// The collections with a row on this day that is named for a day: a
     /// log's rows, which say what they hold only in their values.
     private func logs(on day: String) -> [String] {
-        Set(book.datebook.items(on: day).filter { $0.kind == "row" && Datebook.namedForDay($0) }.compactMap(\.collection)).sorted()
+        let hidden = HiddenGroups(kept).of(book.name)
+        return Set(book.datebook.without(hidden).items(on: day).filter { $0.kind == "row" && Datebook.namedForDay($0) }.compactMap(\.collection)).sorted()
     }
 
     private func gist(_ item: DayItem) -> String? {

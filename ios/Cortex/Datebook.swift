@@ -75,6 +75,8 @@ struct Datebook: Equatable {
     struct Section: Equatable, Identifiable {
         var name: String
         var tone: Tone
+        /// What the group is hidden and shown by (`key(_:)`).
+        var key: String
         var items: [DayItem] = []
         var count = 0
         var id: String { "\(tone.rank) \(name)" }
@@ -163,7 +165,7 @@ struct Datebook: Equatable {
                 result[index].items.append(item)
                 result[index].count += 1
             } else {
-                result.append(Section(name: item.group, tone: tone, items: [item], count: 1))
+                result.append(Section(name: item.group, tone: tone, key: Self.key(item), items: [item], count: 1))
             }
         }
         return result
@@ -205,11 +207,48 @@ struct Datebook: Equatable {
                 if let index = result.firstIndex(where: { $0.name == item.group && $0.tone == tone }) {
                     result[index].count += 1
                 } else {
-                    result.append(Section(name: item.group, tone: tone, count: 1))
+                    result.append(Section(name: item.group, tone: tone, key: Self.key(item), count: 1))
                 }
             }
         }
         return result.sorted { ($0.tone.rank, $0.name) < ($1.tone.rank, $1.name) }
+    }
+
+    // MARK: Groups hidden and shown
+
+    /// What tells one group from another, as the desktop's calendar does
+    /// (`groupKey` in src/lib/vaultCalendar.ts): the journal is one group
+    /// wherever its notes are kept, a collection is its folder, since two may
+    /// share a title, and the rest go by kind and name.
+    static func key(_ item: DayItem) -> String {
+        if item.kind == "journal" { return "journal" }
+        if let collection = item.collection, !collection.isEmpty { return "collection:" + collection }
+        return item.kind + ":" + item.group
+    }
+
+    /// The same days with the hidden groups' things taken out. What was read
+    /// stays read: a day left with nothing is an empty day, not an unknown one.
+    func without(_ hidden: Set<String>) -> Datebook {
+        guard !hidden.isEmpty else { return self }
+        var shown = self
+        shown.days = days.compactMapValues { items in
+            let kept = items.filter { !hidden.contains(Self.key($0)) }
+            return kept.isEmpty ? nil : kept
+        }
+        return shown
+    }
+
+    /// How many of a day's things are in the hidden groups.
+    func count(on day: String, in hidden: Set<String>) -> Int {
+        hidden.isEmpty ? 0 : items(on: day).filter { hidden.contains(Self.key($0)) }.count
+    }
+
+    /// What is said of things that are on a day and not shown: "2 more things
+    /// here are in a group you have hidden", or with nothing else on the day,
+    /// "2 things here are in a group you have hidden".
+    static func hiddenLine(_ count: Int, alone: Bool) -> String {
+        let what = alone ? things(count) : count == 1 ? "1 more thing" : "\(count) more things"
+        return what + " here " + (count == 1 ? "is" : "are") + " in a group you have hidden."
     }
 
     // MARK: As it reads
@@ -342,4 +381,30 @@ struct Datebook: Equatable {
         }
         return DatedSpan(from: from, to: to, days: sorted)
     }
+}
+
+/// The groups switched off in the calendar, for each vault by its name. The
+/// choice is this phone's: the desktop keeps its own.
+struct HiddenGroups: Equatable {
+    /// Where the choice is kept between launches.
+    static let key = "calendar.hidden"
+    private var vaults: [String: [String]] = [:]
+
+    init(_ data: Data = Data()) {
+        vaults = (try? JSONDecoder().decode([String: [String]].self, from: data)) ?? [:]
+    }
+
+    var data: Data { (try? JSONEncoder().encode(vaults)) ?? Data() }
+
+    func of(_ vault: String) -> Set<String> { Set(vaults[vault] ?? []) }
+
+    /// Hides a group that is showing, or shows one that is hidden.
+    mutating func toggle(_ group: String, in vault: String) {
+        var hidden = vaults[vault] ?? []
+        if hidden.contains(group) { hidden.removeAll { $0 == group } } else { hidden.append(group) }
+        vaults[vault] = hidden.isEmpty ? nil : hidden
+    }
+
+    /// Shows every group again.
+    mutating func clear(_ vault: String) { vaults[vault] = nil }
 }

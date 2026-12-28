@@ -146,6 +146,9 @@ final class Workspace {
     private var underHome = false
     private var brief: Brief?
     private(set) var agenda: Agenda?
+    /// The reading of the notes the open tasks were last read after, so that
+    /// what plans from them (Notices.swift) reads them only when Home has not.
+    private(set) var agendaAsOf: Int?
     private(set) var agendaProblem: String?
     private(set) var choices = HomeChoices()
     private var choicesKey: String?
@@ -666,6 +669,7 @@ final class Workspace {
             choicesKey = key
             brief = next
             agenda = Agenda(next, choices: choices)
+            agendaAsOf = revision
             agendaProblem = nil
         } catch is CancellationError {
         } catch {

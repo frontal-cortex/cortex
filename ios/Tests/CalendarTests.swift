@@ -190,6 +190,120 @@ final class CalendarTests: XCTestCase {
         XCTAssertTrue(book.tally("2027-02").isEmpty)
     }
 
+    // MARK: Groups hidden and shown
+
+    func testAGroupIsToldFromAnotherAsTheDesktopTellsThem() {
+        XCTAssertEqual(Datebook.key(item(today, "Journal", "journal")), "journal")
+        // A journal note kept in someone's own folder is still the journal.
+        XCTAssertEqual(Datebook.key(item(today, "Journal", "journal", path: "notes/journal/ana/2026-12-27.md")), "journal")
+        XCTAssertEqual(Datebook.key(item("Garage door", "Apartment Issues")), "collection:apartment-issues")
+        XCTAssertEqual(Datebook.key(item("Boat", "Notes", "note")), "note:Notes")
+        XCTAssertEqual(Datebook.key(item("Call", "Tasks", "task")), "task:Tasks")
+        // Two collections may share a title: each is its own folder.
+        var other = item("Leak", "Apartment Issues")
+        other.collection = "old-flat"
+        XCTAssertEqual(Datebook.key(other), "collection:old-flat")
+        // A day's sections and a month's tally carry the same keys.
+        let book = book([today: [item("Garage door", "Apartment Issues"), item("Boat", "Notes", "note"), item("Call", "Tasks", "task")]])
+        XCTAssertEqual(book.sections(on: today, journal: journal).map(\.key), ["collection:apartment-issues", "note:Notes", "task:Tasks"])
+        XCTAssertEqual(book.tally("2026-12").map(\.key), ["collection:apartment-issues", "note:Notes", "task:Tasks"])
+    }
+
+    func testAHiddenGroupLeavesTheDaysTheirMarksAndTheirCounts() {
+        let note = item(today, "Journal", "journal")
+        let issue = item("Garage door", "Apartment Issues")
+        let muscle = (1...3).map { item("m\($0)", "Muscle Tracker") }
+        let boat = item("Boat", "Notes", "note"), plan = item("Plan", "Notes", "note", labels: ["Created"])
+        let task = item("Call", "Tasks", "task")
+        let all = book([
+            "2026-12-26": [boat, plan],
+            today: [note, issue] + muscle + [boat, plan, task],
+            "2026-12-28": [issue, task]
+        ])
+        // Nothing hidden is the same calendar.
+        XCTAssertEqual(all.without([]), all)
+
+        let quiet = all.without(["note:Notes"])
+        let a = Datebook.Tone.collection("apartment-issues"), m = Datebook.Tone.collection("muscle-tracker")
+        // The day's list: one group fewer, the rest as they were.
+        XCTAssertEqual(quiet.items(on: today).count, 6)
+        XCTAssertEqual(quiet.sections(on: today, journal: journal).map(\.name), ["Apartment Issues", "Muscle Tracker", "Tasks"])
+        XCTAssertEqual(quiet.sections(on: today, journal: journal).map(\.count), [1, 3, 1])
+        XCTAssertEqual(quiet.note(on: today, journal: journal), note)
+        // The day's cell: eight things were three marks and a plus; six still are, without a grey one among them.
+        XCTAssertEqual(all.marks(on: today), Datebook.Marks(dots: [.journal, a, m], more: 5))
+        XCTAssertEqual(quiet.marks(on: today), Datebook.Marks(dots: [.journal, a, m], more: 3))
+        XCTAssertEqual(all.marks(on: today, most: 8).dots.filter { $0 == .note }.count, 2)
+        XCTAssertFalse(quiet.marks(on: today, most: 8).dots.contains(.note))
+        // A day that held only hidden things is an empty day of a month that was read, not an unread one.
+        XCTAssertTrue(quiet.items(on: "2026-12-26").isEmpty)
+        XCTAssertEqual(quiet.marks(on: "2026-12-26"), Datebook.Marks())
+        XCTAssertTrue(quiet.knows("2026-12"))
+        XCTAssertFalse(quiet.isEmpty("2026-12"))
+        // How many are out of sight on each day, which the day's list says.
+        XCTAssertEqual(all.count(on: today, in: ["note:Notes"]), 2)
+        XCTAssertEqual(all.count(on: "2026-12-28", in: ["note:Notes"]), 0)
+        XCTAssertEqual(all.count(on: today, in: []), 0)
+
+        // Several at once, the journal among them: its note no longer leads the day.
+        let bare = all.without(["journal", "collection:muscle-tracker", "task:Tasks"])
+        XCTAssertNil(bare.note(on: today, journal: journal))
+        XCTAssertEqual(bare.sections(on: today, journal: journal).map(\.name), ["Apartment Issues", "Notes"])
+        XCTAssertEqual(bare.items(on: "2026-12-28"), [issue])
+        XCTAssertEqual(all.count(on: today, in: ["journal", "collection:muscle-tracker", "task:Tasks"]), 5)
+        // Everything hidden: the month was read and holds nothing to show.
+        let none = all.without(Set(all.tally("2026-12").map(\.key)))
+        XCTAssertTrue(none.isEmpty("2026-12"))
+        XCTAssertTrue(none.knows("2026-12"))
+        XCTAssertFalse(all.isEmpty("2026-12"))
+        // The chips go on counting what the month holds, hidden or not.
+        XCTAssertEqual(all.tally("2026-12").map(\.count), [1, 1, 3, 2, 1])
+        // A group this calendar does not have hides nothing.
+        XCTAssertEqual(all.without(["collection:gone"]), all)
+    }
+
+    func testAReadingAfterAGroupWasHiddenIsFilteredToo() {
+        var all = book(["2026-12-26": [item("Boat", "Notes", "note")]])
+        all.take(DatedSpan(from: "2026-12-28", to: "2027-01-31", days: [
+            DatedDay(date: "2027-01-05", items: [item("Plan", "Notes", "note"), item("Call", "Tasks", "task")])
+        ]))
+        let quiet = all.without(["note:Notes"])
+        XCTAssertEqual(quiet.items(on: "2027-01-05").map(\.title), ["Call"])
+        XCTAssertTrue(quiet.knows("2027-01"))
+    }
+
+    func testWhatIsSaidOfThingsOutOfSight() {
+        XCTAssertEqual(Datebook.hiddenLine(1, alone: false), "1 more thing here is in a group you have hidden.")
+        XCTAssertEqual(Datebook.hiddenLine(3, alone: false), "3 more things here are in a group you have hidden.")
+        XCTAssertEqual(Datebook.hiddenLine(1, alone: true), "1 thing here is in a group you have hidden.")
+        XCTAssertEqual(Datebook.hiddenLine(4, alone: true), "4 things here are in a group you have hidden.")
+    }
+
+    func testHiddenGroupsAreRememberedForEachVault() {
+        var groups = HiddenGroups()
+        XCTAssertTrue(groups.of("Home").isEmpty)
+        groups.toggle("note:Notes", in: "Home")
+        groups.toggle("task:Tasks", in: "Home")
+        groups.toggle("journal", in: "Work")
+        XCTAssertEqual(groups.of("Home"), ["note:Notes", "task:Tasks"])
+        XCTAssertEqual(groups.of("Work"), ["journal"])
+        // Pressed again, a group is back.
+        groups.toggle("note:Notes", in: "Home")
+        XCTAssertEqual(groups.of("Home"), ["task:Tasks"])
+        // What is written down is what is read at the next launch.
+        let again = HiddenGroups(groups.data)
+        XCTAssertEqual(again, groups)
+        XCTAssertEqual(again.of("Home"), ["task:Tasks"])
+        groups.clear("Home")
+        XCTAssertTrue(groups.of("Home").isEmpty)
+        XCTAssertEqual(groups.of("Work"), ["journal"])
+        // Nothing hidden leaves nothing written for the vault.
+        groups.toggle("journal", in: "Work")
+        XCTAssertEqual(HiddenGroups(groups.data), HiddenGroups())
+        // Something that is not a record of hidden groups hides nothing.
+        XCTAssertTrue(HiddenGroups(Data("nonsense".utf8)).of("Home").isEmpty)
+    }
+
     // MARK: As it reads
 
     func testARowNamedForItsDayIsAnEntryOfItsGroup() {

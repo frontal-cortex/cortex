@@ -12,6 +12,8 @@ struct CortexApp: App {
                 CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
             }
         }
+        // A press on a reminder may be what opened the app.
+        Notices.shared.listen()
     }
 
     private var scheme: ColorScheme? {
@@ -32,6 +34,7 @@ struct CortexApp: App {
     var body: some Scene {
         WindowGroup {
             Desk(appearance: appearance)
+                .modifier(Reminding())
                 .environment(book)
                 .environment(voice)
                 .preferredColorScheme(scheme)
@@ -57,6 +60,8 @@ struct CortexApp: App {
                     }
                 }
         }
+        // iOS lets the reminders be planned again now and then with the app out of sight.
+        .backgroundTask(.appRefresh(Notices.refreshing)) { await Notices.shared.catchUp() }
     }
 }
 
@@ -335,6 +340,7 @@ struct Desk: View {
                 Button("Refresh", systemImage: "arrow.clockwise") { Task { await book.run { try await book.refresh() } } }
                 AppearanceMenu()
                 AssistantMenu()
+                RemindersMenu()
                 Button(book.server == nil ? "Connect to desktop" : "Server", systemImage: "desktopcomputer") { atRest { book.panel = .connection } }
             }
             if let note {

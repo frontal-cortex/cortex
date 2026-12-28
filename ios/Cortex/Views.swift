@@ -28,6 +28,8 @@ struct Measured<Content: View>: View {
 /// Chips in rows, a new row where the next one does not fit.
 struct Flow: Layout {
     var spacing: CGFloat = 6
+    /// The space between one row and the next, when it is not the space between chips.
+    var line: CGFloat?
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         place(subviews, in: proposal.width ?? .infinity).size
@@ -48,7 +50,7 @@ struct Flow: Layout {
             // Half a point of give: placed in exactly the width it asked for, a row must not wrap on rounding.
             if x > 0, x + size.width > width + 0.5 {
                 x = 0
-                y += row + spacing
+                y += row + (line ?? spacing)
                 row = 0
             }
             points.append(CGPoint(x: x, y: y))
