@@ -1,5 +1,4 @@
 import SwiftUI
-
 @main
 struct CortexApp: App {
     @State private var book = Workspace()
@@ -126,6 +125,8 @@ struct Desk: View {
                             Editor(draft: draft, wide: wide)
                         } else if voicing {
                             VoiceStage(sheet: false).transition(.opacity)
+                        } else if book.atCalendar {
+                            VaultCalendar(wide: wide, lift: stacked ? 0 : lift)
                         } else if book.atHome {
                             Home(wide: wide, lift: stacked ? 0 : lift)
                         } else if let note = book.selected {
@@ -220,7 +221,7 @@ struct Desk: View {
                 Button(showList ? (wide ? "Hide notes" : "Show note") : "Show notes", systemImage: showList && !wide ? "chevron.right" : "sidebar.left") {
                     if wide { book.hideSidebar.toggle() }
                     else { book.reading.toggle() }
-                }.disabled(showList && book.selected == nil && !book.atHome)
+                }.disabled(showList && book.selected == nil && !book.atHome && !book.atCalendar)
             }
             if back {
                 Button("Back", systemImage: "chevron.left") {
@@ -232,7 +233,7 @@ struct Desk: View {
         // one button that is always there; a note adds what can be done to it.
         ToolbarItemGroup(placement: .topBarTrailing) {
             if book.draft == nil {
-                let note = showPage && !book.atHome ? book.selected : nil
+                let note = showPage && !book.atHome && !book.atCalendar ? book.selected : nil
                 if let note {
                     Button("Edit note", systemImage: "pencil") { atRest { book.edit(note) } }.disabled(voicing)
                 }
@@ -253,10 +254,14 @@ struct Desk: View {
                     }
                 }.disabled(voice.busy)
                 Spacer()
+                // The calendar, on today. Today's note leads the day there.
                 Button("Today", systemImage: "calendar") {
-                    voice.close()
-                    Task { await book.run { try await book.today() } }
+                    atRest {
+                        voice.close()
+                        book.showCalendar()
+                    }
                 }.disabled(voice.busy)
+                .accessibilityHint("Shows the calendar on today")
                 Spacer()
                 Button("Search", systemImage: "magnifyingglass") {
                     atRest {

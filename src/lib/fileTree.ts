@@ -238,6 +238,30 @@ export function buildTree(
   return result;
 }
 
+// ── Journal days ──────────────────────────────────────────────────────────────
+// A day's note is found on the calendar, by its date. Listed in the tree they
+// are a folder that grows by a file a day and is never read from there.
+
+/** A note named for a day in a folder called `journal`, or in someone's own folder inside it. */
+export function isJournalDay(path: string): boolean {
+  const parts = path.split("/");
+  const file = parts.pop() ?? "";
+  return /^\d{4}-\d{2}-\d{2}\.md$/.test(file) && parts.some((p) => p.toLowerCase() === "journal");
+}
+
+/**
+ * The notes and folders the tree lists once the days' notes are left to the
+ * calendar. A folder holding nothing else goes with them: shown empty, it
+ * would read as one that is safe to delete.
+ */
+export function withoutJournalDays<T extends { path: string }>(notes: T[], dirs: string[]): { notes: T[]; dirs: string[] } {
+  const days = notes.filter((n) => isJournalDay(n.path));
+  if (days.length === 0) return { notes, dirs };
+  const kept = notes.filter((n) => !isJournalDay(n.path));
+  const onlyDays = (dir: string) => days.some((n) => n.path.startsWith(dir)) && !kept.some((n) => n.path.startsWith(dir));
+  return { notes: kept, dirs: dirs.filter((d) => !onlyDays(d.replace(/\/?$/, "/"))) };
+}
+
 // ── Display helpers ───────────────────────────────────────────────────────────
 
 /** A title the user never typed — "Untitled", or nothing at all. */

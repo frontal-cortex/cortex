@@ -14,12 +14,24 @@
  * entry so the system back gesture walks back through what you read; the app's
  * own arrows rewrite the address instead of stacking duplicates on top of it.
  * In the desktop app the address is the app's own shell, so it is left alone.
+ *
+ * One entry is not a note: the calendar of the whole vault (`CALENDAR_PLACE`).
+ * It sits in the same stack so Back from a note opened off a day returns to
+ * the calendar, and so anything that opens a note or goes Home leaves it
+ * without being told. `currentPath` is null there (no note is open) and
+ * `place` says where you are instead. In a browser it is `/#calendar`: the
+ * server hands `/` the app, so the address reloads and bookmarks like a note's.
  */
 import { useState, useCallback, useEffect, useRef } from "react";
 import { noteUrl, notePathFromUrl } from "../lib/noteUrl";
 import { capabilities } from "../lib/host";
 
 const MAX_HISTORY = 50;
+
+/** The history entry that is the vault's calendar rather than a note. No
+ *  note's path has a colon-led scheme, so it cannot be mistaken for one. */
+export const CALENDAR_PLACE = "cortex:calendar";
+const CALENDAR_HASH = "#calendar";
 
 interface NavState {
   stack: string[];
@@ -33,9 +45,16 @@ function addressed(): boolean {
   return capabilities().served && typeof window !== "undefined" && !!window.history;
 }
 
+/** The history entry the address names: a note's path, the calendar, or null. */
 function pathInAddress(): string | null {
   if (typeof window === "undefined") return null;
-  return notePathFromUrl(window.location.pathname);
+  return notePathFromUrl(window.location.pathname) ?? (window.location.hash === CALENDAR_HASH ? CALENDAR_PLACE : null);
+}
+
+/** The address of a history entry. */
+function addressOf(entry: string | null): string {
+  if (entry === CALENDAR_PLACE) return `/${CALENDAR_HASH}`;
+  return entry ? noteUrl(entry) : "/";
 }
 
 export function useNavHistory() {
@@ -45,7 +64,10 @@ export function useNavHistory() {
   });
   const urlMode = useRef<UrlMode>("replace");
 
-  const currentPath: string | null = index >= 0 ? stack[index] || null : null;
+  const entry: string | null = index >= 0 ? stack[index] || null : null;
+  /** A screen of the app that is in the history like a note is. */
+  const place: "calendar" | null = entry === CALENDAR_PLACE ? "calendar" : null;
+  const currentPath: string | null = place ? null : entry;
 
   /** Navigate to a path (pushing history). Pass null to visit Home, or "" to reset after deleting a note. */
   const navigate = useCallback((target: string | null) => {
@@ -76,13 +98,13 @@ export function useNavHistory() {
     const mode = urlMode.current;
     urlMode.current = "replace";
     if (mode === "none") return;
-    const want = currentPath ? noteUrl(currentPath) : "/";
-    if (window.location.pathname === want) return;
+    const want = addressOf(entry);
+    if (window.location.pathname + window.location.hash === want) return;
     try {
       if (mode === "push") window.history.pushState({ note: currentPath }, "", want);
       else window.history.replaceState({ note: currentPath }, "", want);
     } catch { /* an address the browser will not take is not worth an error */ }
-  }, [currentPath]);
+  }, [entry, currentPath]);
 
   // …and the open note follows the address, when the system back gesture or the
   // browser's own buttons move it.
@@ -107,5 +129,5 @@ export function useNavHistory() {
   const canBack = index > 0;
   const canForward = index >= 0 && index < stack.length - 1;
 
-  return { currentPath, canBack, canForward, navigate, back, forward };
+  return { currentPath, place, canBack, canForward, navigate, back, forward };
 }

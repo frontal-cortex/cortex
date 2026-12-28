@@ -239,7 +239,7 @@ export type CommandGroup = (typeof COMMAND_GROUPS)[number];
 
 const COMMAND_GROUP_OF: Record<string, CommandGroup> = {
   "new-note": "Create", today: "Create", capture: "Create", "new-database": "Create", "log-today": "Create",
-  graph: "Go to", "local-graph": "Go to", "recent-notes": "Go to", "find-in-note": "Go to", marketplace: "Go to",
+  graph: "Go to", "local-graph": "Go to", calendar: "Go to", "recent-notes": "Go to", "find-in-note": "Go to", marketplace: "Go to",
   settings: "Go to", "shortcut-help": "Go to", "focus-sidebar": "Go to",
   "toggle-sidebar": "View", "toggle-properties": "View", "toggle-outline": "View", "toggle-comments": "View",
   "toggle-terminal": "View", "monk-mode": "View", "toggle-theme": "View", "toggle-full-width": "View",

@@ -3,6 +3,7 @@
 //! decision (see `crate::dispatch`).
 
 pub mod brief;
+pub mod calendar;
 pub mod capture;
 pub mod comments;
 pub mod config;

@@ -16,6 +16,7 @@ pub mod agents;
 pub mod comments;
 pub mod assets;
 pub mod backlinks;
+pub mod calendar;
 pub mod data;
 pub mod db;
 pub mod embed;

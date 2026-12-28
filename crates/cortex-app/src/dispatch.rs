@@ -67,6 +67,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { name: "organize_review", mode: Mode::Blocking, exposure: Exposure::Desktop },
     CommandInfo { name: "organize_local", mode: Mode::Blocking, exposure: Exposure::Desktop },
     CommandInfo { name: "read_brief", mode: Mode::Blocking, exposure: Exposure::Both },
+    CommandInfo { name: "read_calendar", mode: Mode::Blocking, exposure: Exposure::Both },
     CommandInfo { name: "save_weekly_summary", mode: Mode::Blocking, exposure: Exposure::Both },
     CommandInfo { name: "detect_agents", mode: Mode::Sync, exposure: Exposure::Both },
     CommandInfo { name: "list_comments", mode: Mode::Sync, exposure: Exposure::Both },
@@ -261,6 +262,7 @@ pub(crate) fn dispatch_as(ctx:&Arc<AppCtx>,name:&str,args:Value,principal:&str,a
         "organize_review" => parse(name, args).and_then(|a| crate::commands::organize::review(ctx, a)),
         "organize_local" => parse(name, args).and_then(|a| crate::commands::organize::local(ctx, a)),
         "read_brief" => parse(name, args).and_then(|a| json(crate::commands::brief::read(ctx,a))),
+        "read_calendar" => parse(name, args).and_then(|a| json(crate::commands::calendar::read(ctx, a))),
         "save_weekly_summary" => parse(name, args).and_then(|a| json(crate::commands::brief::save(ctx,a))),
         "detect_agents" => json(Ok(crate::agents::detect_agents())),
         "list_comments" => (|| {

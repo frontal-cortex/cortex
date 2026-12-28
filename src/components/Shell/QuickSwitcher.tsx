@@ -7,7 +7,7 @@ import {
   SearchIcon, TemplateIcon, TodayIcon, GraphIcon, LocalGraphIcon, FilePlusIcon, SyncIcon, GearIcon, ThemeIcon, PanelLeftIcon,
   FocusIcon, TerminalIcon, MonkIcon, TagsListIcon, GlobeIcon, LockIcon, WidthIcon, SparkleIcon, PointerIcon, PackageIcon,
   TrackerIcon, TextLinesIcon, DatabaseIcon, ImportIcon, ClockIcon, KeyboardIcon, CommentIcon, CommentPlusIcon, DownloadIcon, FileIcon,
-  CloseIcon,
+  CloseIcon, CalendarIcon,
 } from "./icons";
 import styles from "./QuickSwitcher.module.css";
 import { Modal } from "./Modal";
@@ -43,6 +43,7 @@ interface Props {
   onNewNote: () => void;
   onToday: () => void;
   onOpenGraph: () => void;
+  onOpenCalendar: () => void;
   /** Absent when no note is open. */
   onOpenLocalGraph?: () => void;
   onNewFromTemplate: (tplName: string) => void;
@@ -83,7 +84,7 @@ type Mode = "notes" | "actions";
 
 export function QuickSwitcher({
   notes, recent, initialQuery = "", onSelect, onClose,
-  onNewNote, onToday, onOpenGraph, onOpenLocalGraph, onNewFromTemplate,
+  onNewNote, onToday, onOpenGraph, onOpenCalendar, onOpenLocalGraph, onNewFromTemplate,
   onNewCollection, onSync, onToggleTheme, onOpenSettings, onOpenMarketplace, onShortcutHelp, onLogToday, onQuickCapture,
   onToggleSidebar, onToggleTerminal, onToggleMonk, onFocusSidebar, onToggleProperties, onFindInNote, onToggleOutline,
   onToggleComments, onComment, onPublish, onImport, onCheckForUpdates, onTogglePublic, isPublic, onToggleFullWidth, isFullWidth, hasRemote,
@@ -184,6 +185,14 @@ export function QuickSwitcher({
         icon: <LocalGraphIcon size={14} />,
         run: () => { onOpenLocalGraph(); onClose(); },
       }] : []),
+      {
+        id: "calendar",
+        label: "Calendar",
+        shortcut: shortcutFor("calendar"),
+        description: "everything in the vault with a date, day by day",
+        icon: <CalendarIcon size={14} />,
+        run: () => { onOpenCalendar(); onClose(); },
+      },
       {
         id: "new-database",
         label: "New collection",
@@ -375,7 +384,7 @@ export function QuickSwitcher({
       run: () => { onOpenMarketplace(); onClose(); },
     }];
     return [...buttonActions, ...base, ...tplActions, ...more];
-  }, [templates, notes, hasRemote, onNewNote, onToday, onOpenGraph, onOpenLocalGraph, onNewFromTemplate,
+  }, [templates, notes, hasRemote, onNewNote, onToday, onOpenGraph, onOpenCalendar, onOpenLocalGraph, onNewFromTemplate,
       onNewCollection, onSync, onToggleTheme, onOpenSettings, onOpenMarketplace, onShortcutHelp, onLogToday, onQuickCapture,
       onToggleSidebar, onToggleTerminal, onToggleMonk, onFocusSidebar, onToggleProperties, onFindInNote, onToggleOutline,
       onToggleComments, onComment, onPublish, onCheckForUpdates, onTogglePublic, isPublic, onToggleFullWidth, isFullWidth, noteButtons, onClose]);

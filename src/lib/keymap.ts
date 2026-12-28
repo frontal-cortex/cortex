@@ -20,6 +20,7 @@ export type ShortcutId =
   | "today"
   | "graph"
   | "local-graph"
+  | "calendar"
   | "back"
   | "forward"
   | "settings"
@@ -58,6 +59,7 @@ export const SHORTCUTS: Record<ShortcutId, Shortcut> = {
   "today":           { keys: "mod+shift+t", label: "Today's note",     area: "Create" },
   "graph":           { keys: "mod+g",       label: "Graph view",       area: "Navigate" },
   "local-graph":     { keys: "mod+shift+g", label: "Local graph",      area: "Navigate" },
+  "calendar":        { keys: "mod+shift+d", label: "Calendar",         area: "Navigate" },
   "back":            { keys: "mod+[",       label: "Back",             area: "Navigate" },
   "forward":         { keys: "mod+]",       label: "Forward",          area: "Navigate" },
   "settings":        { keys: "mod+,",       label: "Settings",         area: "App" },
@@ -105,6 +107,17 @@ export const TABLE_KEYS: { keys: string; label: string }[] = [
   { keys: "x", label: "select the row" },
   { keys: "Shift+↑ ↓", label: "extend the selection" },
   { keys: "Delete", label: "delete the row, or the selection" },
+];
+
+/** The vault calendar's keys (VaultCalendarView), for the overlay and its own hint. */
+export const CALENDAR_KEYS: { keys: string; label: string }[] = [
+  { keys: "↑ ↓ ← → / j k h l", label: "move the chosen day" },
+  { keys: "Home / End", label: "first / last day of the week" },
+  { keys: "Page Up / Page Down", label: "previous / next month" },
+  { keys: "t", label: "today" },
+  { keys: "Enter", label: "into the day's list, then open the thing" },
+  { keys: "p", label: "open a row to the side" },
+  { keys: "Escape", label: "from the list back to the day" },
 ];
 
 /** The sidebar tree's keys (LeftPanel `handleTreeKeyDown`), for the overlay. */

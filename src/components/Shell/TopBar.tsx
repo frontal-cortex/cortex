@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { VaultStatus } from "../../lib/commands";
-import { HomeIcon, SearchIcon, GraphIcon, SyncIcon, TodayIcon, ChevronLeftIcon, ChevronRightIcon, PanelLeftIcon, TerminalIcon, MonkIcon, CommentIcon, SparkleIcon, MoreIcon } from "./icons";
+import { HomeIcon, SearchIcon, GraphIcon, CalendarIcon, SyncIcon, TodayIcon, ChevronLeftIcon, ChevronRightIcon, PanelLeftIcon, TerminalIcon, MonkIcon, CommentIcon, SparkleIcon, MoreIcon } from "./icons";
 import { capabilities } from "../../lib/host";
 import { shortcutFor, type ShortcutId } from "../../lib/keymap";
 import { MicIcon } from "./MicIcon";
@@ -23,6 +23,8 @@ interface Props {
   onForward: () => void;
   onSync: () => void;
   onOpenGraph: () => void;
+  /** The calendar of the whole vault. */
+  onOpenCalendar: () => void;
   onOpenSwitcher: () => void;
   onHome: () => void;
   onToday: () => void;
@@ -51,7 +53,7 @@ interface Props {
 
 export function TopBar({
   home, vaultName, breadcrumb, pageTitle, status, syncing, hasRemote, canBack, canForward, onBack, onForward,
-  onSync, onOpenGraph, onOpenSwitcher, onHome, onToday, onQuickCapture, onVoice, voiceOn,
+  onSync, onOpenGraph, onOpenCalendar, onOpenSwitcher, onHome, onToday, onQuickCapture, onVoice, voiceOn,
   leftOpen, rightOpen, onToggleLeft, onToggleRight, onToggleMonk,
   commentsOpen, unresolvedComments, hasNote, onToggleComments, appPage = false, onDone,
 }: Props) {
@@ -152,6 +154,7 @@ export function TopBar({
               icon: <CommentIcon size={15} />, on: commentsOpen, run: onToggleComments,
             }] : []),
             ...(hasRemote ? [{ label: syncTitle, icon: <SyncIcon size={15} />, disabled: syncing, run: onSync }] : []),
+            { label: "Calendar", icon: <CalendarIcon size={15} />, run: onOpenCalendar },
             { label: "Graph view", icon: <GraphIcon size={15} />, run: onOpenGraph },
           ]}
           badge={(hasNote && unresolvedComments > 0) || unsynced}

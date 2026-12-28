@@ -1,0 +1,600 @@
+/* The calendar of the whole vault. It sits where Home or a note would, so it
+   takes the page's ground; the grid borrows the look of a collection's own
+   calendar (CortexViewBlock: hairline gridlines, today as an accent disc,
+   a thing as a tinted bar with an edge in its colour) and the day's list is
+   a pane on the right, as the terminal and a peeked row are. Sizes a cell is
+   drawn in are shared with lib/vaultCalendar.ts (CELL), which works out how
+   many lines fit. */
+
+.page {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  background: var(--bg-app);
+  --surface: var(--bg-app);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  overflow: hidden;
+  /* A cell's smallest height (CELL.minHeight). */
+  --cell-min: 100px;
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-4) var(--space-5) var(--space-5);
+}
+
+/* ── Header: ‹ December 2026 ›, Today, what the month holds ───────────────── */
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-2);
+}
+
+/* The arrows hold the month between them, with room enough that they do not
+   jump from one month's name to the next. */
+.navGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.title {
+  margin: 0;
+  min-width: 168px;
+  padding: 0 var(--space-2);
+  text-align: center;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+
+.nav {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-panel);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.nav:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.summary {
+  margin-left: auto;
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ── Legend: one chip a group, pressed while the group is shown ───────────── */
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-1);
+  /* Its line is kept while a month is read, so the grid does not jump. */
+  min-height: 26px;
+  margin-bottom: var(--space-2);
+}
+
+.legendChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-panel);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+  max-width: 220px;
+}
+.legendChip:hover {
+  border-color: var(--border-focus);
+  color: var(--text-primary);
+}
+.legendName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.legendCount {
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+/* A hidden group: its chip empties, its name is struck. */
+.legendOff {
+  background: transparent;
+  border-style: dashed;
+  color: var(--text-tertiary);
+}
+.legendOff .legendName {
+  text-decoration: line-through;
+}
+.legendOff .dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--tone);
+}
+
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tone, var(--border-focus));
+}
+
+.emoji {
+  flex: none;
+  font-size: var(--text-xs);
+  line-height: 1;
+}
+
+/* ── What is the case, said in place ──────────────────────────────────────── */
+
+.note,
+.failed {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+.failed {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+}
+.failedText {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.failedText strong {
+  font-weight: 600;
+  color: var(--danger-text);
+}
+
+/* ── The grid ─────────────────────────────────────────────────────────────── */
+
+.grid {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  background: var(--border);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.weekdays,
+.week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--border);
+}
+
+.weekday {
+  padding: 5px 6px;
+  background: var(--bg-panel);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  text-align: center;
+}
+
+/* The weeks share the height there is; a window too short for them scrolls
+   the weeks under the weekday names. */
+.weeks {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  gap: 1px;
+  overflow-y: auto;
+  background: var(--border);
+  scrollbar-width: thin;
+  scrollbar-color: var(--bg-active) transparent;
+}
+
+.week {
+  min-height: 0;
+}
+
+.cell {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-panel);
+  overflow: hidden;
+  cursor: default;
+}
+.cell:hover {
+  background: color-mix(in srgb, var(--bg-hover) 45%, var(--bg-panel));
+}
+/* The ring is drawn inside the cell: the grid clips anything outside it. */
+.cell[tabindex]:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+/* The chosen day: a wash of the accent and a bar of it along the top, so it
+   reads apart from the keyboard's ring, which goes all the way round. */
+.cellChosen,
+.cellChosen:hover {
+  background: color-mix(in srgb, var(--accent-light) 70%, var(--bg-panel));
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+/* Days of the months before and after: there, and quiet. */
+.cellOutside:not(.cellChosen) {
+  background: var(--bg-app);
+}
+.cellOutside .dayNumber:not(.dayToday) {
+  color: var(--text-disabled);
+}
+.cellOutside .chip,
+.cellOutside .more,
+.cellOutside .dots,
+.cellOutside .cellCount {
+  opacity: 0.55;
+}
+
+/* CELL.head: the row of the day's number. */
+.cellHead {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 28px;
+  padding: 3px 6px 3px 5px;
+}
+
+.dayNumber {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+/* Today is its number in an accent disc (a pill when it carries a month). */
+.dayToday {
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--accent-fill);
+  color: var(--text-inverse);
+  font-weight: 600;
+}
+
+.cellCount {
+  color: var(--text-tertiary);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.cellList {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 4px;
+  overflow: hidden;
+}
+
+/* A thing on a day: one line, a tint of its group's colour with an edge in
+   the full colour. CELL.line is its 19px and the 2px under it. */
+.chip,
+.more {
+  flex: none;
+  display: block;
+  width: 100%;
+  height: 19px;
+  margin: 0 0 2px;
+  padding: 0 6px;
+  border: none;
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: var(--text-xs);
+  line-height: 19px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.chip {
+  border-left: 3px solid var(--tone, var(--border-focus));
+  background: color-mix(in srgb, var(--tone, var(--bg-hover)) 14%, var(--bg-panel));
+  color: var(--text-primary);
+  font-weight: 500;
+}
+.chip:hover {
+  background: color-mix(in srgb, var(--tone, var(--bg-hover)) 26%, var(--bg-panel));
+}
+
+/* A range on a day it runs into, or on past: no edge where it continues, and
+   out to the cell's own edge, so it reads as one bar across the days. */
+.chipBefore {
+  width: calc(100% + 4px);
+  margin-left: -4px;
+  border-left-color: transparent;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.chipAfter {
+  width: calc(100% + 4px);
+  margin-right: -4px;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.chipBefore.chipAfter {
+  width: calc(100% + 8px);
+}
+
+.more {
+  background: none;
+  color: var(--text-tertiary);
+  font-weight: 500;
+}
+.more:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+/* A cell too narrow for titles: a dot a group, and the count by the number. */
+.dots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding: 2px 8px;
+}
+.dots .dot {
+  width: 6px;
+  height: 6px;
+}
+.weeksDots {
+  --cell-min: 56px;
+}
+
+/* ── The chosen day, beside the grid ──────────────────────────────────────── */
+
+.side {
+  flex: none;
+  width: 320px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-3) var(--space-5);
+  border-left: 1px solid var(--border);
+  background: var(--bg-panel);
+  --surface: var(--bg-panel);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--bg-active) transparent;
+}
+
+.sideHead {
+  padding: 0 var(--space-2);
+}
+
+.sideTitle {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+
+.sideMeta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 4px 0 0;
+  min-height: 18px;
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+}
+
+.todayMark {
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--accent-fill);
+  color: var(--text-inverse);
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.sideNote {
+  margin: 0;
+  padding: 0 var(--space-2);
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+}
+
+.sideEmpty {
+  padding-left: var(--space-2);
+  padding-right: var(--space-2);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.groupHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0 var(--space-2);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.groupName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.groupCount {
+  color: var(--text-tertiary);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.entries {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.entryRow {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  border-radius: var(--radius-sm);
+}
+.entryRow:hover,
+.entryRow:focus-within {
+  background: var(--bg-hover);
+}
+/* The row open in the pane beside the calendar. */
+.entryPeeked,
+.entryPeeked:hover {
+  background: var(--bg-active);
+}
+
+.entry {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px var(--space-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.entry:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.entryName {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+/* Why it is on this day: its labels. */
+.entryWhy {
+  font-size: var(--text-xs);
+  line-height: 1.35;
+  color: var(--text-tertiary);
+}
+
+.entrySide {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  opacity: 0;
+}
+.entryRow:hover .entrySide,
+.entryRow:focus-within .entrySide,
+.entryPeeked .entrySide {
+  opacity: 1;
+}
+.entrySide:hover {
+  color: var(--text-primary);
+  background: var(--bg-active);
+}
+
+/* ── A narrow page (a phone, a slim window, a wide pane open beside it) ─────
+   The day's list goes under the grid and the two scroll as one page. Set by
+   the view from its own measured width, not the window's: a row peeked
+   beside the calendar narrows it as surely as a small screen does. */
+
+.narrow {
+  flex-direction: column;
+  overflow-y: auto;
+}
+.narrow .main {
+  flex: none;
+  padding: var(--space-3) var(--space-3) var(--space-3);
+}
+.narrow .title {
+  min-width: 132px;
+  font-size: var(--text-base);
+}
+.narrow .summary {
+  display: none;
+}
+.narrow .grid {
+  flex: none;
+}
+.narrow .weeks {
+  flex: none;
+  overflow: visible;
+}
+.narrow .side {
+  width: auto;
+  flex: none;
+  border-left: none;
+  border-top: 1px solid var(--border);
+  overflow: visible;
+}

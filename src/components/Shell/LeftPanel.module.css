@@ -471,6 +471,13 @@
   color: var(--text-primary);
 }
 
+/* The page on show (the calendar), marked as a selected row is. */
+.footerBtnOn {
+  background: var(--bg-active);
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
 /* Agent branches */
 .agentBranch {
   display: flex;

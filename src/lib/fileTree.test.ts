@@ -1,7 +1,7 @@
 // Run with `npm run test:lib` (node's built-in runner; no bundler needed).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildTree, parseExplorerSort, formatExplorerSort, sortNotes, folderNotePath, displayTitle } from "./fileTree.ts";
+import { buildTree, parseExplorerSort, formatExplorerSort, sortNotes, folderNotePath, displayTitle, isJournalDay, withoutJournalDays } from "./fileTree.ts";
 import type { NoteEntry } from "./commands.ts";
 
 const note = (path: string, title: string, extra: Partial<NoteEntry> = {}): NoteEntry => ({
@@ -93,4 +93,45 @@ test("folderNotePath and displayTitle agree on what a folder page is called", ()
   assert.equal(displayTitle(note("notes/work/_index.md", "")), "work");
   assert.equal(displayTitle(note("notes/my-stuff/_index.md", "Untitled")), "my stuff");
   assert.equal(displayTitle(note("notes/untitled-2026-09-27.md", "")), "Untitled");
+});
+
+test("a day's note is one named for a date under a journal folder", () => {
+  assert.equal(isJournalDay("notes/journal/2026-12-27.md"), true);
+  assert.equal(isJournalDay("notes/journal/sam/2026-12-27.md"), true);
+  assert.equal(isJournalDay("notes/Journal/2026-12-27.md"), true);
+  assert.equal(isJournalDay("notes/journal/how-i-journal.md"), false);
+  assert.equal(isJournalDay("notes/2026-12-27.md"), false);
+  assert.equal(isJournalDay("notes/journal/2026-12-27-trip.md"), false);
+});
+
+test("the tree leaves the days' notes to the calendar, and a folder of nothing else with them", () => {
+  const all = [
+    note("notes/journal/2026-12-26.md", "2026-12-26"),
+    note("notes/journal/sam/2026-12-27.md", "2026-12-27"),
+    note("notes/plan.md", "Plan"),
+  ];
+  const dirs = ["notes/journal/", "notes/journal/sam/", "notes/empty/"];
+  const left = withoutJournalDays(all, dirs);
+  assert.deepEqual(left.notes.map((n) => n.path), ["notes/plan.md"]);
+  assert.deepEqual(left.dirs, ["notes/empty/"]);
+  assert.deepEqual(buildTree(left.notes, "notes/", left.dirs).map((n) => n.name), ["empty", "Plan"]);
+});
+
+test("a journal folder holding something else stays, without its days", () => {
+  const all = [
+    note("notes/journal/2026-12-26.md", "2026-12-26"),
+    note("notes/journal/how-i-journal.md", "How I journal"),
+  ];
+  const left = withoutJournalDays(all, ["notes/journal/"]);
+  assert.deepEqual(left.dirs, ["notes/journal/"]);
+  const [journal] = buildTree(left.notes, "notes/", left.dirs);
+  assert.deepEqual(journal.type === "dir" ? journal.children.map((n) => n.name) : [], ["How I journal"]);
+});
+
+test("a vault with no journal is handed back as it came", () => {
+  const all = [note("notes/plan.md", "Plan")];
+  const dirs = ["notes/empty/"];
+  const left = withoutJournalDays(all, dirs);
+  assert.equal(left.notes, all);
+  assert.equal(left.dirs, dirs);
 });

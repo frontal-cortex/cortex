@@ -15,26 +15,39 @@ struct Library: View {
     /// stays marked where it was pressed, so the list does not leave for its other row.
     @State private var pressed: [String: String] = [:]
 
-    private var isToday: Bool { book.shownPath == book.todayPath }
+    /// The calendar is up, or today's note, which is read from it.
+    private var isToday: Bool { book.shownPath == book.todayPath || (book.atCalendar && book.shownPath == nil) }
     /// Home is marked until a note is asked for, not until it arrives.
     private var onHome: Bool { book.atHome && book.shownPath == nil }
     private var selectedRow: String? {
-        guard let path = book.shownPath else { return book.atHome ? "home" : nil }
+        guard let path = book.shownPath else { return book.atHome ? "home" : book.atCalendar ? "today" : nil }
         if !book.query.trimmed.isEmpty { return "search-" + path }
         if let group = pressed[path], stands(group, path) { return group + "-" + path }
         if isToday { return "today" }
-        if !book.collapsed.contains("recent"), book.recent.contains(path) { return "recent-" + path }
-        if !book.collapsed.contains("favorites"), book.favorites.contains(path) { return "favorites-" + path }
-        if !book.collapsed.contains("notes") { return "note-" + path }
+        // Otherwise the first place the list has it, from the top.
+        if stands("favorites", path) { return "favorites-" + path }
+        if let name = Shelf.collection(of: path), open("collections") {
+            // A row of a collection with no page is listed under it. Any other marks the collection's own line.
+            if book.expandedFolders.contains("collections/" + name), stands("row", path) { return "row-" + path }
+            return "collection-" + name
+        }
+        if stands("recent", path) { return "recent-" + path }
+        if stands("note", path) { return "note-" + path }
+        if stands("vault", path) { return "vault-" + path }
         return nil
     }
+
+    private func open(_ group: String) -> Bool { !book.collapsed.contains(group) }
+    private var recent: [Entry] { Shelf.recent(book.recent, among: book.entries) }
 
     /// Whether the group a row was pressed in still lists the note.
     private func stands(_ group: String, _ path: String) -> Bool {
         switch group {
-        case "recent": !book.collapsed.contains("recent") && book.recent.contains(path)
-        case "favorites": !book.collapsed.contains("favorites") && book.favorites.contains(path)
-        case "note": !book.collapsed.contains("notes")
+        case "recent": open("recent") && recent.contains { $0.path == path }
+        case "favorites": open("favorites") && book.favorites.contains(path)
+        case "note": open("notes") && book.shelf.notes.lists(path)
+        case "vault": open("vault") && book.shelf.vault.lists(path)
+        case "row": open("collections") && book.shelf.rows.contains { book.expandedFolders.contains($0.key) && $0.value.contains { $0.path == path } }
         default: false
         }
     }
@@ -93,9 +106,10 @@ struct Library: View {
                         }
                         .accessibilityAddTraits(onHome ? .isSelected : [])
                         .id("home")
+                        // The calendar on today, as the toolbar's button shows it.
                         Button {
                             focus = false
-                            Task { await book.run { try await book.today() } }
+                            book.showCalendar()
                         } label: {
                             HStack(spacing: 10) {
                                 Image(systemName: "calendar").foregroundStyle(theme.accent)
@@ -109,24 +123,44 @@ struct Library: View {
                             if isToday { Capsule().fill(theme.accent).frame(width: 3).padding(.vertical, 7) }
                         }
                         .accessibilityAddTraits(isToday ? .isSelected : [])
+                        .accessibilityHint("Shows the calendar on today")
                         .id("today")
-                        group("recent", count: book.recent.count) {
-                            forPath(book.recent, group: "recent")
-                        }
                         if !book.favorites.isEmpty {
                             group("favorites", count: book.favorites.count) { forPath(book.favorites, group: "favorites") }
                         }
-                        group("notes", count: book.entries.count) {
-                            ForEach(book.outline.rows(expanded: book.expandedFolders)) { item in
-                                switch item {
-                                case let .folder(path, depth, count):
-                                    folder(path, depth, count)
-                                case let .note(entry, depth):
-                                    row(entry, depth: depth)
+                        // One line for each collection, however many rows it holds.
+                        if !book.shelf.collections.isEmpty {
+                            group("collections", count: book.shelf.collections.count) {
+                                ForEach(book.shelf.collections) { item in
+                                    collection(item)
+                                    if item.page == nil, book.expandedFolders.contains(item.folder) {
+                                        ForEach(book.shelf.rows[item.folder] ?? []) { row($0, depth: item.depth + 1, group: "row") }
+                                    }
                                 }
                             }
-                            if book.entries.isEmpty {
+                        }
+                        if !recent.isEmpty {
+                            group("recent", count: recent.count) {
+                                ForEach(recent) { row($0, depth: 0, group: "recent") }
+                            }
+                        }
+                        // The notes somebody wrote as notes, newest first. A long folder holds the rest back.
+                        group("notes", count: book.shelf.noteCount) {
+                            outline(book.shelf.notes.rows(expanded: book.expandedFolders, whole: book.wholeFolders, limit: Shelf.limit,
+                                                          keep: book.shownPath), group: "note")
+                            if book.shelf.noteCount == 0 {
                                 Text("No notes yet").foregroundStyle(theme.muted).padding()
+                            }
+                        }
+                        // Templates and the vault's own files, out of the way of the notes.
+                        if book.shelf.vaultCount > 0 {
+                            group("vault", title: "Vault files", count: book.shelf.vaultCount) {
+                                outline(book.shelf.vault.rows(expanded: book.expandedFolders), group: "vault")
+                            }
+                        }
+                        if !book.trashed.isEmpty {
+                            group("trash", count: book.trashed.count) {
+                                ForEach(book.trashed) { binned($0) }
                             }
                         }
                         // The sample vault's way out, where the list ends.
@@ -200,14 +234,14 @@ struct Library: View {
         }
     }
 
-    @ViewBuilder private func group(_ name: String, count: Int, @ViewBuilder items: () -> some View) -> some View {
+    @ViewBuilder private func group(_ name: String, title: String? = nil, count: Int, @ViewBuilder items: () -> some View) -> some View {
         let collapsed = book.collapsed.contains(name)
         Button {
             if collapsed { book.collapsed.remove(name) } else { book.collapsed.insert(name) }
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: collapsed ? "chevron.right" : "chevron.down").font(.caption2).frame(width: 12)
-                Text(name.uppercased()).font(.caption.weight(.semibold)).tracking(0.7)
+                Text((title ?? name).uppercased()).font(.caption.weight(.semibold)).tracking(0.7)
                 Text(String(count)).font(.caption.monospacedDigit())
                 Spacer()
             }.padding(.horizontal, 6).frame(minHeight: 44).contentShape(Rectangle()).foregroundStyle(theme.muted)
@@ -215,20 +249,101 @@ struct Library: View {
         if !collapsed { items() }
     }
 
+    private func outline(_ rows: [Outline.Row], group: String) -> some View {
+        ForEach(rows) { item in
+            switch item {
+            case let .folder(path, depth, count): folder(path, depth, count)
+            case let .note(entry, depth): row(entry, depth: depth, group: group)
+            case let .more(parent, hidden, depth):
+                rest("Show \(hidden) more", "ellipsis", depth) { book.wholeFolders.insert(parent) }
+            case let .fewer(parent, depth):
+                rest("Show fewer", "chevron.up", depth) { book.wholeFolders.remove(parent) }
+            }
+        }
+    }
+
+    /// The line that opens the rest of a long folder, or closes it again.
+    private func rest(_ title: String, _ symbol: String, _ depth: Int, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol).font(.footnote).frame(width: 22)
+                Text(title).font(.footnote)
+                Spacer(minLength: 0)
+            }.foregroundStyle(theme.muted).padding(.leading, 12 + CGFloat(min(depth, 4)) * 15).padding(.trailing, 9)
+                .frame(minHeight: 44).contentShape(Rectangle())
+        }
+    }
+
     private func folder(_ path: String, _ depth: Int, _ count: Int) -> some View {
         let expanded = book.expandedFolders.contains(path)
         return Button {
             if expanded { book.expandedFolders.remove(path) } else { book.expandedFolders.insert(path) }
         } label: {
-            HStack(spacing: 7) {
-                Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.caption2).frame(width: 12)
-                Image(systemName: expanded ? "folder" : "folder.fill").font(.footnote).frame(width: 17)
-                Text(String(path.split(separator: "/").last ?? "")).lineLimit(2).foregroundStyle(theme.prose)
+            // Laid out as a note is, so a folder among notes keeps their line. What opens it is at the far end.
+            HStack(spacing: 8) {
+                Image(systemName: expanded ? "folder" : "folder.fill").font(.footnote).frame(width: 22)
+                Text(Names.display(String(path.split(separator: "/").last ?? ""))).lineLimit(2).foregroundStyle(theme.prose)
                 Spacer(minLength: 0)
                 Text(String(count)).font(.caption.monospacedDigit())
-            }.foregroundStyle(theme.muted).padding(.leading, 6 + CGFloat(min(depth, 4)) * 14).padding(.trailing, 10)
+                Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.caption2).frame(width: 12)
+            }.foregroundStyle(theme.muted).padding(.leading, 12 + CGFloat(min(depth, 4)) * 15).padding(.trailing, 10)
                 .frame(minHeight: 44).contentShape(Rectangle())
         }.accessibilityValue(expanded ? "Expanded" : "Collapsed")
+    }
+
+    /// A collection: its page when it has one, and otherwise its rows, listed under it.
+    private func collection(_ item: Shelf.Collection) -> some View {
+        let active = selectedRow == "collection-" + item.name
+        let expanded = book.expandedFolders.contains(item.folder)
+        let bare = book.shelf.collections.contains { $0.page == nil }
+        return Button {
+            focus = false
+            if let page = item.page {
+                pressed[page] = nil
+                Task { await book.run { try await book.open(page) } }
+            } else if expanded { book.expandedFolders.remove(item.folder) } else { book.expandedFolders.insert(item.folder) }
+        } label: {
+            HStack(spacing: 8) {
+                // One width for a picture or the plain mark, so the titles line up.
+                Group {
+                    if let icon = item.icon, icon.count == 1 { Text(icon) }
+                    else { Image(systemName: "tablecells").font(.footnote).foregroundStyle(active ? theme.accent : theme.muted) }
+                }.frame(width: 22)
+                Text(item.title).lineLimit(2).foregroundStyle(active ? theme.ink : theme.prose)
+                Spacer(minLength: 0)
+                Text(String(item.rows)).font(.caption.monospacedDigit()).foregroundStyle(theme.muted)
+                // Only a collection with no page opens in place. The room is kept on every line, so the counts line up.
+                if bare {
+                    Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.caption2).foregroundStyle(theme.muted)
+                        .frame(width: 12).opacity(item.page == nil ? 1 : 0)
+                }
+            }
+            .padding(.leading, 12 + CGFloat(min(item.depth, 4)) * 15).padding(.trailing, 10)
+            .frame(minHeight: 44).contentShape(Rectangle())
+            .background(active ? theme.active : .clear, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(alignment: .leading) { if active { Capsule().fill(theme.accent).frame(width: 3).padding(.vertical, 7) } }
+        }
+        .id("collection-" + item.name)
+        .accessibilityLabel("\(item.title), \(item.rows) \(item.rows == 1 ? "row" : "rows")")
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .accessibilityValue(item.page == nil ? (expanded ? "Expanded" : "Collapsed") : "")
+    }
+
+    /// A note in the trash. Pressing it puts it back.
+    private func binned(_ item: Trashed) -> some View {
+        Button {
+            Task { await book.run { try await book.restore(item) } }
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "trash").font(.footnote).frame(width: 22)
+                Text(item.title.isEmpty ? "Untitled" : item.title).lineLimit(2).foregroundStyle(theme.prose)
+                Spacer(minLength: 0)
+                Text("Restore").font(.footnote).foregroundStyle(theme.accent)
+            }.foregroundStyle(theme.muted).padding(.leading, 12).padding(.trailing, 10).padding(.vertical, 5)
+                .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .accessibilityLabel(item.title.isEmpty ? "Untitled" : item.title)
+        .accessibilityHint("Puts it back at \(item.original_path)")
     }
 
     private func row(_ entry: Entry, depth: Int, group: String = "note") -> some View {
@@ -241,11 +356,10 @@ struct Library: View {
             Task { await book.run { try await book.open(entry.path) } }
         } label: {
             HStack(spacing: 8) {
-                if let icon = entry.icon, icon.count == 1 { Text(icon) }
-                else {
-                    Image(systemName: "doc").font(.footnote).frame(width: 16)
-                        .foregroundStyle(active ? theme.accent : theme.muted)
-                }
+                Group {
+                    if let icon = entry.icon, icon.count == 1 { Text(icon) }
+                    else { Image(systemName: "doc").font(.footnote).foregroundStyle(active ? theme.accent : theme.muted) }
+                }.frame(width: 22)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(entry.title).lineLimit(2).foregroundStyle(active ? theme.ink : theme.prose)
                     if group == "search" {

@@ -16,7 +16,7 @@ import { findShortcut, applyKeymapOverrides, shortcutFor, ShortcutId } from "../
 import { useNotes, useNote } from "../../hooks/useNotes";
 import { useFavorites } from "../../hooks/useFavorites";
 import { useTrash } from "../../hooks/useTrash";
-import { useNavHistory } from "../../hooks/useNavHistory";
+import { useNavHistory, CALENDAR_PLACE } from "../../hooks/useNavHistory";
 import { useLayout } from "../../hooks/useLayout";
 import { useTypingFocus } from "../../hooks/useTypingFocus";
 import { useViewport } from "../../hooks/useViewport";
@@ -50,6 +50,7 @@ import { Breadcrumb } from "./Breadcrumb";
 import { TerminalPane, TerminalPaneHandle } from "./TerminalPane";
 import { SettingsView } from "./SettingsView";
 import { MarketplaceView } from "./MarketplaceView";
+import { VaultCalendarView, type CalendarAt } from "./VaultCalendarView";
 import { LogTodayModal } from "./LogTodayModal";
 import { PublishModal } from "./PublishModal";
 import { ImportModal } from "./ImportModal";
@@ -97,14 +98,22 @@ export function Shell({
   // At phone widths the sidebar is an overlay drawer (see useLayout).
   const { isPhone: drawer } = useViewport();
   const {
-    currentPath: selectedPath, canBack, canForward,
+    currentPath: selectedPath, place, canBack, canForward,
     navigate: navTo, back, forward,
   } = useNavHistory();
+  // The calendar of the whole vault: a page in the place of Home or a note,
+  // and an entry in the same history, so Back from a note opened off a day
+  // returns to it. Its month, chosen day and hidden groups are kept here, so
+  // coming back finds it as it was left.
+  const showCalendar = place === "calendar";
+  const showCalendarRef = useRef(showCalendar);
+  showCalendarRef.current = showCalendar;
+  const [calendarAt, setCalendarAt] = useState<CalendarAt | null>(null);
   const google = useGoogle(vault.path);
   const { leftVisible: paneVisible, rightVisible, monk, typingHidden, toggleLeft: togglePane, openLeft: openPane, closeLeft: closePane, toggleRight, toggleMonk, hideForTyping, showAfterTyping } = useLayout(drawer);
   // Keep the editor layout intact. On Home the note tree opens on demand.
   const [homeTree,setHomeTree]=useState(false);
-  const homeLayout = !selectedPath && !drawer && !monk;
+  const homeLayout = !selectedPath && !showCalendar && !drawer && !monk;
   const leftVisible = homeLayout ? homeTree : paneVisible;
   const toggleLeft = useCallback(()=>homeLayout ? setHomeTree(v=>!v) : togglePane(),[homeLayout,togglePane]);
   const openLeft = useCallback(()=>homeLayout ? setHomeTree(true) : openPane(),[homeLayout,openPane]);
@@ -202,7 +211,7 @@ export function Shell({
     return () => stopVaultRoom();
   }, [collab]);
 
-  const briefing = useBrief(vault.path, !selectedPath && !showGraph && !showSettings && !showMarketplace && !openTag);
+  const briefing = useBrief(vault.path, !selectedPath && !showCalendar && !showGraph && !showSettings && !showMarketplace && !openTag);
   const passage = useRef<BriefItem | undefined>(undefined);
   const selectedPathRefForFocus = useRef(selectedPath);
   selectedPathRefForFocus.current = selectedPath;
@@ -221,6 +230,14 @@ export function Shell({
   const pendingSection = useRef<string | null>(null);
   const focusEditor = useCallback(() => { editorRef.current?.focusBody(); }, []);
   const closeSettings = useCallback(() => { setShowSettings(false); loadSettings(); focusEditor(); }, [loadSettings, focusEditor]);
+  /** Go to the calendar, from wherever: whatever is laid over the page steps aside. */
+  const openCalendar = useCallback(() => {
+    if (showSettings) closeSettings();
+    setShowMarketplace(false);
+    setOpenTag(null);
+    setShowGraph(false);
+    navTo(CALENDAR_PLACE);
+  }, [showSettings, closeSettings, navTo]);
 
   // While you write, the sidebar steps aside (Settings → Appearance). The
   // pointer at the left edge, Escape, the toggle or moving on brings it back.
@@ -240,7 +257,7 @@ export function Shell({
   const drawerSlotRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
   useEdgeSwipe({ enabled: drawer && !monk, open: drawerOpen, drawer: drawerSlotRef, backdrop: backdropRef, onOpen: openLeft, onClose: closeLeft });
-  useEffect(() => { if (drawer) closeLeft(); }, [drawer, closeLeft, selectedPath, openTag, showSettings, showMarketplace, showGraph]);
+  useEffect(() => { if (drawer) closeLeft(); }, [drawer, closeLeft, selectedPath, showCalendar, openTag, showSettings, showMarketplace, showGraph]);
   useEffect(() => {
     if (!drawerOpen) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { closeLeft(); focusEditor(); } };
@@ -249,10 +266,11 @@ export function Shell({
   }, [drawerOpen, closeLeft, focusEditor]);
   // Keyboard-first start: with no note open, the first arrow (or j/k) lands in
   // the sidebar. Focusing the tree on load instead painted a focus ring on its
-  // first row — the Databases header — before anyone had touched a key.
+  // first row — the Collections header — before anyone had touched a key.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (selectedPathRefForFocus.current || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      // The calendar has arrows of its own: they move the chosen day.
+      if (selectedPathRefForFocus.current || showCalendarRef.current || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
       if (document.activeElement && document.activeElement !== document.body) return;
       if (!["ArrowDown", "ArrowUp", "j", "k"].includes(e.key)) return;
       e.preventDefault();
@@ -284,7 +302,7 @@ export function Shell({
   // remembered. On a phone there is no "beside", so the row opens as the page.
   const [peekPath, setPeekPath] = useState<string | null>(null);
   const { note: peekNote, saving: peekSaving, save: peekSave, applyNote: applyPeekNote } = useNote(peekPath);
-  const organizerReady = !selectedPath && !peekPath && !saving && !peekSaving && !showCapture && !showGraph && !showMarketplace && !showSettings && !openTag;
+  const organizerReady = !selectedPath && !showCalendar && !peekPath && !saving && !peekSaving && !showCapture && !showGraph && !showMarketplace && !showSettings && !openTag;
   const organizer = useOrganizer(vault.path, organizerReady, refresh, onRefreshStatus, briefing);
   const peekComments = useComments(peekPath ?? "");
   const [peekCommentsOpen, setPeekCommentsOpen] = useState(false);
@@ -331,7 +349,7 @@ export function Shell({
   }, [drawer, openNote, focusEditor]);
   // Moving on — to the row as a page, or anywhere else — closes the pane; so
   // does the window narrowing to a phone, and the row being trashed from the view.
-  useEffect(() => { setPeekPath(null); }, [selectedPath]);
+  useEffect(() => { setPeekPath(null); }, [selectedPath, showCalendar]);
   useEffect(() => { if (drawer) setPeekPath(null); }, [drawer]);
   useEffect(() => {
     function onGone(e: Event) {
@@ -403,12 +421,12 @@ export function Shell({
     // Reading something already — by address, or because you opened it — means
     // the moment for restoring has passed. Without this, closing a note or
     // walking back to the home screen would throw you straight back into it.
-    if (selectedPath || (briefing.prefs.enabled && !briefing.prefs.paused)) { restoredLast.current = true; return; }
+    if (selectedPath || showCalendar || (briefing.prefs.enabled && !briefing.prefs.paused)) { restoredLast.current = true; return; }
     if (restoredLast.current || !recentNotes.length) return;
     restoredLast.current = true;
     openNote(recentNotes[0]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [recentNotes, selectedPath]);
+  }, [recentNotes, selectedPath, showCalendar]);
 
   // ── Sync loop ────────────────────────────────────────────────────────────────
 
@@ -1032,6 +1050,7 @@ export function Shell({
     "today":           () => { handleToday(); },
     "graph":           () => setShowGraph((x) => (x ? false : "global")),
     "local-graph":     () => setShowGraph((x) => (x === "local" ? false : "local")),
+    "calendar":        openCalendar,
     "back":            back,
     "forward":         forward,
     "settings":        () => setShowSettings((v) => !v),
@@ -1089,7 +1108,7 @@ export function Shell({
     <OrganizerContext.Provider value={organizer}>
     <div className={`${styles.root} ${monk ? styles.monk : ""}`}>
       {!monk && <TopBar
-        home={!selectedPath && !showSettings && !showMarketplace}
+        home={!selectedPath && !showCalendar && !showSettings && !showMarketplace}
         vaultName={vault.name}
         breadcrumb={selectedPath && !showSettings && !showMarketplace ? (
           <Breadcrumb
@@ -1105,6 +1124,7 @@ export function Shell({
         pageTitle={
           showSettings ? "Settings"
           : showMarketplace ? "Templates"
+          : showCalendar ? "Calendar"
           : selectedPath ? (() => { const n = notes.find((x) => x.path === selectedPath); return n ? displayTitle(n) : ""; })()
           : vault.name
         }
@@ -1126,6 +1146,7 @@ export function Shell({
         onForward={forward}
         onSync={handleSync}
         onOpenGraph={() => setShowGraph("global")}
+        onOpenCalendar={openCalendar}
         onOpenSwitcher={() => setSwitcher("notes")}
         onToday={handleToday}
         onQuickCapture={() => setShowCapture(true)}
@@ -1178,6 +1199,8 @@ export function Shell({
           onToggleFavorite={toggleFavorite}
           isFavorite={isFavorite}
           onOpenGraph={() => setShowGraph("global")}
+          onOpenCalendar={openCalendar}
+          calendarOpen={showCalendar}
           onNewFromTemplate={handleNewFromTemplate}
           onNewCollection={handleNewCollection}
           onOpenCollection={handleOpenCollection}
@@ -1216,7 +1239,14 @@ export function Shell({
         />
         </div>
 
-        {!selectedPath ? (
+        {showCalendar ? (
+          <VaultCalendarView
+            at={calendarAt}
+            onAt={setCalendarAt}
+            notes={notes}
+            onOpen={(p) => openNote(p)}
+          />
+        ) : !selectedPath ? (
           <HomeScreen
             google={isDesktop() ? <GooglePanel model={google} tasks={briefing.brief?.queue ?? []} /> : null}
             briefing={<Briefing model={briefing} reload={refresh} open={(path, item) => {
@@ -1233,6 +1263,7 @@ export function Shell({
             onNew={handleNewNote}
             onTask={() => setShowCapture("task")}
             tools={<>
+              <button title={shortcutFor("calendar")} onClick={openCalendar}>Calendar of the vault</button>
               <button onClick={()=>setShowGraph("global")}>Graph view</button>
               {capabilities().terminal && <button onClick={handleToggleTerminal}>Terminal</button>}
               <button onClick={toggleMonk}>Focus mode</button>
@@ -1410,6 +1441,7 @@ export function Shell({
           onNewNote={() => handleNewNote()}
           onToday={handleToday}
           onOpenGraph={() => setShowGraph("global")}
+          onOpenCalendar={openCalendar}
           onNewFromTemplate={handleNewFromTemplate}
           onNewCollection={handleNewCollection}
           onSync={handleSync}

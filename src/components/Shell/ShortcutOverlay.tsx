@@ -5,7 +5,7 @@
 
 import { useEffect, useRef } from "react";
 import {
-  shortcutsByArea, keysFor, formatKeys, isOverridden, shortcutFor, SHORTCUTS, SIDEBAR_KEYS, TABLE_KEYS,
+  shortcutsByArea, keysFor, formatKeys, isOverridden, shortcutFor, SHORTCUTS, SIDEBAR_KEYS, TABLE_KEYS, CALENDAR_KEYS,
 } from "../../lib/keymap";
 import { GearIcon, KeyboardIcon } from "./icons";
 import { Modal, ModalHeader, ModalFooter, modal } from "./Modal";
@@ -51,10 +51,11 @@ function groups(): Group[] {
     ({ title, hint, rows: keys.map((k) => ({ label: sentence(k.label), keys: showLocal(k.keys) })) });
   const sidebar = local("Sidebar", "while the tree has focus", SIDEBAR_KEYS);
   const table = local("Data table", "while a cell has focus", TABLE_KEYS);
+  const calendar = local("Calendar", "while a day or its list has focus", CALENDAR_KEYS);
   const panes = app.findIndex((g) => g.title === "Panes");
   const out = [...app];
   out.splice(panes < 0 ? out.length : panes + 1, 0, sidebar);
-  return [...out, table];
+  return [...out, table, calendar];
 }
 
 export function ShortcutOverlay({ onClose, onOpenSettings }: Props) {

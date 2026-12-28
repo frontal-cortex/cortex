@@ -51,12 +51,14 @@ cortex/                       # Cargo workspace root (Cargo.toml, Cargo.lock, ta
 │   │   ├── GettingStarted.tsx # First-run steps, rendered as tree rows so the keyboard reaches them
 │   │   ├── CortexViewBlock.tsx # Data views in a note; the table is a roving keyboard grid (TABLE_KEYS in keymap.ts)
 │   │   ├── DatePicker.tsx    # The one date field: typed input validated to a real day, calendar popover
+│   │   ├── VaultCalendarView.tsx # The calendar of the whole vault: a month grid and the chosen day's things (docs/calendar.md)
 │   │   ├── SettingsView.tsx  # Full-window settings page: section nav, search, one row per settings.yaml key
 │   │   ├── PublishModal.tsx  # The only path to a published site: shows what goes, where, and the result
 │   │   └── TerminalPane.tsx  # xterm.js over a real PTY; opens into `terminal_command` (an agent CLI)
 │   ├── hooks/                # React hooks (useVault, useNotes, useViewport, usePointerDrag)
 │   ├── lib/                  # Shared utilities (commands.ts, fileTree.ts)
 │   │   ├── keymap.ts         # Keyboard shortcuts — the single source of truth for bindings + hints
+│   │   ├── vaultCalendar.ts  # The vault calendar's month grid, grouping, cell overflow and naming (pure, tested)
 │   │   ├── breakpoints.ts    # Viewport breakpoints (phone / compact / wide) — the single source for responsive CSS
 │   │   ├── gestures.ts       # Drag / pinch / zoom arithmetic (pure, tested); pointerDrag.ts binds it to pointer events
 │   │   └── theme.ts          # Light/dark preference + desktop palette → CSS custom properties

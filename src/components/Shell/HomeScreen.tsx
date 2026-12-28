@@ -234,7 +234,7 @@ export function HomeScreen({
 
               {databases.length > 0 && (
                 <details className={start.collections}>
-                  <summary>Databases ({databases.length})</summary>
+                  <summary>Collections ({databases.length})</summary>
                   <div key="g" className={styles.dbGrid}>
                     {databases.map(({ note, rows, children }) => (
                       <button

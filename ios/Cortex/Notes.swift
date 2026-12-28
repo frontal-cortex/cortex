@@ -39,6 +39,8 @@ struct Entry: Codable, Identifiable {
     var tags: [String]
     var snippet: String?
     var icon: String?
+    /// Frontmatter `parent:`. A collection's page names the collection it sits under.
+    var parent: String?
 
     static func ancestors(of path: String) -> [String] {
         let parts = path.split(separator: "/").dropLast()
@@ -193,45 +195,100 @@ struct Sample: Codable {
 
 // Group by the entire vault-relative path. Separate folders may share a name.
 struct Outline {
-    var children: [String: [String]] = [:]
-    var notes: [String: [Entry]] = [:]
-    var count: [String: Int] = [:]
+    enum Item {
+        case folder(String), note(Entry)
 
-    init(_ entries: [Entry]) {
-        for entry in entries.sorted(by: { $0.title.localizedStandardCompare($1.title) == .orderedAscending }) {
+        /// Whether this is the note at `path`, or a folder it is somewhere inside.
+        func holds(_ path: String) -> Bool {
+            switch self {
+            case .folder(let folder): path.hasPrefix(folder + "/")
+            case .note(let entry): entry.path == path
+            }
+        }
+    }
+
+    /// What each folder lists, in the order it lists it. The top level is "".
+    private(set) var items: [String: [Item]] = [:]
+    private(set) var count: [String: Int] = [:]
+
+    /// `newestFirst` lists a level by when each thing in it last changed, a
+    /// folder counting as its newest note. Otherwise folders come first and
+    /// everything is by name.
+    init(_ entries: [Entry], newestFirst: Bool = false) {
+        var children: [String: [String]] = [:], notes: [String: [Entry]] = [:], latest: [String: TimeInterval] = [:]
+        for entry in entries {
             var parent = ""
             for folder in entry.directories {
                 if count[folder] == nil { children[parent, default: []].append(folder) }
                 count[folder, default: 0] += 1
+                latest[folder] = max(latest[folder] ?? 0, entry.modified)
                 parent = folder
             }
             notes[parent, default: []].append(entry)
         }
-        for key in children.keys {
-            children[key]?.sort { $0.localizedStandardCompare($1) == .orderedAscending }
+        func before(_ a: String, _ b: String) -> Bool { a.localizedStandardCompare(b) == .orderedAscending }
+        for parent in Set(children.keys).union(notes.keys) {
+            let folders = (children[parent] ?? []).sorted(by: before)
+            let files = (notes[parent] ?? []).sorted { before($0.title, $1.title) }
+            let listed = folders.map { (Item.folder($0), latest[$0] ?? 0) } + files.map { (Item.note($0), $0.modified) }
+            guard newestFirst else { items[parent] = listed.map(\.0); continue }
+            // Two things changed at the same moment keep the order above.
+            items[parent] = listed.enumerated()
+                .sorted { $0.element.1 != $1.element.1 ? $0.element.1 > $1.element.1 : $0.offset < $1.offset }
+                .map(\.element.0)
         }
+    }
+
+    /// Whether the note at `path` is somewhere in here, shown or not.
+    func lists(_ path: String) -> Bool {
+        let folder = Entry.ancestors(of: path).last ?? ""
+        return items[folder]?.contains { if case .note(let entry) = $0 { entry.path == path } else { false } } ?? false
     }
 
     enum Row: Identifiable {
         case folder(String, Int, Int)
         case note(Entry, Int)
+        /// The rest of a long folder is held back: how many, and at what depth.
+        case more(String, Int, Int)
+        /// A long folder is showing everything and can be cut short again.
+        case fewer(String, Int)
         var id: String {
             switch self {
             case .folder(let path, _, _): "folder-" + path
             case .note(let entry, _): "note-" + entry.path
+            case .more(let parent, _, _), .fewer(let parent, _): "more-" + parent
             }
         }
     }
 
-    func rows(expanded: Set<String>, parent: String = "", depth: Int = 0) -> [Row] {
+    /// The rows on show. With a `limit`, a folder lists that many and says how
+    /// many it holds back, unless it is in `whole`. A list one over the limit is
+    /// shown whole: a row saying one more would take the room of the one. The
+    /// thing at `keep` is listed even past the limit, so the note being read
+    /// can always be found.
+    func rows(expanded: Set<String>, whole: Set<String> = [], limit: Int? = nil, keep: String? = nil,
+              parent: String = "", depth: Int = 0) -> [Row] {
+        let all = items[parent] ?? []
+        var listed = all
+        let long = limit.map { all.count > $0 + 1 } ?? false
+        if long, let limit, !whole.contains(parent) {
+            listed = Array(all.prefix(limit))
+            if let keep, let kept = all.dropFirst(limit).first(where: { $0.holds(keep) }) { listed.append(kept) }
+        }
         var result: [Row] = []
-        for child in children[parent] ?? [] {
-            result.append(.folder(child, depth, count[child] ?? 0))
-            if expanded.contains(child) {
-                result += rows(expanded: expanded, parent: child, depth: depth + 1)
+        for item in listed {
+            switch item {
+            case .folder(let child):
+                result.append(.folder(child, depth, count[child] ?? 0))
+                if expanded.contains(child) {
+                    result += rows(expanded: expanded, whole: whole, limit: limit, keep: keep, parent: child, depth: depth + 1)
+                }
+            case .note(let entry):
+                result.append(.note(entry, depth))
             }
         }
-        result += (notes[parent] ?? []).map { .note($0, depth) }
+        if listed.count < all.count { result.append(.more(parent, all.count - listed.count, depth)) }
+        else if long { result.append(.fewer(parent, depth)) }
         return result
     }
 }

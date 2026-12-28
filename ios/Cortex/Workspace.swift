@@ -85,11 +85,14 @@ final class Workspace {
     private(set) var revision = 0
     private(set) var entries: [Entry] = [] {
         didSet {
-            outline = Outline(entries)
+            shelf = Shelf(entries)
             revision += 1
         }
     }
-    private(set) var outline = Outline([])
+    /// What the side panel lists of those notes.
+    private(set) var shelf = Shelf()
+    /// What is in the trash, for the foot of the side panel.
+    private(set) var trashed: [Trashed] = []
     private(set) var favorites: [String] = []
     private(set) var selected: Note?
     private var sample: Sample?
@@ -123,14 +126,18 @@ final class Workspace {
     var busy = false
     private(set) var preferences = Preferences.sample
     private(set) var recent: [String] = []
-    var collapsed: Set<String> = ["recent"]
+    var collapsed: Set<String> = Workspace.folded
     var expandedFolders = Set<String>()
+    /// The long folders showing everything they hold. The top of the notes is "".
+    var wholeFolders = Set<String>()
+    /// The groups of the side panel that start closed.
+    private static let folded: Set<String> = ["recent", "vault", "trash"]
     var searchRequested = false
     var hideSidebar = false
     var query = ""
     var day = Journal.day()
     var todayPath: String { journal.path(day) }
-    var canGoBack: Bool { !history.isEmpty || underHome || (atHome && allTasks) }
+    var canGoBack: Bool { !history.isEmpty || underHome || underCalendar || (atHome && allTasks) }
     /// Home is showing every task, not only today's. Back returns to today's.
     var allTasks = false
     /// Home has the page's place. The note behind it stays loaded.
@@ -154,7 +161,7 @@ final class Workspace {
     private(set) var opening: String?
     /// The note the list should mark: the one asked for, from the moment it is
     /// asked for, and none while Home is showing.
-    var shownPath: String? { opening ?? (atHome ? nil : selected?.path) }
+    var shownPath: String? { opening ?? (atHome || atCalendar ? nil : selected?.path) }
     func recentNotes(omit: String?) -> [Entry] { Agenda.recent(entries, opened: recent + visited, omit: omit) }
     /// The computer serving this vault, as voice reaches it; nil in the sample vault.
     var voiceHost: VoiceHost? { server.map { ServerVoice(server: $0, user: journal.user.slug, collection: journal.isCollection) } }
@@ -207,6 +214,11 @@ final class Workspace {
     func useSample() throws {
         let book = try Sample.load()
         try Connection.forget()
+        show(book)
+    }
+
+    /// Opens a vault kept on the phone.
+    func show(_ book: Sample) {
         server = nil
         sample = book
         preferences = .sample
@@ -228,6 +240,13 @@ final class Workspace {
         history = []
         atHome = false
         underHome = false
+        atCalendar = false
+        underCalendar = false
+        datebook = Datebook()
+        calendarProblem = nil
+        calendarAnchor = nil
+        calendarDay = Journal.day()
+        calendarMonth = Datebook.month(calendarDay)
         brief = nil
         agenda = nil
         agendaProblem = nil
@@ -237,7 +256,9 @@ final class Workspace {
         readingAnchors = [:]
         libraryAnchor = nil
         expandedFolders = []
-        collapsed = ["recent"]
+        wholeFolders = []
+        trashed = []
+        collapsed = Workspace.folded
         recent = []
         hideSidebar = false
         searchRequested = false
@@ -260,7 +281,9 @@ final class Workspace {
         async let list: [Entry] = host.call("list_notes")
         async let stars: [String] = host.call("get_favorites")
         async let settings = host.configuration()
+        async let bin: [Trashed]? = try? host.call("list_trash")
         let (notes, paths, (daily, prefs)) = try await (list, stars, settings)
+        let binned = await bin ?? []
         let switching = connecting || server?.vaultID != host.vaultID
         let path = switching ? nil : selected?.path
         let next = notes.first { $0.path == path } ?? notes.first { $0.path == daily.path(day) }
@@ -282,6 +305,7 @@ final class Workspace {
         sample = nil
         name = vault
         entries = notes
+        trashed = Trashed.newestFirst(binned)
         favorites = paths
         preferences = prefs
         journal = daily
@@ -289,7 +313,7 @@ final class Workspace {
         if switching || path != detail?.path { revealSelection() }
         // A vault opens on Home, as it does on the desktop.
         if switching { showHome() }
-        if detail == nil && !atHome { reading = false; hideSidebar = false }
+        if detail == nil && !atHome && !atCalendar { reading = false; hideSidebar = false }
         if let readFailure { error = readFailure }
     }
 
@@ -298,7 +322,8 @@ final class Workspace {
         recent.removeAll { $0 == path }
         recent.insert(path, at: 0)
         recent = Array(recent.prefix(10))
-        if path != todayPath { expandedFolders.formUnion(Entry.ancestors(of: path)) }
+        // A collection's row is marked by its collection's line, which has nothing to open.
+        if path != todayPath, Shelf.collection(of: path) == nil { expandedFolders.formUnion(Entry.ancestors(of: path)) }
     }
 
     func search(_ text: String) async throws -> [Entry] {
@@ -315,15 +340,16 @@ final class Workspace {
         return note
     }
 
-    func open(_ path: String, linked: Bool = false, fromHome: Bool = false) async throws {
+    func open(_ path: String, linked: Bool = false, fromHome: Bool = false, fromCalendar: Bool = false) async throws {
         opening = path
         // Put down with the note, in one change, or alone when it could not be read.
         defer { if opening == path { opening = nil } }
         let note = try await read(path)
-        if linked, !atHome, let previous = selected?.path, previous != path { history.append(previous) }
+        if linked, !atHome, !atCalendar, let previous = selected?.path, previous != path { history.append(previous) }
         if !linked { history = [] }
-        if !linked { underHome = fromHome }
+        if !linked { underHome = fromHome; underCalendar = fromCalendar }
         atHome = false
+        atCalendar = false
         selected = note
         revealSelection()
         reading = true
@@ -343,8 +369,10 @@ final class Workspace {
     func back() async throws {
         if atHome, allTasks { allTasks = false; return }
         guard let previous = history.last else {
-            // A task opened from the whole list goes back to the whole list.
-            if underHome { let all = allTasks; showHome(); allTasks = all } else { reading = false }
+            // A task opened from the whole list goes back to the whole list,
+            // and a thing opened from a day goes back to that day.
+            if underCalendar { showCalendar(on: calendarDay) }
+            else if underHome { let all = allTasks; showHome(); allTasks = all } else { reading = false }
             return
         }
         opening = previous
@@ -359,9 +387,11 @@ final class Workspace {
         return ordered.filter { sample?.notes[$0.path]?.body.contains("[[\(note.title)]]") == true }
     }
 
-    func today() async throws {
+    /// Opens today's note, starting it when there is none. From the
+    /// calendar, Back returns to the day it was opened from.
+    func today(fromCalendar: Bool = false) async throws {
         day = Journal.day()
-        if entries.contains(where: { $0.path == todayPath }) { return try await open(todayPath) }
+        if entries.contains(where: { $0.path == todayPath }) { return try await open(todayPath, fromCalendar: fromCalendar) }
         let note: Note
         if let server {
             let result = try await server.openDay(journal, date: day)
@@ -369,6 +399,7 @@ final class Workspace {
             if !result.created {
                 showSaved(note)
                 history = []
+                underCalendar = fromCalendar
                 return
             }
         } else {
@@ -379,6 +410,7 @@ final class Workspace {
         }
         showSaved(note)
         history = []
+        underCalendar = fromCalendar
         edit(note)
     }
 
@@ -510,12 +542,104 @@ final class Workspace {
         return data
     }
 
+    // MARK: Calendar
+
+    /// The calendar has the page's place. The note behind it stays loaded.
+    private(set) var atCalendar = false
+    /// The note showing was opened from a day, so Back returns to that day.
+    private var underCalendar = false
+    /// What has been read of the vault's days.
+    private(set) var datebook = Datebook()
+    /// The day picked and the month on show. They stay while a note opened
+    /// from the day is read, and when the phone is opened or closed.
+    private(set) var calendarDay = Journal.day()
+    private(set) var calendarMonth = Datebook.month(Journal.day())
+    private(set) var calendarProblem: String?
+    /// What was at the top of the calendar's list when it was left.
+    var calendarAnchor: String?
+    /// How many readings are under way.
+    private(set) var calendarReading = 0
+    /// Where a day's journal note is kept.
+    func journalPath(_ day: String) -> String { journal.path(day) }
+
+    /// Shows the calendar: on today, or on the day it was left at.
+    func showCalendar(on day: String? = nil) {
+        // The toolbar's button starts the calendar at its top; Back returns to where it was.
+        if day == nil { calendarAnchor = nil }
+        let day = day ?? Journal.day()
+        calendarDay = day
+        calendarMonth = Datebook.month(day)
+        atCalendar = true
+        underCalendar = false
+        atHome = false
+        underHome = false
+        allTasks = false
+        history = []
+        reading = true
+    }
+
+    func pick(_ day: String) {
+        calendarDay = day
+        calendarMonth = Datebook.month(day)
+    }
+
+    func turnMonth(by months: Int) {
+        calendarMonth = Datebook.step(calendarMonth, by: months)
+        calendarDay = Datebook.landing(in: calendarMonth, today: Journal.day())
+    }
+
+    /// Reads the month on show and the one either side. The calendar keeps
+    /// what it had until they arrive, and when they do not.
+    func loadCalendar() async {
+        let span = Datebook.window(around: calendarMonth)
+        let today = Journal.day()
+        let vault = server?.vaultID
+        calendarReading += 1
+        defer { calendarReading -= 1 }
+        do {
+            let answer: DatedSpan
+            if let server {
+                answer = try await server.call("read_calendar", ["from": span.from, "to": span.to, "today": today], timeout: 30)
+                guard self.server?.vaultID == vault else { return }
+            } else if let sample {
+                answer = Datebook.local(notes: Array(sample.notes.values), tasks: sample.brief(today: today).queue, from: span.from, to: span.to)
+            } else { return }
+            datebook.take(answer)
+            calendarProblem = nil
+        } catch is CancellationError {
+        } catch {
+            if Task.isCancelled { return }
+            calendarProblem = error.localizedDescription
+        }
+    }
+
+    /// Reads the notes again and then the calendar, saying what went wrong in the calendar's own place.
+    func refreshCalendar() async {
+        let (vault, day, month) = (server?.vaultID, calendarDay, calendarMonth)
+        if server != nil, let problem = await attempt({ try await refresh() }) {
+            calendarProblem = problem
+            return
+        }
+        // A computer started again opens on Home. This was asked for from the
+        // calendar, so the calendar is what it returns to, on the same month.
+        if server?.vaultID != vault, !atCalendar {
+            showCalendar(on: day)
+            calendarMonth = month
+        }
+        await loadCalendar()
+    }
+
+    /// Opens a thing from the day it is on.
+    func visit(_ item: DayItem) async throws { try await open(item.path, fromCalendar: true) }
+
     // MARK: Home
 
     func showHome() {
         allTasks = false
         atHome = true
         underHome = false
+        atCalendar = false
+        underCalendar = false
         history = []
         reading = true
     }
@@ -681,11 +805,21 @@ final class Workspace {
     private func showSaved(_ note: Note) {
         entries.removeAll { $0.path == note.path }
         entries.append(note.entry(at: .now))
+        // A note opened from a day and saved is still under that day.
+        underCalendar = underCalendar && !atCalendar && selected?.path == note.path
         selected = note
         atHome = false
+        atCalendar = false
         underHome = false
         revealSelection()
         reading = true
+    }
+
+    /// Puts a note from the trash back where it was.
+    func restore(_ item: Trashed) async throws {
+        guard let server else { return }
+        try await server.send("restore_trashed", ["id": item.id])
+        try await refresh()
     }
 
     func trash(_ note: Note) async throws {
@@ -694,6 +828,7 @@ final class Workspace {
                 throw Problem("This note changed on the desktop. Refresh and review it first.")
             }
             try await server.send("delete_note", ["path": note.path])
+            if let binned: [Trashed] = try? await server.call("list_trash") { trashed = Trashed.newestFirst(binned) }
         } else {
             try updateSample {
                 $0.notes.removeValue(forKey: note.path)
@@ -704,6 +839,7 @@ final class Workspace {
         entries.removeAll { $0.path == note.path }
         favorites.removeAll { $0 == note.path }
         history = []
+        underCalendar = false
         reading = false
         selected = nil
         recent.removeAll { $0 == note.path }

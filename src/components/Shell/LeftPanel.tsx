@@ -8,7 +8,7 @@ import { NoteEntry, SearchHit, AgentBranch, TrashEntry } from "../../lib/command
 import { commands } from "../../lib/commands";
 import { capabilities } from "../../lib/host";
 import {
-  buildTree, buildCollectionNodes, attachCollections, flattenTree, displayTitle, folderNotePath,
+  buildTree, buildCollectionNodes, attachCollections, flattenTree, displayTitle, folderNotePath, withoutJournalDays,
   ExplorerSort, SORT_FIELDS, TreeNode,
 } from "../../lib/fileTree";
 import { useDropTarget } from "../../hooks/usePointerDrag";
@@ -23,7 +23,7 @@ import { folderLabel, withoutTemplates, noteName } from "../../lib/results";
 import { Kbd } from "./Kbd";
 import {
   CloseIcon, StarFilledIcon, PlusIcon, SearchIcon, GraphIcon, GearIcon, ChevronRightIcon,
-  FolderPlusIcon, FileIcon, DatabaseIcon, TrashIcon, PackageIcon, SortIcon,
+  FolderPlusIcon, FileIcon, DatabaseIcon, TrashIcon, PackageIcon, SortIcon, CalendarIcon,
 } from "./icons";
 import styles from "./LeftPanel.module.css";
 // The sort menu borrows the context menu's look, so every popover in the tree matches.
@@ -49,6 +49,9 @@ interface Props {
   onToggleFavorite: (path: string) => void;
   isFavorite: (path: string) => boolean;
   onOpenGraph: () => void;
+  /** The calendar of the whole vault, and whether it is the page on show. */
+  onOpenCalendar?: () => void;
+  calendarOpen?: boolean;
   onNewFromTemplate: (templateName: string) => void;
   onNewCollection: () => void;
   onOpenCollection: (name: string) => void;
@@ -84,7 +87,7 @@ const SECTION_DEFAULT_OPEN: Record<SectionId, boolean> = {
 export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
   notes, dirs, recent, explorerSort, onSetExplorerSort,
   selectedPath, agentBranches, favorites,
-  onSelect, onNewNote, onDeleteNote, onTurnIntoDatabase, onToggleFavorite, isFavorite, onOpenGraph,
+  onSelect, onNewNote, onDeleteNote, onTurnIntoDatabase, onToggleFavorite, isFavorite, onOpenGraph, onOpenCalendar, calendarOpen,
   onNewFromTemplate, onNewCollection, onOpenCollection, onOpenSettings, onOpenMarketplace,
   onApplyBranch, onDiscardBranch, onRefresh,
   trash, onRestoreTrashed, onDeleteTrashed, onEmptyTrash,
@@ -257,14 +260,16 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
 
   // One tree: folders, then the collections that live at each level (by their
   // page's `parent:`, top level otherwise), then notes. Rows never appear.
-  // Top-level collections already listed under Databases are left out, so a
-  // database is listed once; ones nested in a notes folder stay with it.
+  // Top-level collections already listed under Collections are left out, so a
+  // collection is listed once; ones nested in a notes folder stay with it.
+  // The days' notes are left to the calendar, which finds them by date.
+  const listed = useMemo(() => withoutJournalDays(notes, dirs), [notes, dirs]);
   const notesTree = useMemo(() => {
     const { roots, underFolder } = buildCollectionNodes(notes);
-    const listed = new Set(dashboards.map((n) => n.path));
-    const here = roots.filter((c) => !listed.has(c.path));
-    return attachCollections(buildTree(notes, "notes/", dirs, explorerSort), here, underFolder);
-  }, [notes, dirs, explorerSort, dashboards]);
+    const above = new Set(dashboards.map((n) => n.path));
+    const here = roots.filter((c) => !above.has(c.path));
+    return attachCollections(buildTree(listed.notes, "notes/", listed.dirs, explorerSort), here, underFolder);
+  }, [notes, listed, explorerSort, dashboards]);
   const templateTree = useMemo(() => buildTree(notes, "templates/", [], explorerSort), [notes, explorerSort]);
   // Recent notes that still exist, in order — a renamed or trashed one drops out.
   const recentNotes = useMemo(() => {
@@ -336,7 +341,7 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
     ...treeActions, onNewFolderRequest: () => {}, newFolderIn: null,
   }), [treeActions]);
 
-  const notesCount = useMemo(() => notes.filter((n) => n.path.startsWith("notes/")).length, [notes]);
+  const notesCount = useMemo(() => listed.notes.filter((n) => n.path.startsWith("notes/")).length, [listed]);
   // The section counts what it shows: notes plus the collections left in its tree.
   const treeCollectionCount = useMemo(() => {
     const walk = (nodes: TreeNode[]): number =>
@@ -372,7 +377,8 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
     setGettingStartedDismissed(true);
   }, []);
 
-  const showGettingStarted = notesCount <= 1 && !gettingStartedDismissed;
+  // Counted with the days' notes: somebody who has kept a journal has started.
+  const showGettingStarted = notes.filter((n) => n.path.startsWith("notes/")).length <= 1 && !gettingStartedDismissed;
   const gettingStartedSteps = useMemo<GettingStartedStep[]>(() => [
     { id: "gs:new",      label: "Create your first note",     hint: shortcutFor("new-note"),        run: () => onNewNote() },
     { id: "gs:palette",  label: "Open the command palette",   hint: shortcutFor("command-palette"), run: openCommandPalette },
@@ -436,7 +442,7 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
     }
 
     if (dashboards.length > 0) {
-      const pid = section("databases", "Databases");
+      const pid = section("databases", "Collections");
       if (pid) for (const note of dashboards) {
         out.push({ id: `db:${note.path}`, kind: "note", label: displayTitle(note), depth: 1, parentId: pid, path: note.path, folder: dirOf(note.path) });
       }
@@ -701,7 +707,7 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
             )}
 
             {dashboards.length > 0 && (
-              <Section {...sectionProps("databases")} label="Databases" count={dashboards.length}>
+              <Section {...sectionProps("databases")} label="Collections" count={dashboards.length}>
                 {dashboards.map((note) => (
                   <LeafRow
                     key={note.path}
@@ -873,6 +879,17 @@ export const LeftPanel = forwardRef<LeftPanelHandle, Props>(function LeftPanel({
 
       {/* ── Footer (under the change log) ───────────────────────── */}
       <div className={styles.footer}>
+        {onOpenCalendar && (
+          <button
+            className={`${styles.footerBtn} ${calendarOpen ? styles.footerBtnOn : ""}`}
+            onClick={onOpenCalendar}
+            aria-current={calendarOpen ? "page" : undefined}
+            title={`Calendar (${shortcutFor("calendar")}): everything in the vault with a date, day by day`}
+          >
+            <CalendarIcon size={15} />
+            <span>Calendar</span>
+          </button>
+        )}
         {onOpenMarketplace && (
           <button
             className={styles.footerBtn}

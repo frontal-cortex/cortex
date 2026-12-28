@@ -891,7 +891,39 @@ export interface Embed {
   shield: boolean;
 }
 
+/** One thing on one day of the vault's calendar (`cortex_core::calendar::Item`). */
+export interface CalendarItem {
+  /** The note or row to open, vault-relative. */
+  path: string;
+  title: string;
+  /** What it is filed under: a collection's title, "Journal", "Notes" or "Tasks". */
+  group: string;
+  /** The collection's folder name, for a row. */
+  collection: string | null;
+  kind: "row" | "note" | "journal" | "task";
+  /** Why it is on this day: "Logged", "Visit on", "Due". Never empty. */
+  labels: string[];
+  /** For a range that covers this day, where it starts and ends (YYYY-MM-DD). */
+  start: string | null;
+  end: string | null;
+}
+
+export interface CalendarDay {
+  date: string;
+  items: CalendarItem[];
+}
+
+/** Everything dated in a span of days. Only days that hold something are listed, earliest first. */
+export interface VaultCalendar {
+  from: string;
+  to: string;
+  days: CalendarDay[];
+}
+
 export const commands = {
+  /** What belongs to each day from `from` to `to` (YYYY-MM-DD, both included, at most 400 days).
+   *  `today` is the viewer's date; open tasks are read at it and left out without it. */
+  readCalendar: (from: string, to: string, today?: string) => invoke<VaultCalendar>("read_calendar", { from, to, today }),
   recentCompletions: (vault: string) => invoke<Array<import("./finish").UndoEntry & {title:string}>>("recent_completions", {vault}),
   finishCommitment: (job: import("./finish").FinishRequest) => invoke<import("./finish").FinishReceipt>("finish_commitment", job),
   appendCapture: (capture: Record<string, unknown>) => invoke<string>("append_capture", capture),

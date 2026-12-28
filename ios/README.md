@@ -5,8 +5,8 @@ This SwiftUI client uses [Cortex Serve](../docs/SERVE.md). The desktop holds the
 ## Try it
 
 1. Open [Cortex.xcodeproj](Cortex.xcodeproj) in Xcode 27.1 or later. Select the **Cortex** scheme and the iPhone Duo simulator. For a physical phone, choose your development team under Signing & Capabilities and use a bundle identifier available to that team.
-2. Run the app. It opens on [Home](#home) in the **Sample vault**, an editable local notebook. Changes to it stay on the phone and never upload. Tap **Today** for the journal, the square and pencil for a new note, or the star to mark a favorite.
-3. On the outer screen, tap the sidebar icon for Recent, Favorites and the notes tree. Choose a note to open it. Unfold for a side-by-side library and reader when there is enough room. Tap the pencil to edit in place. The active line reveals its Markdown markers. The keyboard hides the sidebar on a fully open Duo and the draft and caret follow you between screens. Tap the check mark to save changes or the cross to cancel and return to the reader; both are in the toolbar on the right, with every other control.
+2. Run the app. It opens on [Home](#home) in the **Sample vault**, an editable local notebook. Changes to it stay on the phone and never upload. Tap **Today** for the [calendar](#calendar), which opens on today with today’s journal note first, the square and pencil for a new note, or the star to mark a favorite.
+3. On the outer screen, tap the sidebar icon for the list of what is in the vault. Choose a note to open it. Unfold for a side-by-side library and reader when there is enough room. Tap the pencil to edit in place. The active line reveals its Markdown markers. The keyboard hides the sidebar on a fully open Duo and the draft and caret follow you between screens. Tap the check mark to save changes or the cross to cancel and return to the reader; both are in the toolbar on the right, with every other control.
 
 ## Appearance and layout
 
@@ -20,6 +20,19 @@ The [iPhone Duo design guidelines](https://developer.apple.com/design/human-inte
 2. With both devices on the same tailnet, tap the vault name and choose **Connect to desktop** (the same button ends the sample vault’s list of notes), then enter the HTTPS address from the host. Enter a pairing code only if the host requires it. The app uses Serve’s existing Tailscale identity and optional token header. The simulator also accepts HTTP on 127.0.0.1 for local testing.
 3. The address and code are stored together in this device’s Keychain. **More** (⋯) in the toolbar is always there and holds **Refresh**, **Appearance**, **Assistant** and **Connect to desktop**, which reads **Server** once connected; on a note it also has sharing, copying and the trash. Pressing the vault’s name at the top of the list opens the same server sheet. **Server → Disconnect and open sample vault** removes the saved connection. Pull down to refresh the library or reader. The app also refreshes on return to the foreground when neither the editor nor the connection sheet is open.
 
+## The list
+
+The side panel is not the vault's folders written out. Nothing moves on disk; the list only chooses what to show, top to bottom:
+
+- **Home** and **Today**, then **Favorites** in the order you starred them.
+- **Collections**, one line each with how many rows it holds. The line opens the collection's page; its rows are never listed. A collection whose page names another as its `parent:` sits under it. One with no page of its own opens in place to list its rows.
+- **Recent**: the last five notes you opened.
+- **Notes**: the notes written as notes and the folders they are in, newest first, a folder counting as its newest note. A folder lists seven and then **Show n more**; **Show fewer** cuts it short again. The note being read is always listed.
+- **Vault files**: templates and the files at the top of the vault (`AGENTS.md`, `VAULT.md`), closed until asked for.
+- **Trash**, when there is something in it. Pressing a note puts it back.
+
+A day's journal note is not in the list. It is on the calendar, on its day.
+
 ## Home
 
 The app opens on **Home**, as the desktop does: the date and a greeting, the task to do next, up to three more under **Also on your list**, and the notes opened last. The house in the toolbar and the **Home** row at the top of the list return to it.
@@ -32,6 +45,17 @@ The app opens on **Home**, as the desktop does: the date and a greeting, the tas
 - Tap a task’s title to read its note. **Back** returns to where you opened it from. While there is somewhere to go back to, **Back** takes the place of the sidebar button; **Search** still shows the list.
 
 The weekly review, snoozing for longer, hidden tasks and briefing settings are on the desktop and in the browser.
+
+## Calendar
+
+**Today** in the toolbar (the calendar icon) and the **Today** row of the list open the calendar on today. It is the desktop’s [calendar](../docs/calendar.md) fitted to the phone: one month, and under it everything in the vault that belongs to the picked day.
+
+- **A mark for each thing.** Each day of the month carries a dot for each thing on it, in the colour of what it is filed under: up to four, or three and a plus when the day holds more. The journal’s dot is in the accent colour, each collection keeps one colour in every month, a loose note’s is grey and a task’s is a ring. Today has a ring around its number and the picked day is filled. **In December 2026** under the month names the colours and counts what the month holds.
+- **A day’s things** are listed under what they are filed under, each with why it is there: “Logged”, “Created”, the name of the date property that names the day (“Found on”, “Due”), or a range with both its ends. A tracker’s row that is named for its own date reads “Entry for 27 Dec” with its first figures under it. A task dated to a day that has passed says it is overdue.
+- **Today’s note is first on today.** **Today’s note** opens it and **Start today’s note** creates it from the journal template and opens the editor, as the Today button did before. Another day’s journal note leads that day in the same way.
+- **Moving about.** The arrows above the month, or a swipe across it, turn the month. **Today** beside them returns to today, as the toolbar’s button does from anywhere. Tap anything to read it; **Back** in the toolbar returns to the same day and month, with the list where you left it.
+- **Both displays.** Closed, the month and the day’s list are one column. Open, the calendar has the page beside the list of notes: the month and its summary on the left and the picked day’s list on the right, each scrolling on its own. Folding keeps the day. At the largest text sizes the two are one column on both displays.
+- A day or a month with nothing dated says so. If the desktop cannot be reached the calendar says what went wrong where the day’s list is, keeps what it had already read, and offers **Try again**. Pull down to read it again.
 
 ## Capture
 
@@ -85,7 +109,7 @@ A page shows the views written in it, drawn by the phone from what the desktop w
 
 The Xcode project is checked in. After changing the target structure, regenerate it with `cd ios && xcodegen generate`. The app targets iOS 26+. The project has no third-party Swift dependencies.
 
-Run the model tests from the repository root with `swift test --package-path ios`. To include the tests that talk to a server (the notes, and a collection’s views, new rows and properties) on macOS, run the following commands.
+Run the model tests from the repository root with `swift test --package-path ios`. To include the tests that talk to a server (the notes, the calendar, and a collection’s views, new rows and properties) on macOS, run the following commands.
 
 ```sh
 npm ci --legacy-peer-deps
