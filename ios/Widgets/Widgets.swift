@@ -15,7 +15,6 @@ struct CortexWidgets: WidgetBundle {
         CaptureWidget()
         TodayWidget()
         TrioWidget()
-        PocketWidget()
         TalkWidget()
         TypeWidget()
         TalkControl()
@@ -50,24 +49,31 @@ struct Counting: TimelineProvider {
 
 // ── The Home Screen ─────────────────────────────────────────────────────────
 //
-// Five to choose between. Each opens the app straight into a capture. A
-// widget cannot make itself see-through: iOS draws a solid plate behind one
-// unless the Home Screen itself is set to Clear or Tinted (hold the Home
-// Screen, Edit, Customize), and then it draws every widget on glass. So each
+// Five to choose between: Capture in two sizes, Today, Three buttons and
+// Talk. Each opens the app straight into a capture. A widget cannot make
+// itself see-through: iOS draws a solid plate behind one unless the Home
+// Screen itself is set to Clear or Tinted (hold the Home Screen, Edit,
+// Customize), and then it draws every widget on glass. So each
 // of these is drawn twice: in the app's colours, and plainly for glass, where
 // Today, Three buttons and Talk put nothing behind their words at all.
 
 /// Three tiles across one row: a wide one for the microphone, and beside it
-/// one for typing over one for a photo. On the Lock Screen it is a circle or
-/// a line that opens the microphone.
+/// one for typing over one for a photo. As a square it is the microphone with
+/// typing and a photo under it. On the Lock Screen it is a circle or a line
+/// that opens the microphone.
+///
+/// A kind keeps every size it was ever offered in. A widget already on
+/// someone's Home Screen asks for its own kind and size for good, and if that
+/// size is gone it is left with nothing on it and the phone's request fails
+/// (this kind began as a square, and dropping the square did exactly that).
 struct CaptureWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "com.cortex.duo.capture", provider: Counting()) { entry in
             CaptureFace(entry: entry, mode: .talk)
         }
         .configurationDisplayName("Capture")
-        .description("Talk, type or take a photo: each tile opens Cortex straight into the capture.")
-        .supportedFamilies([.systemMedium, .accessoryCircular, .accessoryRectangular])
+        .description("Talk, type or take a photo: each opens Cortex straight into the capture. A square, or a row wide.")
+        .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular])
         // The tiles are the widget: they go to its edge, with their own gap.
         .contentMarginsDisabled()
     }
@@ -95,19 +101,6 @@ struct TrioWidget: Widget {
         .configurationDisplayName("Three buttons")
         .description("Talk, Type and Photo, side by side. The quietest of the row-wide ones.")
         .supportedFamilies([.systemMedium])
-        .contentMarginsDisabled()
-    }
-}
-
-/// A square: the microphone, with typing and a photo under it.
-struct PocketWidget: Widget {
-    var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "com.cortex.duo.pocket", provider: Counting()) { entry in
-            Face(entry: entry) { PocketFace(entry: entry) }
-        }
-        .configurationDisplayName("Capture, small")
-        .description("A square. Press it to talk; the two buttons type or take a photo.")
-        .supportedFamilies([.systemSmall])
         .contentMarginsDisabled()
     }
 }
@@ -225,6 +218,8 @@ struct CaptureFace: View {
             .accessibilityValue(entry.line ?? "")
             .widgetURL(Door.url(mode))
             .containerBackground(.fill.tertiary, for: .widget)
+        case .systemSmall:
+            Face(entry: entry) { PocketFace(entry: entry) }
         default:
             Face(entry: entry) { Tiles(entry: entry) }
         }
@@ -384,8 +379,8 @@ private struct TrioFace: View {
     }
 }
 
-/// Capture, small: the square opens the microphone, and two buttons under
-/// its name type or take a photo. A square takes buttons, not links.
+/// Capture as a square: the square opens the microphone, and two buttons
+/// under its name type or take a photo. A square takes buttons, not links.
 private struct PocketFace: View {
     let entry: Waiting
     @Environment(\.ink) private var ink

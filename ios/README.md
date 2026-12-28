@@ -118,10 +118,9 @@ There are three ways in from outside the app. Each ends where a capture made in 
 ### Widgets and controls
 
 - **On the Home Screen** there are five to choose between, in the widget gallery under Cortex. Each opens the app straight into a capture, and each says how many captures are waiting to be sent.
-  - **Capture**, a row wide: a tile for **Talk to Cortex**, and beside it **Type** over **Photo**.
+  - **Capture**, in two sizes. A row wide: a tile for **Talk to Cortex**, and beside it **Type** over **Photo**. A square: press it to talk, or one of its two buttons to type or take a photo.
   - **Today**, a row wide: the day, and under it a line to write on with the microphone and the camera beside it.
   - **Three buttons**, a row wide: Talk, Type and Photo as three round buttons and nothing else.
-  - **Capture, small**, a square: press it to talk, or one of its two buttons to type or take a photo.
   - **Talk**, a square that is only the microphone.
 - **Talk** opens with the microphone open, **Type** on the text field, and **Photo** on the text field with the camera up, so the photo can be given a line.
 - **See-through.** A widget cannot make itself transparent: iOS puts a solid plate behind each one. Hold the Home Screen, then **Edit** → **Customize** → **Clear** (or **Tinted**), and iOS draws every icon and widget on glass. All five are drawn for that; Today, Three buttons and the two squares put nothing of their own behind their words, so they are the most see-through.
