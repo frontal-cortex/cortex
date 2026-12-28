@@ -25,6 +25,7 @@
 		7959264B11F1E0A4168F9066 /* OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = 9231CC7CC66F7944F327AE34 /* OFL.txt */; };
 		7F299328BAE9E715D3447553 /* Datebook.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37F7AD30188C06850E15FBC0 /* Datebook.swift */; };
 		8147E83A84101E850BF5C73F /* Ysabeau-VF.ttf in Resources */ = {isa = PBXBuildFile; fileRef = B5BC8F3AE414E07684AD0EA2 /* Ysabeau-VF.ttf */; };
+		8937B0087D25D85AB9194966 /* SavingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 845D5B6474290287F604D55A /* SavingTests.swift */; };
 		9C5BE87CE0ACFF676D6F0F18 /* Plot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1ADA41DA2F268829EEF7B6CE /* Plot.swift */; };
 		9FC345D941212FA7F64FD623 /* Inline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C807BDC4A20279F88E9B7AA /* Inline.swift */; };
 		A09626F69217C0FD6B9AA430 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = E23EFD6E4EA4E72ED1B2E415 /* Theme.swift */; };
@@ -76,6 +77,7 @@
 		7A0BEB2BFF9031F491BBF847 /* ShelfTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShelfTests.swift; sourceTree = "<group>"; };
 		7AD1B8C1DAE3B05777AFA198 /* Reminders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Reminders.swift; sourceTree = "<group>"; };
 		7BAD6E0A245A1B8C4DB12527 /* Sheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sheets.swift; sourceTree = "<group>"; };
+		845D5B6474290287F604D55A /* SavingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavingTests.swift; sourceTree = "<group>"; };
 		87E32E3EEA041B934BBFDBDF /* HomeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeTests.swift; sourceTree = "<group>"; };
 		8C74EC905F4339A0A4E3AABF /* Ysabeau-Italic-VF.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Ysabeau-Italic-VF.ttf"; sourceTree = "<group>"; };
 		9231CC7CC66F7944F327AE34 /* OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = OFL.txt; sourceTree = "<group>"; };
@@ -161,6 +163,7 @@
 				B14F61138F237F9266A67B39 /* DatabaseTests.swift */,
 				87E32E3EEA041B934BBFDBDF /* HomeTests.swift */,
 				60B6513D95F9794E101F4291 /* ReminderTests.swift */,
+				845D5B6474290287F604D55A /* SavingTests.swift */,
 				7A0BEB2BFF9031F491BBF847 /* ShelfTests.swift */,
 				AE61FA09267BABCDE1E22C27 /* VoiceTests.swift */,
 			);
@@ -304,6 +307,7 @@
 				1B84379D157A1EA2551D8A07 /* DatabaseTests.swift in Sources */,
 				4001B32870EFA331F3CF6307 /* HomeTests.swift in Sources */,
 				A64167669E8B1862A9A004E7 /* ReminderTests.swift in Sources */,
+				8937B0087D25D85AB9194966 /* SavingTests.swift in Sources */,
 				6116785BE99D4EC7B8D660D9 /* ShelfTests.swift in Sources */,
 				B732748632EF684358EB0623 /* VoiceTests.swift in Sources */,
 			);
