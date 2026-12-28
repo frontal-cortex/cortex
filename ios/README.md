@@ -155,7 +155,7 @@ A page shows the views written in it, drawn by the phone from what the desktop w
 
 - The desktop must be reachable to change hosted notes, and to read one that is not in the [copy on the phone](#away-from-the-desktop). Save is explicit. If a save fails, the editor stays open so you can retry or copy your text. Unsaved drafts are in memory and do not survive app termination.
 - Editing preserves the note’s other frontmatter. Serve checks the vault ID on each note operation. Switching or reopening a vault invalidates the previous ID, even when two folders share a name. The client re-reads the original note before saving, and the desktop then writes only if the note is still the one that read came from, checking and writing as one step. An edit made on the desktop is never written over, whenever it lands: the save is refused, your draft stays in the editor, and you can copy it or save it as a new note. A desktop too old to send versions is written to as before, with only the re-read.
-- Search, journal templates, favorites, wiki links, backlinks, and Trash use the desktop commands. Restore deleted hosted notes on the desktop. Git commits and sync remain host operations.
+- Search, journal templates, favorites, wiki links, backlinks, and Trash use the desktop commands. A deleted note is put back from **Trash** in the list. Git commits and sync remain host operations.
 - The reader supports common inline Markdown, headings, lists, quotes, callouts, fenced code, checkboxes, Markdown tables, columns, buttons and database views. Use the desktop for the other blocks, for arranging views, for proposals and other advanced features.
 
 ## Development
