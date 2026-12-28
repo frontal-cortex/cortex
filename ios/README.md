@@ -117,7 +117,15 @@ There are three ways in from outside the app. Each ends where a capture made in 
 
 ### Widgets and controls
 
-- **Capture**, on the Home Screen, takes one whole row. It has three tiles, and each opens the app straight into its own capture: **Talk to Cortex** with the microphone open, **Type** on the text field, and **Photo** on the text field with the camera up, so the photo can be given a line. Under **Talk to Cortex** it says how many captures are waiting to be sent.
+- **On the Home Screen** there are five to choose between, in the widget gallery under Cortex. Each opens the app straight into a capture, and each says how many captures are waiting to be sent.
+  - **Capture**, a row wide: a tile for **Talk to Cortex**, and beside it **Type** over **Photo**.
+  - **Today**, a row wide: the day, and under it a line to write on with the microphone and the camera beside it.
+  - **Three buttons**, a row wide: Talk, Type and Photo as three round buttons and nothing else.
+  - **Capture, small**, a square: press it to talk, or one of its two buttons to type or take a photo.
+  - **Talk**, a square that is only the microphone.
+- **Talk** opens with the microphone open, **Type** on the text field, and **Photo** on the text field with the camera up, so the photo can be given a line.
+- **See-through.** A widget cannot make itself transparent: iOS puts a solid plate behind each one. Hold the Home Screen, then **Edit** → **Customize** → **Clear** (or **Tinted**), and iOS draws every icon and widget on glass. All five are drawn for that; Today, Three buttons and the two squares put nothing of their own behind their words, so they are the most see-through.
+- **Sizes.** iOS has no Home Screen widget one row of icons tall. The shortest are two rows tall: a square, or a row wide.
 - **Capture** and **Type a capture**, on the Lock Screen, each as a circle or as a line. The line says how many are waiting.
 - **Talk to Cortex** and **Type to Cortex** are controls: for Control Center, the corners of the Lock Screen and the Action Button.
 - Each of these only opens the app, straight into the capture, on the sheet of a closed phone or the page of an open one. From the Lock Screen iOS asks for the phone to be unlocked first. What happens next is what the app does: with the computer away, what you say or type is kept on the phone.

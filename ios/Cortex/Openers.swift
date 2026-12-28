@@ -28,3 +28,15 @@ struct TypeIntent: AppIntent {
         return .result()
     }
 }
+
+/// Opens the app on the text field of a capture, with the camera up.
+struct PhotoIntent: AppIntent {
+    static let title: LocalizedStringResource = "Photo to Cortex"
+    static let description = IntentDescription("Opens Cortex with the camera up, ready for a photo and a line to go with it.")
+    static let supportedModes: IntentModes = .foreground
+
+    @MainActor func perform() async throws -> some IntentResult {
+        Door.shared.open(Door.url(.photo))
+        return .result()
+    }
+}
