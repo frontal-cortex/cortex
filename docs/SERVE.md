@@ -50,6 +50,136 @@ writer lock — prints the address, who can sign in and the `tailscale serve`
 command, and serves until Ctrl-C. It needs the built frontend: `npm run build`
 in a checkout, or `--dist` / `$CORTEX_DIST` pointing at one.
 
+#### Keeping it up: a login service
+
+Started from a terminal, the server ends with that terminal, with a restart of
+the machine, or with a crash, and the phone then finds nothing. `--service`
+hands the same serve to the system's own service manager, for your account
+only and without root:
+
+```sh
+cd path/to/vault
+cortex serve --service install --port 4871 --token   # the serve you would have typed, plus --service install
+cortex serve --service status                        # installed? running? address, log
+cortex serve --service remove                        # stop it and delete what install wrote
+```
+
+`--service` is a flag on `serve` rather than a command of its own because what
+it installs *is* a serve: every flag given beside `install` (`--port`,
+`--token`, `--allow`, `--terminal`, `--dist`, `--brief-at`, …) is what the
+service runs with, and the vault is the one you are in (or `--vault`).
+
+- **install** registers a LaunchAgent on macOS or a systemd user unit on Linux,
+  and starts it. It starts again at every login and whenever it exits — a
+  crash, a `kill`, a clean stop. Installing again for the same vault replaces
+  the first: the old process is stopped, then the new one started. It checks
+  for the app bundle first, and tells you if it did not come up, with the end
+  of the log.
+- **status** says whether it is installed and running (and its process ID), the
+  command it runs, the names of the variables it carries, the address it
+  serves and whether it answers there, and where the log is. Outside a vault it
+  lists every Cortex service your account has. `--json` gives the same as data.
+- **remove** stops it and deletes the service file and the log. Nothing else
+  was written, so nothing else is left.
+
+Windows has no equivalent yet; `--service` says so there.
+
+**One service per vault.** The service is named after an opaque ID made from
+the vault's path — the same ID the Linux reminders timer uses
+(`docs/background-reminders.md`) — so two vaults get two services and never
+collide. They still need a port each (`--port`), and a vault still has one
+writer: if a `cortex serve` for it is running in a terminal, the service keeps
+trying and takes over when that one stops.
+
+| | macOS | Linux |
+|---|---|---|
+| Name | `com.cortex.app.serve.<id>` | `cortex-serve-<id>.service` |
+| Service file | `~/Library/LaunchAgents/<name>.plist` | `~/.config/systemd/user/<name>` |
+| Log | `~/Library/Logs/Cortex/serve-<id>.log` | `~/.local/state/cortex/serve-<id>.log` |
+
+Both files are readable by you only. The log is appended to and not rotated;
+serve writes a few lines per start and one per scheduled briefing.
+
+**Environment.** A service does not start from your shell, so it has none of
+what your shell exports. Install carries these into it when they are set at
+install time: `PATH` (to find `tailscale`, `git` and the agent CLIs),
+`CORTEX_DIST`, `CORTEX_CLAUDE_PATH`, `CORTEX_CODEX_PATH`, `CORTEX_EMBED_MODEL`,
+`CORTEX_EMBED_REVISION`, `CORTEX_EMBED_DIM`, `CORTEX_GIT_TRANSPORT`,
+`CORTEX_GIT_USERNAME`, the library paths a build with voice needs
+(`DYLD_LIBRARY_PATH`, `DYLD_FALLBACK_LIBRARY_PATH`, `LD_LIBRARY_PATH`), on
+Linux `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `XDG_DATA_HOME`, and `HOME` when
+it is not your account's own home. Name anything else with `--env`:
+
+```sh
+cortex serve --service install --port 4871 --env TZ --env LANG=en_GB.UTF-8
+```
+
+`--env NAME` carries the value `NAME` has now, `--env NAME=VALUE` a value you
+give, and either wins over what install would have carried by itself. The
+service file always goes to your account's real home, whatever `HOME` says.
+
+A setup that used to be a wrapper script — a vault, a port, a `HOME` of its
+own for the settings and pairing code, a development build — becomes one
+command:
+
+```sh
+/path/to/cortex/target/debug/cortex --vault ~/notes-for-phone \
+  serve --service install --port 4871 --token --dist /path/to/cortex/dist \
+  --env HOME="$HOME/notes-for-phone/.home" \
+  --env DYLD_LIBRARY_PATH=/path/to/cortex/target/debug \
+  --env CORTEX_CLAUDE_PATH="$(command -v claude)"
+```
+
+**No secrets in the file or the log.** A service file is plain text that
+outlives the terminal, so install refuses a variable whose name says it is a
+secret (`…_TOKEN`, `…_KEY`, `…_PASSWORD`, `…_SECRET`), and never carries
+`CORTEX_GIT_TOKEN` or `CORTEX_OPENAI_KEY`; it tells you when one of those was
+set and left out. The pairing code is not an argument and is never printed by
+the service: the log and `status` name the file it is in (`serve.yaml` in the
+config directory the service sees) instead, and the log says "this machine's
+Tailscale login" rather than the address.
+
+**Good to know.**
+
+- The service runs the `cortex` you installed it with, at that path. After
+  moving it, install again. After rebuilding a development build, restart the
+  service (below) to run the new one.
+- "At login" means your login session. A Mac that restarts unattended needs
+  automatic login for the service to come back by itself; on Linux,
+  `loginctl enable-linger "$USER"` starts your services at boot.
+- `tailscale serve --bg` is remembered by Tailscale across restarts, so once
+  both are set up the phone's address survives a restart too.
+- macOS may ask once whether `cortex` may read a vault kept in Documents or
+  Desktop; the service has no window to ask from, so allow it from a terminal
+  `cortex serve` first.
+
+**By hand.** Everything `status` and `remove` do can be done with the service
+manager's own tools. `<name>` is in the `service` line of `status`; without
+Cortex, look for it in the folder above.
+
+```sh
+# macOS
+launchctl print gui/$(id -u)/<name>                  # state, pid, last exit code
+launchctl kickstart -k gui/$(id -u)/<name>           # restart it
+tail -f ~/Library/Logs/Cortex/serve-<id>.log
+launchctl bootout gui/$(id -u)/<name>                # stop it, until the next login…
+rm ~/Library/LaunchAgents/<name>.plist               # …and for good
+rm ~/Library/Logs/Cortex/serve-<id>.log
+```
+
+```sh
+# Linux
+systemctl --user status <name>
+systemctl --user restart <name>
+tail -f ~/.local/state/cortex/serve-<id>.log
+systemctl --user disable --now <name>                # stop it, and do not start it at login
+rm ~/.config/systemd/user/<name> ~/.local/state/cortex/serve-<id>.log
+systemctl --user daemon-reload
+```
+
+The LaunchAgent has been run on macOS. The systemd unit's text is covered by
+tests, but it has not yet been run on a Linux machine.
+
 ### Who can sign in
 
 - **Tailscale accounts** (the default). A request must come through

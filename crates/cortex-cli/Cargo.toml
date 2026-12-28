@@ -25,3 +25,7 @@ clap = { version = "4", features = ["derive", "env"] }
 chrono.workspace = true
 rmcp = { version = "3", features = ["server", "transport-io", "macros"] }
 tokio = { version = "1", features = ["rt-multi-thread", "io-std", "macros", "signal"] }
+
+# `cortex serve --service`: the account's own home and user ID, whatever $HOME says
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

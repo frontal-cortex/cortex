@@ -9,6 +9,7 @@
 
 mod mcp;
 mod serve;
+mod service;
 mod ops;
 
 use clap::{Parser, Subcommand};
@@ -309,7 +310,18 @@ enum Cmd {
     /// Serve the vault to an agent over MCP (stdio)
     Mcp,
     /// Serve the vault to your own devices as an installed web app, over Tailscale (docs/SERVE.md)
+    ///
+    /// Until Ctrl-C; or, with `--service install`, as a login service that
+    /// keeps the same serve running.
     Serve {
+        /// Keep this serve running as your own login service: `install` (with the
+        /// serve flags to run it with), `remove`, or `status`. No root; macOS and Linux
+        #[arg(long, value_enum, value_name = "ACTION")]
+        service: Option<service::Action>,
+        /// With `--service install`: a variable to carry into the service, as NAME (its
+        /// value now) or NAME=VALUE; repeat for more. Never a secret
+        #[arg(long, value_name = "NAME[=VALUE]", requires = "service")]
+        env: Vec<String>,
         /// Run read-only organizer jobs without a connected browser
         #[arg(long,value_parser=serve::parse_time)] organize_at:Option<chrono::NaiveTime>,
         /// Run read-only briefings on this host even without a browser (local HH:MM)
@@ -505,6 +517,14 @@ fn run() -> Result<()> {
     }
     if let Cmd::Packs { action: PacksCmd::Index { path, base } } = &cli.cmd {
         return packs_index(&out, path.clone(), base.clone());
+    }
+
+    // `serve --service status` outside a vault lists every service this
+    // account has, which is also how one whose vault has moved is found.
+    if let Cmd::Serve { service: Some(service::Action::Status), .. } = &cli.cmd {
+        if cli.vault.is_none() && Vault::open(None).is_err() {
+            return service::status_all(out.json);
+        }
     }
 
     let v = Vault::open(cli.vault)?;
@@ -910,8 +930,14 @@ fn run() -> Result<()> {
         Cmd::Packs { action } => packs(&v, &out, action),
         Cmd::Import { action } => import(&v, &out, action),
         Cmd::Mcp => tokio::runtime::Runtime::new()?.block_on(mcp::serve(v)),
-        Cmd::Serve { port, dist, token, allow, terminal, organize_at, brief_at, review_day } => tokio::runtime::Runtime::new()?
-            .block_on(serve::serve(v, serve::ServeArgs { port, dist, token, allow, terminal, organize_at, brief_at, review_day })),
+        Cmd::Serve { service: action, env, port, dist, token, allow, terminal, organize_at, brief_at, review_day } => {
+            let run = service::Action::Run;
+            let args = serve::ServeArgs { port, dist, token, allow, terminal, organize_at, brief_at, review_day, service: action == Some(run) };
+            match action.filter(|a| *a != run) {
+                Some(action) => service::run(out.json, &v, action, args, env),
+                None => tokio::runtime::Runtime::new()?.block_on(serve::serve(v, args)),
+            }
+        }
     }
 }
 

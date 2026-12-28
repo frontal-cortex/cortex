@@ -1025,6 +1025,7 @@ dependencies = [
  "clap",
  "cortex-app",
  "cortex-core",
+ "libc",
  "rmcp",
  "serde",
  "serde_json",

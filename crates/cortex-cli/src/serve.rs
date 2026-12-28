@@ -25,11 +25,16 @@ pub struct ServeArgs {
     pub token: bool,
     pub allow: Vec<String>,
     pub terminal: bool,
+    /// Running as the login service (`--service run`): the output is a log
+    /// file, so it never holds the pairing code or who signs in.
+    pub service: bool,
 }
+
+pub const NO_DIST: &str = "The app bundle wasn't found. Build the frontend first (npm run build), or pass --dist <dir>.";
 
 /// The built frontend: `--dist`, `$CORTEX_DIST`, or the repository's own
 /// `dist/` when running from a checkout.
-fn find_dist(explicit: Option<PathBuf>) -> Option<PathBuf> {
+pub fn find_dist(explicit: Option<PathBuf>) -> Option<PathBuf> {
     explicit
         .into_iter()
         .chain(std::env::var_os("CORTEX_DIST").map(PathBuf::from))
@@ -39,10 +44,7 @@ fn find_dist(explicit: Option<PathBuf>) -> Option<PathBuf> {
 
 pub async fn serve(vault: Vault, args: ServeArgs) -> crate::ops::Result<()> {
     let Some(dist) = find_dist(args.dist) else {
-        return Err(AppError::Other(
-            "The app bundle wasn't found. Build the frontend first (npm run build), or pass --dist <dir>.".into(),
-        )
-        .into());
+        return Err(AppError::Other(NO_DIST.into()).into());
     };
 
     let ctx = AppCtx::new(AppDirs::for_identifier(APP_IDENTIFIER));
@@ -79,24 +81,34 @@ pub async fn serve(vault: Vault, args: ServeArgs) -> crate::ops::Result<()> {
     let server = Server::start(ctx.clone(), config.clone(), host_login.clone(), Arc::new(DirAssets::new(&dist))).await?;
     let local = format!("http://127.0.0.1:{}", server.addr().port());
 
+    if args.service {
+        println!("\nStarted {}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"));
+    }
+    // Under the service this goes to a log: say where the code is, not what.
+    let pairing = if args.service {
+        format!("the `token` in {}", config_dir.join("serve.yaml").display())
+    } else {
+        config.token.clone()
+    };
     println!("Serving {} at {local}", info.name);
     println!("  app bundle  {}", dist.display());
     match config.auth {
         AuthMode::Tailscale => {
-            let who = if config.allow.is_empty() {
-                host_login.clone().map(|l| format!("{l} (this machine's Tailscale login)"))
-            } else {
-                Some(config.allow.join(", "))
+            let who = match (config.allow.is_empty(), args.service) {
+                (true, false) => host_login.clone().map(|l| format!("{l} (this machine's Tailscale login)")),
+                (true, true) => host_login.as_ref().map(|_| "this machine's Tailscale login".to_string()),
+                (false, false) => Some(config.allow.join(", ")),
+                (false, true) => Some(format!("the allow-list ({} Tailscale login(s))", config.allow.len())),
             };
             match who {
                 Some(who) => println!("  signs in    {who}"),
                 None => println!("  signs in    nobody yet — Tailscale reports no login here; pass --allow <login> or --token"),
             }
             if !config.token.is_empty() {
-                println!("  pairing     {}", config.token);
+                println!("  pairing     {pairing}");
             }
         }
-        AuthMode::Token => println!("  pairing     {}", config.token),
+        AuthMode::Token => println!("  pairing     {pairing}"),
     }
     println!("  terminal    {}", if config.terminal { "on — served devices can run a shell here" } else { "off" });
     println!();
@@ -113,7 +125,9 @@ pub async fn serve(vault: Vault, args: ServeArgs) -> crate::ops::Result<()> {
         }
         None => println!("Tailscale isn't running here. Start it, or use --token to pair devices on another network."),
     }
-    println!("\nPress Ctrl-C to stop.");
+    if !args.service {
+        println!("\nPress Ctrl-C to stop.");
+    }
 
     let schedule = args.brief_at.map(|time| {
         println!("Host briefing at {time} local time, weekly review on {}", args.review_day);
@@ -134,13 +148,30 @@ pub async fn serve(vault: Vault, args: ServeArgs) -> crate::ops::Result<()> {
             }
         })
     });
-    let _ = tokio::signal::ctrl_c().await;
+    stop_signal().await;
     if let Some(task)=organizer{task.abort();}
     if let Some(task) = schedule { task.abort(); }
     drop(server);
     let _ = cortex_app::commands::vault::close_vault(&ctx);
     println!("Stopped.");
     Ok(())
+}
+
+/// Ctrl-C, or the service manager asking it to stop: either way the vault is
+/// closed and the writer lock released before the process ends.
+async fn stop_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        if let Ok(mut asked) = signal(SignalKind::terminate()) {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = asked.recv() => {}
+            }
+            return;
+        }
+    }
+    let _ = tokio::signal::ctrl_c().await;
 }
 
 pub fn parse_time(value: &str) -> Result<chrono::NaiveTime, String> {
