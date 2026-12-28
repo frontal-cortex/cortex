@@ -3,8 +3,8 @@ import SwiftUI
 struct CortexApp: App {
     @State private var book = Workspace()
     @State private var voice = Voice(ear: Microphone.make())
-    /// What was captured while the computer was away, until it is sent.
-    @State private var outbox = Outbox(directory: Outbox.home)
+    /// What was captured while the computer was away, or from outside the app, until it is sent.
+    @State private var outbox = Outbox.shared
     @Environment(\.scenePhase) private var phase
     @AppStorage("appearance") private var appearance = Appearance.vault
 
@@ -86,6 +86,8 @@ struct Desk: View {
     @State private var errands = Errands()
     /// The computer has taken long enough over something to say so.
     @State private var slow = false
+    /// A widget, a control or a shortcut opened the app to capture something.
+    @State private var door = Door.shared
 
     /// How the panes stand now, for something that asks later than this view was drawn.
     private final class Panes { var wide = false }
@@ -204,6 +206,13 @@ struct Desk: View {
         // and on the Lock Screen, and the app goes on following it.
         .onChange(of: voice.phase) { _, phase in errands.follow(phase) }
         .task { errands.stopped = { voice.stop() } }
+        // Opened from a widget, a control or a shortcut, straight into a capture.
+        .onOpenURL { door.open($0) }
+        .onChange(of: door.wanted, initial: true) { _, mode in
+            guard let mode else { return }
+            door.wanted = nil
+            Task { await enter(mode) }
+        }
         .sheet(isPresented: $book.connecting) { Connect() }
         .alert("Cortex", isPresented: Binding(get: { book.error != nil && book.panel == nil },
                                              set: { if !$0 { book.error = nil } })) {
@@ -287,6 +296,29 @@ struct Desk: View {
                 Spacer()
                 Button("New note", systemImage: "square.and.pencil") { atRest { book.edit(nil) } }.disabled(voice.busy || book.offline)
             }
+        }
+    }
+
+    /// Goes straight to a capture asked for from outside: the microphone, as the
+    /// capture button opens it, or the text field. The vault is opened first,
+    /// since a capture is for the computer the phone is paired with; one that
+    /// answers at once is waited for, so that what is captured goes straight to
+    /// it, and one that does not is not: the capture is then kept on the phone.
+    private func enter(_ mode: Door.Mode) async {
+        let asked = Date.now
+        while (book.server == nil && book.name.isEmpty) || (book.checking && Date.now.timeIntervalSince(asked) < 2) {
+            try? await Task.sleep(for: .milliseconds(50))
+            if Date.now.timeIntervalSince(asked) > 10 { return }
+        }
+        // Not under a note being written, which is saved whole, nor over the connection sheet.
+        guard book.panel == nil else { return }
+        switch (mode, voice.phase) {
+        // Already listening: the microphone is not closed by asking for it again.
+        case (_, .listening), (_, .opening), (.type, .paused), (.type, .writing), (.type, .working): return
+        case (.type, .idle): voice.compose()
+        case (.type, .result) where !voice.away: voice.compose()
+        // Claude is working, or has answered: that is shown, as the button would show it.
+        default: await voice.press()
         }
     }
 

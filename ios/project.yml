@@ -17,9 +17,14 @@ targets:
       - Cortex
       - path: ../src/assets/fonts/ysabeau
         buildPhase: resources
+    dependencies:
+      - target: CortexWidgets
+      - target: CortexShare
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.cortex.duo
+        # The folder the app shares with its widgets and its share sheet.
+        CODE_SIGN_ENTITLEMENTS: Cortex.entitlements
         # Only what the build cannot write from a setting; the rest is generated into it.
         INFOPLIST_FILE: Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -29,6 +34,33 @@ targets:
         INFOPLIST_KEY_UISupportsDocumentBrowser: NO
         INFOPLIST_KEY_NSCameraUsageDescription: "Cortex takes a photo to attach to what you capture. It is sent to the computer that holds your vault, and kept on this phone only until that computer can be reached."
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "Cortex records what you say so the computer that holds your vault can add it to today’s note. A recording is kept on this phone only until that computer can be reached."
+  # The widgets and controls that open the app into a capture.
+  CortexWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Widgets
+      - path: Cortex/Shared.swift
+      - path: Cortex/Openers.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.cortex.duo.widgets
+        INFOPLIST_FILE: Widgets/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: Cortex
+        CODE_SIGN_ENTITLEMENTS: Widgets/Widgets.entitlements
+  # Cortex in another app's share sheet.
+  CortexShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Share
+      - path: Cortex/Shared.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.cortex.duo.share
+        INFOPLIST_FILE: Share/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: Cortex
+        CODE_SIGN_ENTITLEMENTS: Share/Share.entitlements
   CortexTests:
     type: bundle.unit-test
     platform: iOS

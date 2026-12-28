@@ -228,15 +228,7 @@ struct Attachment: Identifiable, Equatable {
 
     /// A name the computer keeps as it is given: letters, digits, - and _,
     /// with a plain extension, so the line that refers to it stays readable.
-    static func tidy(_ name: String) -> String {
-        let file = name as NSString
-        let plain: (String) -> String = { part in
-            String(part.map { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" ? $0 : "-" })
-        }
-        let stem = plain(file.deletingPathExtension).trimmingCharacters(in: CharacterSet(charactersIn: "-"))
-        let kind = plain(file.pathExtension.lowercased()).replacingOccurrences(of: "-", with: "")
-        return (stem.isEmpty ? "file" : String(stem.prefix(60))) + "." + (kind.isEmpty ? "bin" : kind)
-    }
+    static func tidy(_ name: String) -> String { Shared.tidy(name) }
 }
 
 /// A file the computer holds for a capture, as the note refers to it.
@@ -734,6 +726,21 @@ final class Voice {
         if desk == nil { bind() }
         guard desk != nil else { return show(homeless) }
         notice = why
+        phase = .writing
+    }
+
+    /// A new capture, typed from the start: what a widget's keyboard opens.
+    /// The computer serving now is taken as the one it is for, as `start` does.
+    func compose() {
+        ear.drop()
+        turn += 1
+        fixing = nil
+        closing = nil
+        banked = []
+        draft = ""
+        notice = nil
+        bind()
+        guard desk != nil else { return show(homeless) }
         phase = .writing
     }
 

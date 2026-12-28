@@ -11,6 +11,20 @@
 		<string>$(PRODUCT_BUNDLE_IDENTIFIER).assistant.*</string>
 		<string>$(PRODUCT_BUNDLE_IDENTIFIER).reminders</string>
 	</array>
+	<!-- A widget, a control or a shortcut opens the app straight into a
+	     capture with cortex://capture?mode=talk or mode=type (Door, in
+	     Cortex/Shared.swift). -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>cortex</string>
+			</array>
+		</dict>
+	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>

@@ -4,10 +4,10 @@ import Observation
 // The outbox: captures made while the computer could not be reached. Each is
 // kept on the phone and sent, in the order they were made, once it can be.
 //
-// ON DISK. One flat directory, given at init. Other processes (a share
-// extension, a widget, once the directory is in an app-group container) add a
-// capture by writing files here, so this is a contract and not a private
-// format:
+// ON DISK. One flat directory, given at init: in the app it is in the folder
+// the app shares with its widgets and its share sheet (Shared.swift). Other
+// processes add a capture by writing files here (the share sheet does, with
+// `Parcel`), so this is a contract and not a private format:
 //
 //   <id>.json       The item. Its appearing is what adds the capture, so it is
 //                   written last, and whole: to a temporary name, then renamed.
@@ -90,7 +90,7 @@ extension Capture {
         self.attached = attached
     }
 
-    static func freshID() -> String { UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased() }
+    static func freshID() -> String { Shared.freshID() }
 }
 
 extension Audio {
@@ -171,8 +171,46 @@ final class Outbox {
         let host: VoiceHost
     }
 
-    /// Where the app keeps it until there is a shared container to keep it in.
-    static var home: URL { Storage.root.appending(path: "Outbox", directoryHint: .isDirectory) }
+    /// Where it is kept: in the folder the app shares with its widgets and its
+    /// share sheet, so that they can add to it.
+    static var home: URL { Shared.outbox ?? former }
+    /// Where it was kept before there was such a folder, in the app's own storage.
+    static var former: URL { Storage.root.appending(path: "Outbox", directoryHint: .isDirectory) }
+
+    /// The app's one outbox. The app on screen and a capture asked for from
+    /// outside it (a shortcut) send through the same one, so nothing goes twice.
+    static let shared: Outbox = {
+        gather(from: former, into: home)
+        return Outbox(directory: home)
+    }()
+
+    /// Moves across what an earlier build kept in the app's own storage.
+    /// Nothing is ever removed that has not arrived: a file that cannot be
+    /// moved now stays where it is and is tried again the next time. An item
+    /// is moved before what goes with it. Arrived without it, an item is only
+    /// passed over until the rest comes; a recording or an attachment that
+    /// arrived without its item would be taken for one whose writer stopped
+    /// half way, and cleared away after a day. Says how many were left behind.
+    @discardableResult
+    static func gather(from old: URL, into home: URL) -> Int {
+        let files = FileManager.default
+        guard old.standardizedFileURL != home.standardizedFileURL,
+              let names = try? files.contentsOfDirectory(atPath: old.path) else { return 0 }
+        if !names.isEmpty {
+            try? files.createDirectory(at: home, withIntermediateDirectories: true)
+            Shared.protect(home)
+        }
+        var left = 0
+        for name in names.filter({ $0.hasSuffix(".json") }) + names.filter({ !$0.hasSuffix(".json") }) {
+            let from = old.appending(path: name, directoryHint: .notDirectory), to = home.appending(path: name, directoryHint: .notDirectory)
+            if files.fileExists(atPath: to.path) {
+                // Across already, by a move that was cut short. Anything else under that name is not written over.
+                if files.contentsEqual(atPath: from.path, andPath: to.path) { try? files.removeItem(at: from) } else { left += 1 }
+            } else if (try? files.moveItem(at: from, to: to)) == nil { left += 1 }
+        }
+        if left == 0 { try? files.removeItem(at: old) }
+        return left
+    }
 
     @ObservationIgnored let directory: URL
     /// What is waiting, in the order it was made.
@@ -218,9 +256,7 @@ final class Outbox {
         return decoder
     }()
 
-    static func valid(_ id: String) -> Bool {
-        id.count == 32 && id.allSatisfy { $0.isASCII && ($0.isNumber || ("a"..."f").contains($0)) }
-    }
+    static func valid(_ id: String) -> Bool { Shared.valid(id) }
 
     private func url(_ name: String) -> URL { directory.appending(path: name, directoryHint: .notDirectory) }
 
@@ -290,9 +326,7 @@ final class Outbox {
     func add(_ held: Held, place: String?, vault: String?) throws -> Item {
         let files = FileManager.default
         try files.createDirectory(at: directory, withIntermediateDirectories: true)
-        #if os(iOS)
-        try? files.setAttributes([.protectionKey: FileProtectionType.completeUnlessOpen], ofItemAtPath: directory.path)
-        #endif
+        Shared.protect(directory)
         let id = held.id.flatMap { Self.valid($0) ? $0 : nil } ?? Capture.freshID()
         let stamp = Capture("", now: held.made)
         let words = Capture(held.text).text
@@ -398,6 +432,17 @@ final class Outbox {
             }
         } while again
         if wrote { await landed() }
+    }
+
+    /// The same, for someone who has to say how one capture fared (a shortcut,
+    /// answering in a sentence): it comes back only when this sending is over,
+    /// and not when another one already under way was left to do it.
+    func carry(to host: VoiceHost, place: String?) async {
+        while sending {
+            try? await Task.sleep(for: .milliseconds(50))
+            if Task.isCancelled { return }
+        }
+        await flush(to: host, place: place)
     }
 
     /// Takes one item as far as it can go now. True when it landed in the vault.

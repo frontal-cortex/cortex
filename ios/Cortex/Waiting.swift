@@ -1,4 +1,5 @@
 import SwiftUI
+import WidgetKit
 
 // What the app shows of the two things it keeps on the phone for when the
 // computer is away: the captures waiting to be sent (Outbox.swift) and the
@@ -24,10 +25,16 @@ struct Carrying: ViewModifier {
             .task { wire() }
             .onChange(of: phase) { _, next in
                 guard next == .active else { return }
-                // Something else may have added to it while the app was away.
+                // Anything an earlier build kept that could not be moved across at launch.
+                Outbox.gather(from: Outbox.former, into: outbox.directory)
+                // Something else may have added to it while the app was away: the share sheet does.
                 outbox.scan()
                 send()
             }
+            // The share sheet and a capture made from the Lock Screen are told which vault is connected.
+            .onChange(of: [book.place ?? "", book.name, book.server == nil ? "" : "paired"], initial: true) { leaveWord() }
+            // A widget shows how many are waiting.
+            .onChange(of: outbox.count) { WidgetCenter.shared.reloadAllTimelines() }
             .onReceive(NotificationCenter.default.publisher(for: .cortexAnswered).receive(on: RunLoop.main)) { _ in send() }
             // Kept, discarded or asked for again: whatever can go, goes.
             .onChange(of: outbox.items) { send() }
@@ -65,6 +72,14 @@ struct Carrying: ViewModifier {
             }
         }
         send()
+    }
+
+    /// Leaves the vault's place and name where the share sheet and a shortcut
+    /// find them. Nothing else of the vault, and nothing of the connection.
+    private func leaveWord() {
+        if let place = book.place { Destination(place: place, vault: book.name).leave() }
+        // The sample vault is on show: no computer is connected.
+        else if book.server == nil, !book.name.isEmpty { Destination.forget() }
     }
 
     private func send() {

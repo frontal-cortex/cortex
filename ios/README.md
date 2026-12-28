@@ -75,7 +75,7 @@ Which reminders there are for a set of tasks is decided in `Cortex/Reminders.swi
 
 ## Capture
 
-The capture button in the toolbar (a microphone with a plus) takes a thought, a question or something to do, by voice, by photo, by file or typed. It is handed to Claude on the desktop, which answers it, looks it up or files it. Start with “note” and it is only saved, as one line of today’s note; the same happens when the assistant is off or the desktop has no Claude Code.
+The capture button in the toolbar (a microphone with a plus) takes a thought, a question or something to do, by voice, by photo, by file or typed. The same can be done [without opening the app](#capture-without-opening-the-app): from a shortcut, a widget or another app’s share sheet. It is handed to Claude on the desktop, which answers it, looks it up or files it. Start with “note” and it is only saved, as one line of today’s note; the same happens when the assistant is off or the desktop has no Claude Code.
 
 - **Hold to talk.** Hold the button, speak, and let go: the recording is sent to the desktop, turned into words there and saved. While you hold it, **Camera**, **Type** and **File** come out beside the button. Slide onto one and let go to take a photo, type instead, or attach a file. What you said before sliding to the camera or a file is kept, and listening goes on when you come back. Let go anywhere else and it keeps listening without your finger.
 - **Tap for hands-free.** A tap opens the microphone and leaves it open until you press **Finish**. The same camera, photo library, file and keyboard buttons are under the waveform.
@@ -102,6 +102,37 @@ On a closed phone, capture is a sheet that comes up from the foot of the screen,
 
 To see which build a phone has, open the server sheet (**More** → **Server**): the version and build number are at its foot. `xcrun devicectl device info apps --device <id> --bundle-id com.cortex.duo` shows the same number from a Mac. Give each build its own number with `CURRENT_PROJECT_VERSION=$(date +%y%m%d.%H%M)` on the `xcodebuild` command line.
 
+## Capture without opening the app
+
+There are three ways in from outside the app. Each ends where a capture made in the app ends: with your computer, or kept on this phone until your computer can be reached ([Away from the desktop](#away-from-the-desktop)). None of them needs setting up, and nothing is sent twice.
+
+### Shortcuts, Siri and the Action Button
+
+- **Capture to Cortex** takes some words and captures them with the app out of sight. Say “Capture to Cortex” to Siri and then what you want kept, run it from Shortcuts or Spotlight, or put it on the Action Button in iOS Settings. It answers in one sentence: “Saved to today’s note.”, “Handed to Claude. The answer is in Cortex when it is ready.” or “Kept on this phone until your computer can be reached.”
+- The words go where they would have gone from the app: to Claude while the assistant is on, and into today’s note when it is off or they begin with “note”. Claude’s answer is not read out. It waits behind the capture button, as it does for anything sent from the queue.
+- **When the computer is away.** The words are written to the phone before anything is sent, and the computer is waited on for six seconds. If it does not answer, they stay in the queue and go when the app is next open. Anything else that was waiting is sent in the same go when the computer does answer.
+- **On a locked phone.** The saved connection cannot be read while the phone is locked, so the capture is kept and not refused. It is kept for the vault the app last had open.
+- **Talk to Cortex** opens the app with the microphone open, as pressing the capture button does. **Type to Cortex** opens it on the text field.
+- With no computer connected there is nowhere for a capture to go: **Capture to Cortex** says so and keeps nothing, and the other two open the app, which says the same.
+
+### Widgets and controls
+
+- **Capture**, on the Home Screen. Press it and the app opens with the microphone open; press the keyboard in its corner and the app opens on the text field. Under its name it says how many captures are waiting to be sent.
+- **Capture** and **Type a capture**, on the Lock Screen, each as a circle or as a line. The line says how many are waiting.
+- **Talk to Cortex** and **Type to Cortex** are controls: for Control Center, the corners of the Lock Screen and the Action Button.
+- Each of these only opens the app, straight into the capture, on the sheet of a closed phone or the page of an open one. From the Lock Screen iOS asks for the phone to be unlocked first. What happens next is what the app does: with the computer away, what you say or type is kept on the phone.
+- The app waits up to two seconds for the computer to answer before the capture begins, so that what you say goes straight to it. A computer that takes longer is not waited for.
+- While a note is being edited, capture is off. The app then opens on the editor and nothing else happens.
+
+### Another app’s share sheet
+
+- Choose **Cortex** in the share sheet of any app. Words, links, pictures and files become one capture. The sheet shows what is being shared and a field for a line of your own, with **Save** and **Cancel**. Your line comes first, then the words and links that were shared.
+- **Nothing is sent from the sheet.** iOS gives it no way to reach your computer, so the capture is kept on the phone and the sheet says so. The app sends it the next time it is open, at once when the computer is there. Until then it is counted on the capture button and on the widget, and listed under **More** (⋯) → **n waiting to send**, where it can be discarded.
+- **Pictures and files.** Up to six go with a capture, as in the app. A photograph is kept as a JPEG no longer than 2,560 points on its long side; a PNG, a GIF or a WebP goes as it is. A file can be up to 25 MB. One that is larger or cannot be read, and any past the sixth, is left out, and the sheet says which.
+- **Which vault.** A shared capture is for the vault that was connected when it was shared, and waits for that one. With no computer connected the sheet says so and **Save** is off.
+- **Cancel** leaves nothing behind on the phone.
+- Where a shared capture goes is decided when it is sent, as the assistant is set then: to Claude, or into the note of the day it was shared, at the time it was shared.
+
 ## What Claude did
 
 **More → What Claude did** lists every request the assistant has finished with in this vault, newest first and by day: the time, your words, what it said back (press a long answer to read all of it), and each note it created, changed or deleted. Press a note to open it; **Back** returns to the list.
@@ -127,7 +158,8 @@ The vault is on the desktop, and the desktop is not always there: it is asleep, 
 - **Never twice.** A line is sent under the name it was given when captured, and the desktop writes a name once however often it arrives, so a lost answer cannot double it. The assistant has no such name for a request. So if a request was sent and no answer came back, the phone does not ask again by itself: the item says “Sent, but your computer did not answer. It may already have it.” and offers **Send again** and **Discard**. A request that never left the phone is retried freely.
 - **Refused.** If the desktop answers and refuses (no speech model for a recording, a file too large), the item stays with the reason and **Send again**; the ones behind it still go.
 - **Another vault.** A capture is for the vault that was connected when it was made, and waits for that one.
-- The app must be open to send. Nothing is sent from the background.
+- The app must be open to send. Nothing is sent from the background, with one exception: **Capture to Cortex**, run from a shortcut, sends what it captured and anything that was waiting, there and then ([Capture without opening the app](#capture-without-opening-the-app)).
+- A capture shared from another app waits here too, from the moment it is saved in the share sheet.
 - A file is uploaded before its line is written. If the answer to an upload is lost, the file is sent again and the first copy stays in `assets` with nothing referring to it. The desktop has no way yet to recognise an upload it has already taken.
 - If the app is closed completely while Claude is working on a queued request, its answer or question is not shown; what it wrote is in the vault.
 
@@ -137,7 +169,8 @@ The vault is on the desktop, and the desktop is not always there: it is asleep, 
 - **When it is used.** If the desktop cannot be reached at launch or on refresh, the app opens from the copy at once. Under the vault’s name, under Home’s heading and above a note it says “A copy from 13:21. Your computer can’t be reached.” The app looks for the desktop again when it comes forward, on pull-to-refresh and every half minute, and goes back to the vault itself without being asked.
 - **Reading only.** Editing, new notes, favorites, ticking a task or a box, row properties and the trash are greyed or absent while it is a copy. Capture is not: it goes to the queue above. Search looks through titles, tags and the bodies in the copy. A note that was not read on this phone is listed dimmed; pressing it says so in the same quiet line. Database views, pictures and the calendar are not in the copy.
 - **When it is cleared.** Connecting to another vault or another desktop, the desktop opening a different vault, and **Disconnect and open sample vault** remove the copy. Captures waiting to be sent are not removed by any of these; discard them under **More**.
-- **Where it is.** Both are in the app’s own storage on the phone and nowhere else. Neither can be read while the phone is locked. The copy is left out of backups; queued captures are in them, since until one is sent the phone has the only one. The contents of neither are written to any log.
+- **Where it is.** Both are on the phone and nowhere else. The copy is in the app’s own storage. Captures waiting to be sent are in a folder the app shares with its own widgets and its share sheet, and with nothing else, so that a capture can be added from outside the app. Neither can be read while the phone is locked; a capture can still be added then. Beside the captures the app leaves the address and the name of the vault it has open, so that the share sheet can say where a capture is going. The pairing code is not there, and nothing of any note. The copy is left out of backups; queued captures are in them, since until one is sent the phone has the only one. The contents of neither are written to any log.
+- Captures kept by an earlier build of the app are moved into that folder the first time this one is opened. None is dropped: one that cannot be moved stays where it was and is tried again the next time.
 
 ## Database views
 
@@ -162,6 +195,8 @@ A page shows the views written in it, drawn by the phone from what the desktop w
 
 The Xcode project is checked in. After changing the target structure, regenerate it with `cd ios && xcodegen generate`. The app targets iOS 26+. The project has no third-party Swift dependencies.
 
+There are three targets, built together by the **Cortex** scheme: the app, its widgets (`Widgets/`, `com.cortex.duo.widgets`) and its share sheet (`Share/`, `com.cortex.duo.share`). All three belong to the app group `group.com.cortex.duo`, named in the three `.entitlements` files and in `Cortex/Shared.swift`. To sign for a phone, the team must have that group registered and assigned to all three app ids; with another team, give the group a name of its own in those four places. The Simulator needs none of this.
+
 Run the model tests from the repository root with `swift test --package-path ios`. To include the tests that talk to a server (the notes, the calendar, and a collection’s views, new rows and properties) on macOS, run the following commands.
 
 ```sh
@@ -173,7 +208,9 @@ ios/test-server.sh
 
 The script uses a temporary home, an isolated starter vault, a fresh code and a dynamically allocated loopback port. It stops the host and removes the fixture on exit.
 
-The queue of captures is one directory, `Application Support/Outbox`, with one small JSON file per capture and its recording and attachments beside it. The format is written out at the top of `Cortex/Outbox.swift`. It is meant to be written by other processes later (a share extension, a widget), so the app reads the directory again whenever it comes forward, passes over a file it cannot read, and never assumes it wrote everything there. The copy for reading is `Application Support/Offline` (`Cortex/Offline.swift`). To see either at work in a simulator, stop the host: the app takes about eight seconds to decide the desktop is away.
+The queue of captures is one directory, `Outbox` in the app group’s container, with one small JSON file per capture and its recording and attachments beside it. The format is written out at the top of `Cortex/Outbox.swift`. Other processes write to it: the share sheet adds a capture with `Parcel` (`Cortex/Shared.swift`, which is compiled into all three targets and needs nothing else of the app), copying files on disk and writing the JSON last. So the app reads the directory again whenever it comes forward, passes over a file it cannot read, and never assumes it wrote everything there. Only the app sends, through the one `Outbox.shared`, which a shortcut’s capture uses too (`Cortex/Handoff.swift`, `Cortex/Intents.swift`). `Destination.json` beside the directory is the vault a capture made outside the app is for.
+
+A widget, a control or a shortcut opens the app with `cortex://capture?mode=talk` or `cortex://capture?mode=type` (`Door`, in `Cortex/Shared.swift`). In a simulator, `xcrun simctl openurl <device> "cortex://capture?mode=type"` does the same. The Duo simulator has no Photos, Files or Shortcuts app: to share a picture, open the picture itself in Safari and share that. The copy for reading is `Application Support/Offline` (`Cortex/Offline.swift`). To see either at work in a simulator, stop the host: the app takes about eight seconds to decide the desktop is away.
 
 To try voice in a simulator without speaking, launch a debug build with `-CortexVoiceFixture <file>`, where the file holds 16 kHz, 16-bit mono samples (`say -o said.wav --data-format=LEI16@16000 "…"` and strip the header). The recording is played in place of the microphone. The host must be built with `--features voice` and have a model installed.
 
