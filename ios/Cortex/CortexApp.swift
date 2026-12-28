@@ -312,14 +312,28 @@ struct Desk: View {
         }
         // Not under a note being written, which is saved whole, nor over the connection sheet.
         guard book.panel == nil else { return }
+        // The camera, or the photo library on a phone with none, as the capture button offers.
+        let picture: Voice.Want = UIImagePickerController.isSourceTypeAvailable(.camera) ? .camera : .photos
         switch (mode, voice.phase) {
         // Already listening: the microphone is not closed by asking for it again.
         case (_, .listening), (_, .opening), (.type, .paused), (.type, .writing), (.type, .working): return
+        case (.photo, .paused), (.photo, .working): return
         case (.type, .idle): voice.compose()
         case (.type, .result) where !voice.away: voice.compose()
+        // A photo goes with what is typed: the text field opens, and the camera over it.
+        case (.photo, .writing): voice.wants = picture
+        case (.photo, .idle): compose(with: picture)
+        case (.photo, .result) where !voice.away: compose(with: picture)
         // Claude is working, or has answered: that is shown, as the button would show it.
         default: await voice.press()
         }
+    }
+
+    /// Opens the text field with the camera or a picker over it. With no
+    /// computer connected the app says so, and nothing is opened over that.
+    private func compose(with want: Voice.Want) {
+        voice.compose()
+        if voice.phase == .writing { voice.wants = want }
     }
 
     /// Does it unless the computer is still answering, as the list and the page do.

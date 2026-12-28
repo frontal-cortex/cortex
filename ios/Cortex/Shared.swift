@@ -106,10 +106,11 @@ struct Destination: Codable, Equatable {
 ///
 ///   cortex://capture?mode=talk    the microphone, as the capture button opens it
 ///   cortex://capture?mode=type    the text field
+///   cortex://capture?mode=photo   the text field, with the camera up to attach a photo
 @MainActor @Observable
 final class Door {
     enum Mode: String, CaseIterable {
-        case talk, type
+        case talk, type, photo
     }
 
     static let shared = Door()

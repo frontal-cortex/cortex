@@ -363,6 +363,7 @@ final class OutsideTests: XCTestCase {
     func testALinkSaysHowTheCaptureIsGiven() throws {
         XCTAssertEqual(Door.url(.talk).absoluteString, "cortex://capture?mode=talk")
         XCTAssertEqual(Door.url(.type).absoluteString, "cortex://capture?mode=type")
+        XCTAssertEqual(Door.url(.photo).absoluteString, "cortex://capture?mode=photo")
         for mode in Door.Mode.allCases { XCTAssertEqual(Door.mode(of: Door.url(mode)), mode) }
         let mode: (String) throws -> Door.Mode? = { Door.mode(of: try XCTUnwrap(URL(string: $0))) }
         // One that does not say how is spoken, as the capture button is.

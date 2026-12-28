@@ -4,6 +4,10 @@
 <dict>
 	<!-- The widgets and the controls that open the app into a capture
 	     (Widgets.swift). Everything else is filled in by the build. -->
+	<key>UIAppFonts</key>
+	<array>
+		<string>Ysabeau-VF.ttf</string>
+	</array>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionPointIdentifier</key>

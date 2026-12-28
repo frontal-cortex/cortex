@@ -42,6 +42,8 @@ targets:
       - Widgets
       - path: Cortex/Shared.swift
       - path: Cortex/Openers.swift
+      - path: ../src/assets/fonts/ysabeau/Ysabeau-VF.ttf
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.cortex.duo.widgets

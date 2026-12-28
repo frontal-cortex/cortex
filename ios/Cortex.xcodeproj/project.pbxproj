@@ -22,6 +22,7 @@
 		29601720A791BD68449AB78D /* Home.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9E5F2FF0A27DB879A2A636E /* Home.swift */; };
 		303309712602D8C995031A8F /* CortexShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A734E2D1063A3E66DE688059 /* CortexShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		38CC7856E6F2D20089D634BF /* Reminders.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AD1B8C1DAE3B05777AFA198 /* Reminders.swift */; };
+		3ADD05783B1A72D3E1BC16F1 /* Ysabeau-VF.ttf in Resources */ = {isa = PBXBuildFile; fileRef = B5BC8F3AE414E07684AD0EA2 /* Ysabeau-VF.ttf */; };
 		4001B32870EFA331F3CF6307 /* HomeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87E32E3EEA041B934BBFDBDF /* HomeTests.swift */; };
 		40D610FEF727B02C27748F6C /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8F7DCFE03F0854200C8167B /* ShareViewController.swift */; };
 		4E9251BF35C0E755F3A52FD1 /* Waiting.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9F0DBB4E2E3522FC78D250E /* Waiting.swift */; };
@@ -330,6 +331,7 @@
 			buildConfigurationList = 46566061184194318CFA01ED /* Build configuration list for PBXNativeTarget "CortexWidgets" */;
 			buildPhases = (
 				9B0A6D187FE35DE5C0CB348A /* Sources */,
+				7029767E325DF400FCEE82E9 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -405,6 +407,14 @@
 				7959264B11F1E0A4168F9066 /* OFL.txt in Resources */,
 				0443C76A78EE521965277AAA /* Ysabeau-Italic-VF.ttf in Resources */,
 				8147E83A84101E850BF5C73F /* Ysabeau-VF.ttf in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7029767E325DF400FCEE82E9 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3ADD05783B1A72D3E1BC16F1 /* Ysabeau-VF.ttf in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
