@@ -1069,23 +1069,37 @@ final class Microphone: Ear {
     private var samples: [Float] = []
     private var rate = 48_000.0
     private var watchers: [NSObjectProtocol] = []
+    /// The audio session is this microphone's to give back.
+    private var live = false
+    /// The input is being listened to. It is not touched otherwise: asking the
+    /// engine for its input sets the phone's audio up for recording.
+    private var tapped = false
 
     func open(level: @escaping @MainActor (Float, Double) -> Void, lost: @escaping @MainActor () -> Void) async throws {
         guard await AVAudioApplication.requestRecordPermission() else { throw MicrophoneRefused() }
         stop()
         let session = AVAudioSession.sharedInstance()
         do {
-            try session.setCategory(.record, mode: .default)
+            // Sound stays where it is while this listens: on the speaker, or on
+            // headphones. A session that only records has nowhere for sound to
+            // go, so the phone moved it to the earpiece as listening began and
+            // back to the speaker as it ended, and said so each time.
+            try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP])
             try session.setActive(true)
+            live = true
         } catch { throw Problem("Another app is using the microphone.") }
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else { throw Problem("No microphone found.") }
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            stop()
+            throw Problem("No microphone found.")
+        }
         let rate = format.sampleRate
         self.rate = rate
         lock.withLock { samples = [] }
         // Five minutes is the longest recording the computer will take.
         let limit = Int(rate * 300)
+        tapped = true
         input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
             guard let self, let channel = buffer.floatChannelData?[0] else { return }
             let block = UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength))
@@ -1133,9 +1147,15 @@ final class Microphone: Ear {
     private func stop() {
         watchers.forEach(NotificationCenter.default.removeObserver)
         watchers = []
-        engine.inputNode.removeTap(onBus: 0)
-        if engine.isRunning {
-            engine.stop()
+        if tapped {
+            engine.inputNode.removeTap(onBus: 0)
+            tapped = false
+        }
+        if engine.isRunning { engine.stop() }
+        // Given back whenever it was taken, also when the engine never started
+        // or the phone stopped it, so nothing is left holding the audio.
+        if live {
+            live = false
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
     }
