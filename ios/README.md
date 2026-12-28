@@ -102,6 +102,16 @@ On a closed phone, capture is a sheet that comes up from the foot of the screen,
 
 To see which build a phone has, open the server sheet (**More** → **Server**): the version and build number are at its foot. `xcrun devicectl device info apps --device <id> --bundle-id com.cortex.duo` shows the same number from a Mac. Give each build its own number with `CURRENT_PROJECT_VERSION=$(date +%y%m%d.%H%M)` on the `xcodebuild` command line.
 
+## What Claude did
+
+**More → What Claude did** lists every request the assistant has finished with in this vault, newest first and by day: the time, your words, what it said back (press a long answer to read all of it), and each note it created, changed or deleted. Press a note to open it; **Back** returns to the list.
+
+- **Take back** undoes what that one request changed and leaves everything done since. It asks once, in the row itself, then does it. A request that only answered a question has nothing to take back.
+- When later changes to the same notes are in the way, the computer refuses and nothing is changed; the reason is written under the request, naming the notes.
+- A request that was stopped or could not finish is listed too, and what it had already written can be taken back the same way.
+- The record is kept by the computer, in the vault's local cache, and is not part of what the vault syncs. A request appears once it has ended. The list reads twenty at a time; **Show earlier requests** reads the next twenty.
+- A computer running an older Cortex keeps no record; the page says so.
+
 ## Database views
 
 A page shows the views written in it, drawn by the phone from what the desktop works out: the same rows, sums and chart points the desktop shows.

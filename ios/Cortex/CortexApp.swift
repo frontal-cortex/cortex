@@ -130,6 +130,8 @@ struct Desk: View {
                             Editor(draft: draft, wide: wide)
                         } else if voicing {
                             VoiceStage(sheet: false).transition(.opacity)
+                        } else if book.atHistory {
+                            History(wide: wide, lift: stacked ? 0 : lift)
                         } else if book.atCalendar {
                             VaultCalendar(wide: wide, lift: stacked ? 0 : lift)
                         } else if book.atHome {
@@ -226,7 +228,7 @@ struct Desk: View {
                 Button(showList ? (wide ? "Hide notes" : "Show note") : "Show notes", systemImage: showList && !wide ? "chevron.right" : "sidebar.left") {
                     if wide { book.hideSidebar.toggle() }
                     else { book.reading.toggle() }
-                }.disabled(showList && book.selected == nil && !book.atHome && !book.atCalendar)
+                }.disabled(showList && book.selected == nil && !book.atHome && !book.atCalendar && !book.atHistory)
             }
             if back {
                 Button("Back", systemImage: "chevron.left") {
@@ -238,7 +240,7 @@ struct Desk: View {
         // one button that is always there; a note adds what can be done to it.
         ToolbarItemGroup(placement: .topBarTrailing) {
             if book.draft == nil {
-                let note = showPage && !book.atHome && !book.atCalendar ? book.selected : nil
+                let note = showPage && !book.atHome && !book.atCalendar && !book.atHistory ? book.selected : nil
                 if let note {
                     Button("Edit note", systemImage: "pencil") { atRest { book.edit(note) } }.disabled(voicing)
                 }
@@ -340,6 +342,13 @@ struct Desk: View {
                 Button("Refresh", systemImage: "arrow.clockwise") { Task { await book.run { try await book.refresh() } } }
                 AppearanceMenu()
                 AssistantMenu()
+                // The record of what the assistant did, where it can be taken back.
+                Button("What Claude did", systemImage: "clock.arrow.circlepath") {
+                    atRest {
+                        voice.close()
+                        book.showHistory()
+                    }
+                }.disabled(voice.busy)
                 RemindersMenu()
                 Button(book.server == nil ? "Connect to desktop" : "Server", systemImage: "desktopcomputer") { atRest { book.panel = .connection } }
             }

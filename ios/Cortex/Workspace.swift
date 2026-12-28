@@ -137,7 +137,7 @@ final class Workspace {
     var query = ""
     var day = Journal.day()
     var todayPath: String { journal.path(day) }
-    var canGoBack: Bool { !history.isEmpty || underHome || underCalendar || (atHome && allTasks) }
+    var canGoBack: Bool { !history.isEmpty || underHome || underCalendar || underHistory || (atHome && allTasks) }
     /// Home is showing every task, not only today's. Back returns to today's.
     var allTasks = false
     /// Home has the page's place. The note behind it stays loaded.
@@ -164,7 +164,7 @@ final class Workspace {
     private(set) var opening: String?
     /// The note the list should mark: the one asked for, from the moment it is
     /// asked for, and none while Home is showing.
-    var shownPath: String? { opening ?? (atHome || atCalendar ? nil : selected?.path) }
+    var shownPath: String? { opening ?? (atHome || atCalendar || atHistory ? nil : selected?.path) }
     func recentNotes(omit: String?) -> [Entry] { Agenda.recent(entries, opened: recent + visited, omit: omit) }
     /// The computer serving this vault, as voice reaches it; nil in the sample vault.
     var voiceHost: VoiceHost? { server.map { ServerVoice(server: $0, user: journal.user.slug, collection: journal.isCollection) } }
@@ -245,6 +245,9 @@ final class Workspace {
         underHome = false
         atCalendar = false
         underCalendar = false
+        atHistory = false
+        underHistory = false
+        ledger.clear()
         datebook = Datebook()
         calendarProblem = nil
         calendarAnchor = nil
@@ -316,7 +319,7 @@ final class Workspace {
         if switching || path != detail?.path { revealSelection() }
         // A vault opens on Home, as it does on the desktop.
         if switching { showHome() }
-        if detail == nil && !atHome && !atCalendar { reading = false; hideSidebar = false }
+        if detail == nil && !atHome && !atCalendar && !atHistory { reading = false; hideSidebar = false }
         if let readFailure { error = readFailure }
     }
 
@@ -343,16 +346,17 @@ final class Workspace {
         return note
     }
 
-    func open(_ path: String, linked: Bool = false, fromHome: Bool = false, fromCalendar: Bool = false) async throws {
+    func open(_ path: String, linked: Bool = false, fromHome: Bool = false, fromCalendar: Bool = false, fromHistory: Bool = false) async throws {
         opening = path
         // Put down with the note, in one change, or alone when it could not be read.
         defer { if opening == path { opening = nil } }
         let note = try await read(path)
-        if linked, !atHome, !atCalendar, let previous = selected?.path, previous != path { history.append(previous) }
+        if linked, !atHome, !atCalendar, !atHistory, let previous = selected?.path, previous != path { history.append(previous) }
         if !linked { history = [] }
-        if !linked { underHome = fromHome; underCalendar = fromCalendar }
+        if !linked { underHome = fromHome; underCalendar = fromCalendar; underHistory = fromHistory }
         atHome = false
         atCalendar = false
+        atHistory = false
         selected = note
         revealSelection()
         reading = true
@@ -375,6 +379,7 @@ final class Workspace {
             // A task opened from the whole list goes back to the whole list,
             // and a thing opened from a day goes back to that day.
             if underCalendar { showCalendar(on: calendarDay) }
+            else if underHistory { showHistory() }
             else if underHome { let all = allTasks; showHome(); allTasks = all } else { reading = false }
             return
         }
@@ -574,6 +579,8 @@ final class Workspace {
         calendarMonth = Datebook.month(day)
         atCalendar = true
         underCalendar = false
+        atHistory = false
+        underHistory = false
         atHome = false
         underHome = false
         allTasks = false
@@ -635,6 +642,34 @@ final class Workspace {
     /// Opens a thing from the day it is on.
     func visit(_ item: DayItem) async throws { try await open(item.path, fromCalendar: true) }
 
+    // MARK: What the assistant did
+
+    /// The requests the assistant has finished with, and the taking back of them.
+    let ledger = Ledger()
+    /// The record has the page's place. The note behind it stays loaded.
+    private(set) var atHistory = false
+    /// The note showing was opened from the record, so Back returns to it.
+    private var underHistory = false
+
+    func showHistory() {
+        atHistory = true
+        underHistory = false
+        atHome = false
+        underHome = false
+        atCalendar = false
+        underCalendar = false
+        allTasks = false
+        history = []
+        reading = true
+    }
+    func loadHistory(older: Bool = false) async { await ledger.load(from: server, older: older) }
+    func visitPast(_ path: String) async throws { try await open(path, fromHistory: true) }
+    /// Takes back what a request changed, then reads the notes again: some of them have just changed.
+    func takeBack(_ entry: Past) async {
+        guard await ledger.takeBack(entry, on: server) else { return }
+        await run { try await refresh() }
+    }
+
     // MARK: Home
 
     func showHome() {
@@ -643,6 +678,8 @@ final class Workspace {
         underHome = false
         atCalendar = false
         underCalendar = false
+        atHistory = false
+        underHistory = false
         history = []
         reading = true
     }
@@ -811,9 +848,11 @@ final class Workspace {
         entries.append(note.entry(at: .now))
         // A note opened from a day and saved is still under that day.
         underCalendar = underCalendar && !atCalendar && selected?.path == note.path
+        underHistory = underHistory && !atHistory && selected?.path == note.path
         selected = note
         atHome = false
         atCalendar = false
+        atHistory = false
         underHome = false
         revealSelection()
         reading = true
@@ -844,6 +883,7 @@ final class Workspace {
         favorites.removeAll { $0 == note.path }
         history = []
         underCalendar = false
+        underHistory = false
         reading = false
         selected = nil
         recent.removeAll { $0 == note.path }
