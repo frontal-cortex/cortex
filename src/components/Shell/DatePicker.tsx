@@ -8,8 +8,13 @@
 // view's "New row", so a date is entered the same way everywhere. At rest it
 // reads the way every other date in the app does ("24 Nov"); the ISO text
 // to type over comes back the moment the field takes focus.
+//
+// The calendar itself is `Calendar`, further down: the month, its keys and
+// the quick choices under it, with no field attached. A task's due chip in
+// the editor opens that alone (DueDatePopover.tsx): there the day is chosen,
+// never typed.
 
-import { useEffect, useRef, useState, KeyboardEvent as ReactKeyboardEvent } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { CalendarIcon } from "./icons";
 import { formatMonth, formatWeekday, friendlyDate } from "../../lib/displayDate";
 import styles from "./DatePicker.module.css";
@@ -64,11 +69,10 @@ export function DatePicker({ value, onChange, onCancel, autoFocus, placeholder =
   const [focused, setFocused] = useState(!!autoFocus);
   const wrapRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const gridRef = useRef<HTMLDivElement>(null);
-  // The month on show; the day that carries focus inside the grid.
-  const anchor = parseYmd(value) ?? new Date();
-  const [view, setView] = useState(new Date(anchor.getFullYear(), anchor.getMonth(), 1));
-  const [cursor, setCursor] = useState<string>(ymd(anchor));
+  const calendarRef = useRef<CalendarHandle>(null);
+  // The day a calendar about to open starts on, and whether it takes the
+  // focus (asked for with ↓ or the button) or leaves it in the field.
+  const [start, setStart] = useState(() => ({ day: ymd(parseYmd(value) ?? new Date()), focus: false }));
 
   useEffect(() => { setDraft(value); setInvalid(false); }, [value]);
 
@@ -80,13 +84,6 @@ export function DatePicker({ value, onChange, onCancel, autoFocus, placeholder =
     document.addEventListener("mousedown", onDoc);
     return () => document.removeEventListener("mousedown", onDoc);
   }, [open]);
-
-  // Moving the cursor moves DOM focus with it once the grid is on screen.
-  useEffect(() => {
-    if (!open) return;
-    const el = gridRef.current?.querySelector<HTMLButtonElement>(`button[data-day="${cursor}"]`);
-    if (el && gridRef.current?.contains(document.activeElement)) el.focus();
-  }, [open, cursor, view]);
 
   const pick = (day: string) => {
     setDraft(day);
@@ -108,45 +105,17 @@ export function DatePicker({ value, onChange, onCancel, autoFocus, placeholder =
     return true;
   };
 
-  const showMonth = (d: Date) => setView(new Date(d.getFullYear(), d.getMonth(), 1));
-  const moveCursor = (days: number, months = 0) => {
-    const c = parseYmd(cursor) ?? new Date();
-    const next = new Date(c.getFullYear(), c.getMonth() + months, c.getDate() + days);
-    setCursor(ymd(next));
-    showMonth(next);
-  };
   const openGrid = () => {
-    const d = parseYmd(draft) ?? parseYmd(value) ?? new Date();
-    setCursor(ymd(d));
-    showMonth(d);
+    const day = ymd(parseYmd(draft) ?? parseYmd(value) ?? new Date());
+    if (open && calendarRef.current) { calendarRef.current.focusDay(day); return; }
+    setStart({ day, focus: true });
     setOpen(true);
-    // Hand focus to the grid on the next frame, once it exists.
-    requestAnimationFrame(() => gridRef.current?.querySelector<HTMLButtonElement>(`button[data-day="${ymd(d)}"]`)?.focus());
   };
 
   const onInputKey = (e: ReactKeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); if (commitDraft()) setOpen(false); }
     else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setOpen(false); setDraft(value); setInvalid(false); onCancel?.(); }
     else if (e.key === "ArrowDown" || (e.altKey && e.key === "ArrowUp")) { e.preventDefault(); e.stopPropagation(); openGrid(); }
-  };
-
-  const onGridKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    let handled = true;
-    switch (e.key) {
-      case "ArrowLeft": case "h": moveCursor(-1); break;
-      case "ArrowRight": case "l": moveCursor(1); break;
-      case "ArrowUp": case "k": moveCursor(-7); break;
-      case "ArrowDown": case "j": moveCursor(7); break;
-      case "PageUp": moveCursor(0, -1); break;
-      case "PageDown": moveCursor(0, 1); break;
-      case "Home": { const c = parseYmd(cursor) ?? new Date(); moveCursor(-((c.getDay() + 6) % 7)); break; }
-      case "End": { const c = parseYmd(cursor) ?? new Date(); moveCursor(6 - ((c.getDay() + 6) % 7)); break; }
-      case "t": pick(ymd(new Date())); break;
-      case "Enter": case " ": pick(cursor); break;
-      case "Escape": setOpen(false); inputRef.current?.focus(); break;
-      default: handled = false;
-    }
-    if (handled) { e.preventDefault(); e.stopPropagation(); }
   };
 
   // Leaving the whole control (input + popover) commits a typed day, so a Tab
@@ -159,17 +128,6 @@ export function DatePicker({ value, onChange, onCancel, autoFocus, placeholder =
     if (t !== "" && !normalizeDate(t)) { setDraft(value); setInvalid(false); onCancel?.(); return; }
     commitDraft();
   };
-
-  const year = view.getFullYear();
-  const month = view.getMonth();
-  const firstDow = (new Date(year, month, 1).getDay() + 6) % 7;
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const cells: (Date | null)[] = [];
-  for (let i = 0; i < firstDow; i++) cells.push(null);
-  for (let d = 1; d <= daysInMonth; d++) cells.push(new Date(year, month, d));
-  while (cells.length % 7 !== 0) cells.push(null);
-  const todayStr = ymd(new Date());
-  const selected = normalizeDate(value)?.slice(0, 10) ?? "";
 
   return (
     <div className={styles.wrap} ref={wrapRef} onBlur={onBlur}>
@@ -202,40 +160,153 @@ export function DatePicker({ value, onChange, onCancel, autoFocus, placeholder =
       </div>
       {open && (
         <div className={styles.popover}>
-          <div className={styles.header}>
-            <button type="button" className={styles.nav} tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => showMonth(new Date(year, month - 1, 1))} aria-label="Previous month">‹</button>
-            <span className={styles.title}>{formatMonth(new Date(year, month, 1), "long")}</span>
-            <button type="button" className={styles.nav} tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => showMonth(new Date(year, month + 1, 1))} aria-label="Next month">›</button>
-          </div>
-          <div className={styles.grid} ref={gridRef} onKeyDown={onGridKey} role="grid" aria-label="Calendar — arrows move, Enter picks, t for today">
-            {WEEKDAYS.map((w, i) => <span key={i} className={styles.weekday}>{w}</span>)}
-            {cells.map((d, i) => {
-              if (!d) return <span key={i} />;
-              const key = ymd(d);
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  data-day={key}
-                  tabIndex={key === cursor ? 0 : -1}
-                  className={`${styles.day} ${key === selected ? styles.daySelected : ""} ${key === todayStr ? styles.dayToday : ""}`}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => pick(key)}
-                  onFocus={() => setCursor(key)}
-                >
-                  {d.getDate()}
-                </button>
-              );
-            })}
-          </div>
-          <div className={styles.footer}>
-            <button type="button" className={styles.footerBtn} tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(todayStr)}>Today</button>
-            {value !== "" && (
-              <button type="button" className={styles.footerBtn} tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => { setDraft(""); setOpen(false); onChange(""); }}>Clear</button>
-            )}
-          </div>
+          <Calendar
+            ref={calendarRef}
+            selected={normalizeDate(value)?.slice(0, 10) ?? ""}
+            start={start.day}
+            autoFocus={start.focus}
+            onPick={pick}
+            onEscape={() => { setOpen(false); inputRef.current?.focus(); }}
+            actions={[
+              { label: "Today", run: () => pick(ymd(new Date())) },
+              ...(value !== "" ? [{ label: "Clear", run: () => { setDraft(""); setOpen(false); onChange(""); } }] : []),
+            ]}
+          />
         </div>
       )}
     </div>
   );
 }
+
+/** What a host can ask of a calendar on screen. */
+export interface CalendarHandle {
+  /** Put the cursor on a day, show its month and hand the grid the focus. */
+  focusDay(day: string): void;
+}
+
+interface CalendarProps {
+  /** The day marked as chosen: `YYYY-MM-DD`, or "" for none. */
+  selected: string;
+  /** The day the cursor starts on (and whose month shows first). */
+  start: string;
+  /** Take the focus on appearing; otherwise it stays where it was. */
+  autoFocus?: boolean;
+  onPick: (day: string) => void;
+  /** Escape in the grid. */
+  onEscape: () => void;
+  /** The quick choices under the grid. */
+  actions: { label: string; run: () => void }[];
+  /** With no text field beside it, its buttons are reached with Tab; beside
+   *  one, Tab belongs to the field and the grid's own keys do the rest. */
+  standalone?: boolean;
+}
+
+/** One month and the keys that steer it: arrows (or h j k l) move a day or a
+ *  week, PageUp/PageDown a month, Home/End to the week's ends, t is today,
+ *  Enter picks. It draws no box of its own; the host supplies the popover. */
+export const Calendar = forwardRef<CalendarHandle, CalendarProps>(function Calendar(
+  { selected, start, autoFocus, onPick, onEscape, actions, standalone }, ref,
+) {
+  const gridRef = useRef<HTMLDivElement>(null);
+  // The month on show; the day that carries focus inside the grid.
+  const first = parseYmd(start) ?? new Date();
+  const [view, setView] = useState(new Date(first.getFullYear(), first.getMonth(), 1));
+  const [cursor, setCursor] = useState<string>(ymd(first));
+  const takeFocus = useRef(!!autoFocus);
+
+  // Moving the cursor moves DOM focus with it once the grid has it (or was
+  // asked to take it).
+  useEffect(() => {
+    const el = gridRef.current?.querySelector<HTMLButtonElement>(`button[data-day="${cursor}"]`);
+    if (el && (takeFocus.current || gridRef.current?.contains(document.activeElement))) el.focus();
+    takeFocus.current = false;
+  }, [cursor, view]);
+
+  const showMonth = (d: Date) => setView(new Date(d.getFullYear(), d.getMonth(), 1));
+  const moveCursor = (days: number, months = 0) => {
+    const c = parseYmd(cursor) ?? new Date();
+    const next = new Date(c.getFullYear(), c.getMonth() + months, c.getDate() + days);
+    // The keys only arrive while the grid has the focus, and a step into
+    // another month takes away the day that held it: it is handed on.
+    takeFocus.current = true;
+    setCursor(ymd(next));
+    showMonth(next);
+  };
+
+  useImperativeHandle(ref, () => ({
+    focusDay(day) {
+      const d = parseYmd(day) ?? new Date();
+      takeFocus.current = true;
+      setCursor(ymd(d));
+      showMonth(d);
+      // Already on that day, nothing re-renders: the focus is handed over here.
+      gridRef.current?.querySelector<HTMLButtonElement>(`button[data-day="${ymd(d)}"]`)?.focus();
+    },
+  }), []);
+
+  const onGridKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    let handled = true;
+    switch (e.key) {
+      case "ArrowLeft": case "h": moveCursor(-1); break;
+      case "ArrowRight": case "l": moveCursor(1); break;
+      case "ArrowUp": case "k": moveCursor(-7); break;
+      case "ArrowDown": case "j": moveCursor(7); break;
+      case "PageUp": moveCursor(0, -1); break;
+      case "PageDown": moveCursor(0, 1); break;
+      case "Home": { const c = parseYmd(cursor) ?? new Date(); moveCursor(-((c.getDay() + 6) % 7)); break; }
+      case "End": { const c = parseYmd(cursor) ?? new Date(); moveCursor(6 - ((c.getDay() + 6) % 7)); break; }
+      case "t": onPick(ymd(new Date())); break;
+      case "Enter": case " ": onPick(cursor); break;
+      case "Escape": onEscape(); break;
+      default: handled = false;
+    }
+    if (handled) { e.preventDefault(); e.stopPropagation(); }
+  };
+
+  const year = view.getFullYear();
+  const month = view.getMonth();
+  const firstDow = (new Date(year, month, 1).getDay() + 6) % 7;
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const cells: (Date | null)[] = [];
+  for (let i = 0; i < firstDow; i++) cells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) cells.push(new Date(year, month, d));
+  while (cells.length % 7 !== 0) cells.push(null);
+  const todayStr = ymd(new Date());
+  const tab = standalone ? 0 : -1;
+
+  return (
+    <>
+      <div className={styles.header}>
+        <button type="button" className={styles.nav} tabIndex={tab} onMouseDown={(e) => e.preventDefault()} onClick={() => showMonth(new Date(year, month - 1, 1))} aria-label="Previous month">‹</button>
+        <span className={styles.title}>{formatMonth(new Date(year, month, 1), "long")}</span>
+        <button type="button" className={styles.nav} tabIndex={tab} onMouseDown={(e) => e.preventDefault()} onClick={() => showMonth(new Date(year, month + 1, 1))} aria-label="Next month">›</button>
+      </div>
+      <div className={styles.grid} ref={gridRef} onKeyDown={onGridKey} role="grid" aria-label="Calendar — arrows move, Enter picks, t for today">
+        {WEEKDAYS.map((w, i) => <span key={i} className={styles.weekday}>{w}</span>)}
+        {cells.map((d, i) => {
+          if (!d) return <span key={i} />;
+          const key = ymd(d);
+          return (
+            <button
+              key={key}
+              type="button"
+              data-day={key}
+              tabIndex={key === cursor ? 0 : -1}
+              className={`${styles.day} ${key === selected ? styles.daySelected : ""} ${key === todayStr ? styles.dayToday : ""}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => onPick(key)}
+              onFocus={() => setCursor(key)}
+            >
+              {d.getDate()}
+            </button>
+          );
+        })}
+      </div>
+      <div className={styles.footer}>
+        {actions.map((a) => (
+          <button key={a.label} type="button" className={styles.footerBtn} tabIndex={tab} onMouseDown={(e) => e.preventDefault()} onClick={a.run}>{a.label}</button>
+        ))}
+      </div>
+    </>
+  );
+});

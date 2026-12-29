@@ -1,6 +1,7 @@
 import { Extension } from "@tiptap/core";
 import { Plugin, PluginKey, EditorState } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
+import { typingDueAt } from "./dueDateExtension";
 
 export interface SuggestionCoords {
   left: number;
@@ -58,6 +59,9 @@ function detectSuggestion(state: EditorState): PluginState {
     const before = atIdx === 0 ? " " : textBefore[atIdx - 1];
     const afterAt = textBefore.slice(atIdx + 1);
     if (/^(due|completed)\(/.test(afterAt)) return inactive;
+    // `@due` in a task (or a line about to become one) opens the calendar
+    // instead (lib/dueDateExtension.ts): one thing answers at a time.
+    if (typingDueAt(state)) return inactive;
     if (/\s/.test(before) && !/[\s@[\]]/.test(afterAt)) {
       return { active: true, query: afterAt, from: $cursor.start() + atIdx, trigger: "mention" };
     }

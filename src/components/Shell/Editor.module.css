@@ -328,6 +328,71 @@
   display: none;
 }
 
+/* A task's day (decorations from lib/dueDateExtension.ts). The `@due(…)`
+   and `@completed(…)` a task ends with stay in the text, unseen, and a chip
+   stands where they are: the day as a person says it, on a quiet pill that
+   a click opens a calendar from. The words come from `data-label`, so the
+   line's own text is still exactly what is in the file. Inline-block, so a
+   ticked task's strike-through stops at its words. */
+:global(.due-source) {
+  display: none;
+}
+
+:global(.due-chip) {
+  display: inline-block;
+  margin-left: 0.6em;
+  padding: 0 0.6em;
+  border-radius: 999px;
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 1.65;
+  font-variant-numeric: lining-nums tabular-nums;
+  white-space: nowrap;
+  vertical-align: 0.08em;
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--text-secondary) 12%, transparent);
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background var(--motion-fast) ease;
+}
+
+:global(.due-chip)::after {
+  content: attr(data-label);
+}
+
+:global(.due-chip:hover) {
+  background: color-mix(in srgb, var(--text-secondary) 20%, transparent);
+}
+
+:global(.due-chip:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* The day has passed and the box is not ticked. */
+:global(.due-chip-late) {
+  color: var(--danger-text, var(--danger));
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+
+:global(.due-chip-late:hover) {
+  background: color-mix(in srgb, var(--danger) 20%, transparent);
+}
+
+/* Finished: when, said quietly, with nothing left to change. */
+:global(.due-chip-done) {
+  padding: 0;
+  color: var(--text-tertiary);
+  background: none;
+  cursor: default;
+}
+
+:global(.due-chip-done:hover) {
+  background: none;
+}
+
 /* ── Cover image ──────────────────────────────────────────────────── */
 .coverEmpty {
   height: 12px;

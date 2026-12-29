@@ -21,6 +21,9 @@ import { Note, NoteEntry, TagNode, CommitEntry, Member, ViewDef, CommentAnchor, 
 import { CollabConfig, CollabSession, createNoteSession } from "../../lib/collab";
 import { wikiLinkExtension } from "../../lib/wikiLinkExtension";
 import { wikiLinkSuggestionExtension, SuggestionCoords, SuggestionHandle, SuggestionTrigger } from "../../lib/wikiLinkSuggestion";
+import { dueDateExtension, dueKeyDown, blockDays, setBlockDue, focusBlockWords, DueDateHandle } from "../../lib/dueDateExtension";
+import { DueDatePopover, DueAnchor, dueDateSlashItem } from "./DueDatePopover";
+import { CalendarHandle, ymd } from "./DatePicker";
 import { parseWikiLink, WikiLink } from "../../lib/wikiLink";
 import { linkResolver } from "../../lib/graph";
 import { PropertiesPanel } from "./PropertiesPanel";
@@ -297,14 +300,17 @@ interface SuggestionState {
   coords: SuggestionCoords;
   from: number;
   trigger: SuggestionTrigger;
+  /** The block the caret is in, when it is one a due day can be given to. */
+  dueBlock: string | null;
 }
 
 /** An item offered in the suggestion dropdown: a note to wiki-link, (for `@`)
- *  a date to insert as plain text, or (for `#`) a tag. `display` is what the
- *  dropdown renders. */
+ *  a date to insert as plain text or the calendar for a task's due day, or
+ *  (for `#`) a tag. `display` is what the dropdown renders. */
 type MentionItem =
   | { kind: "note"; note: NoteEntry; display: SuggestItem }
   | { kind: "date"; value: string; display: SuggestItem }
+  | { kind: "due"; display: SuggestItem }
   | { kind: "person"; name: string; display: SuggestItem }
   | { kind: "tag"; tag: string; display: SuggestItem };
 
@@ -347,6 +353,14 @@ function dateSuggestions(query: string): MentionItem[] {
   const q = query.toLowerCase();
   if (!q) return all;
   return all.filter((it) => it.display.title.toLowerCase().includes(q) || it.display.subtitle?.includes(q));
+}
+
+/** "Due date" offered after `@` in a task, or a line that can become one:
+ *  it opens the calendar (typing `@due` in full does the same). */
+function dueSuggestion(query: string): MentionItem[] {
+  const q = query.toLowerCase();
+  if (!"due date".startsWith(q) && !"date".startsWith(q)) return [];
+  return [{ kind: "due", display: { key: "due", title: "Due date", badge: "Task", subtitle: "Pick a day" } }];
 }
 
 function noteItem(note: NoteEntry): MentionItem {
@@ -502,7 +516,7 @@ function NoteEditor({
       (n.path.split("/").pop()?.replace(/\.md$/, "").toLowerCase().includes(q) ?? false);
     const notes = allNotes.filter(matchNote).slice(0, 8).map(noteItem);
     if (suggestion.trigger === "mention") {
-      return [...personItems(members, suggestion.query), ...dateSuggestions(suggestion.query), ...notes];
+      return [...personItems(members, suggestion.query), ...dateSuggestions(suggestion.query), ...(suggestion.dueBlock ? dueSuggestion(suggestion.query) : []), ...notes];
     }
     return notes;
   }, [suggestion, allNotes, members, tags]);
@@ -700,6 +714,27 @@ function NoteEditor({
     },
   }), []);
 
+  // ── A task's day: a chip, and a calendar to choose it on ──────────────────
+  // (lib/dueDateExtension.ts draws the chip over the `@due(…)` text.)
+  // Boxes ticked in this sitting, and the day each is saved as finished: the
+  // stamp is written on save, so the chip asks here to say "Done" at once.
+  const stamps = useRef(new Map<string,string>());
+  const [duePicker, setDuePicker] = useState<{ blockId: string; day: string | null; from: "chip" | "typing" | "menu" } | null>(null);
+  const duePickerRef = useRef(duePicker);
+  duePickerRef.current = duePicker;
+  const dueCalendarRef = useRef<CalendarHandle>(null);
+  const dueCallbacks = useRef({
+    onChip: (_blockId: string) => {},
+    onTyping: (_blockId: string | null) => {},
+    onTypingKey: (_key: string): boolean => false,
+  });
+  const dueHandle = useMemo<DueDateHandle>(() => ({
+    callbacks: dueCallbacks,
+    completed: (id) => stamps.current.get(id),
+  }), []);
+  const dueExtension = useMemo(() => dueDateExtension(dueHandle), [dueHandle]);
+  const dueKeys = useMemo(() => dueKeyDown(dueHandle), [dueHandle]);
+
   const editor = useCreateBlockNote({
     schema: cortexSchema,
     uploadFile: (file) => saveFileAsAsset(file),
@@ -714,6 +749,18 @@ function NoteEditor({
       : undefined,
     _tiptapOptions: {
       editorProps: {
+        // Asked before any plugin, BlockNote's own list keys included: Enter
+        // and Tab while `@due` is being typed, → onto a task's chip. The
+        // `[[` / `@` / `#` list is asked here first for the same reason: in a
+        // list item BlockNote's Enter and Tab come before the suggestion
+        // plugin, and split or indented the line under an open list.
+        handleKeyDown: (view, event) => {
+          if (["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"].includes(event.key) && keyHandlerRef.current?.(event.key)) {
+            event.preventDefault();
+            return true;
+          }
+          return dueKeys(view, event);
+        },
         handleDOMEvents: {
           // A tap on a block's own chrome — a view's tabs, its gear, a button
           // block — is that block's business. Left to ProseMirror it selects
@@ -728,6 +775,7 @@ function NoteEditor({
           if (t === wikiTap.current.target && Date.now() - wikiTap.current.at < 700) return;
           navigateRef.current(t);
         }, (t) => !!resolveRef.current(t)),
+        dueExtension,
         wikiLinkSuggestionExtension(handle),
         imagePasteDropExtension,
         findExtension,
@@ -740,6 +788,62 @@ function NoteEditor({
   editorRef.current = editor;
 
   const pmView = () => editor._tiptapEditor.view;
+
+  const openDuePicker = useCallback((blockId: string, from: "chip" | "typing" | "menu") => {
+    const days = blockDays(editor._tiptapEditor.state, blockId);
+    if (days) setDuePicker({ blockId, day: days.due, from });
+  }, [editor]);
+  dueCallbacks.current = {
+    // A second click on the chip closes its calendar.
+    onChip: (blockId) => {
+      if (duePickerRef.current?.blockId === blockId && duePickerRef.current.from !== "typing") setDuePicker(null);
+      else openDuePicker(blockId, "chip");
+    },
+    onTyping: (blockId) => {
+      if (blockId) openDuePicker(blockId, "typing");
+      else setDuePicker((p) => (p?.from === "typing" ? null : p));
+    },
+    // The focus stays in the text while `@due` is typed, so a date typed out
+    // by hand still can be. Enter, Tab or ↓ steps into the calendar; Escape
+    // puts it away and the text stays as typed.
+    onTypingKey: (key) => {
+      const p = duePickerRef.current;
+      if (p?.from !== "typing") return false;
+      if (key === "Escape") setDuePicker(null);
+      else dueCalendarRef.current?.focusDay(p.day ?? ymd(new Date()));
+      return true;
+    },
+  };
+  const dueAnchor = useCallback((): DueAnchor | null => {
+    const p = duePickerRef.current;
+    if (!p) return null;
+    try {
+      if (p.from === "typing") {
+        const view = editor._tiptapEditor.view;
+        const c = view.coordsAtPos(view.state.selection.head);
+        return { left: c.left, top: c.top, bottom: c.bottom };
+      }
+      const content = editor.domElement?.querySelector(`.bn-block-outer[data-id="${CSS.escape(p.blockId)}"] > .bn-block > .bn-block-content`);
+      const el = content?.querySelector("[data-due-chip]") ?? content?.querySelector(".bn-inline-content") ?? content;
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, bottom: r.bottom };
+    } catch { return null; }
+  }, [editor]);
+  const pickDue = useCallback((day: string | null) => {
+    const p = duePickerRef.current;
+    setDuePicker(null);
+    if (p) setBlockDue(editor._tiptapEditor.view, p.blockId, day);
+  }, [editor]);
+  const closeDuePicker = useCallback((why: "escape" | "away") => {
+    const p = duePickerRef.current;
+    if (!p) return;
+    setDuePicker(null);
+    if (why !== "escape") return;
+    // Back to the text: after the task's words, or where `@due` was being typed.
+    const view = editor._tiptapEditor.view;
+    if (p.from === "typing") view.focus(); else focusBlockWords(view, p.blockId);
+  }, [editor]);
 
   // Decorations are recomputed on a transaction, not when the note list
   // changes — so when a note appears or goes, an empty transaction asks for
@@ -979,14 +1083,21 @@ function NoteEditor({
     editor.domElement?.querySelector(`[data-id="${id}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" });
   }, [editor]);
 
+  /** The caret's block, when it is a task or a paragraph: one `@` can date. */
+  const dueBlockAtCaret = (): string | null => {
+    try {
+      const block = editor.getTextCursorPosition().block;
+      return block.type === "checkListItem" || block.type === "paragraph" ? block.id : null;
+    } catch { return null; }
+  };
   // Wire suggestion callbacks (updated every render via ref)
   callbacksRef.current = {
     onOpen: (query, coords, from, trigger) => {
-      setSuggestion({ query, coords, from, trigger });
+      setSuggestion({ query, coords, from, trigger, dueBlock: dueBlockAtCaret() });
       setSuggActiveIdx(0);
     },
     onUpdate: (query, coords, from, trigger) => {
-      setSuggestion({ query, coords, from, trigger });
+      setSuggestion({ query, coords, from, trigger, dueBlock: dueBlockAtCaret() });
       setSuggActiveIdx(0);
     },
     onClose: () => setSuggestion(null),
@@ -1002,6 +1113,14 @@ function NoteEditor({
     if (!suggestion) return;
     const { from } = suggestion;
     const to = editor._tiptapEditor.state.selection.from;
+    if (item.kind === "due") {
+      // What was typed to get here goes; the day is chosen on the calendar.
+      const blockId = suggestion.dueBlock;
+      editor._tiptapEditor.commands.command(({ tr, dispatch }) => { if (dispatch) tr.delete(from, to); return true; });
+      setSuggestion(null);
+      if (blockId) openDuePicker(blockId, "menu");
+      return;
+    }
     const typed: WikiLink = suggestion.trigger === "wiki" ? parseWikiLink(suggestion.query) : { target: "" };
     const text = item.kind === "note"
       ? `[[${item.note.title || pathToTitle(item.note.path)}${typed.section ? `#${typed.section}` : ""}${typed.alias ? `|${typed.alias}` : ""}]]`
@@ -1019,7 +1138,7 @@ function NoteEditor({
     });
 
     setSuggestion(null);
-  }, [editor, suggestion]);
+  }, [editor, suggestion, openDuePicker]);
 
   // Wire key handler (updated every render via ref)
   keyHandlerRef.current = (key: string) => {
@@ -1043,7 +1162,6 @@ function NoteEditor({
   // file mtime (reordering the sidebar) and dirtying git just from viewing.
   const hydrating = useRef(true);
   // Last serialized body, captured while the editor is alive (see below).
-  const stamps = useRef(new Map<string,string>());
   const pendingMd = useRef<string | null>(null);
   const onSaveRef = useRef(onSave);
   onSaveRef.current = onSave;
@@ -1136,14 +1254,23 @@ function NoteEditor({
     const unsub = editor.onChange((_,{getChanges}) => {
       refreshDerived();
       if (hydrating.current) return;
+      let restamped=false;
       for(const {type,block,prevBlock,source} of getChanges()){
         if (type==="delete" || source.type==="yjs-remote" || source.type==="undo" || source.type==="undo-redo"){
           stamps.current.delete(block.id);
           continue;
         }
         if(type!=="update" || block.type!=="checkListItem" || prevBlock.type!=="checkListItem") continue;
-        if(block.props.checked!==prevBlock.props.checked)
+        if(block.props.checked!==prevBlock.props.checked){
           stamps.current.set(block.id,block.props.checked ? day(new Date()) : "");
+          restamped=true;
+        }
+      }
+      // A box just ticked reads "Done" from the stamp, which the chips only
+      // look up when they are drawn: ask for them again. Nothing in the
+      // document changes, so this saves nothing.
+      if(restamped){
+        try { const tt=editor._tiptapEditor; tt.view.dispatch(tt.state.tr.setMeta("preventUpdate",true)); } catch { /* editor torn down */ }
       }
       // Serialize NOW, while the editor is definitely alive, and stash the
       // result. A checkbox toggle is a single quick action often followed
@@ -1414,7 +1541,7 @@ function NoteEditor({
                 triggerCharacter="/"
                 getItems={async (query) =>
                   filterSuggestionItems(
-                    [...getDefaultReactSlashMenuItems(editor), ...cortexSlashItems(editor), collectionViewsSlashItem(editor), noteEmbedSlashItem(editor), calloutSlashItem(editor), mathSlashItem(editor), bookmarkSlashItem(editor), webEmbedSlashItem(editor), buttonSlashItem(editor), ...columnsSlashItems(editor)],
+                    [...withDueDate(getDefaultReactSlashMenuItems(editor), dueDateSlashItem(editor, (id) => openDuePicker(id, "menu"))), ...cortexSlashItems(editor), collectionViewsSlashItem(editor), noteEmbedSlashItem(editor), calloutSlashItem(editor), mathSlashItem(editor), bookmarkSlashItem(editor), webEmbedSlashItem(editor), buttonSlashItem(editor), ...columnsSlashItems(editor)],
                     query,
                   )
                 }
@@ -1508,6 +1635,17 @@ function NoteEditor({
           onClose={() => setSuggestion(null)}
         />
       )}
+      {duePicker && (
+        <DueDatePopover
+          key={`${duePicker.blockId}:${duePicker.from}`}
+          ref={dueCalendarRef}
+          day={duePicker.day}
+          anchor={dueAnchor}
+          autoFocus={duePicker.from !== "typing"}
+          onPick={pickDue}
+          onClose={closeDuePicker}
+        />
+      )}
     </div>
     </NoteTitleContext.Provider>
     </NotePathContext.Provider>
@@ -1562,6 +1700,13 @@ function StarterRow({ onTemplate, onTable, onChecklist }: {
       <button className={styles.starter} onClick={onChecklist}>Insert a checklist</button>
     </div>
   );
+}
+
+/** The slash menu's own items with "Due date" set after "Check List", in the
+ *  same group; at the end if this BlockNote has no such item. */
+function withDueDate<T extends object>(items: T[], due: T): T[] {
+  const at = items.findIndex((i) => (i as { key?: string }).key === "check_list");
+  return at === -1 ? [...items, due] : [...items.slice(0, at + 1), due, ...items.slice(at + 1)];
 }
 
 /** Blocks that show a collection's data rather than text. */

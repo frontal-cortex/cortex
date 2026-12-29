@@ -17,6 +17,8 @@ Write a Markdown checklist with a date at the end of each line.
 - [x] Send the draft @completed(2026-12-14)
 ```
 
+You do not have to type the date. In the editor a task's date shows as a chip beside its words: "Today", "Tomorrow", or the day, in red once it has passed. Click the chip to choose another day on a calendar, with Today, Tomorrow and No date under it. To give a task its first date, type `@due` in a checklist item or pick **Due date** from the `/` menu or the `@` list; in a plain paragraph the same turns the line into a task. From the keyboard, → at the end of a task's words steps onto the chip, Enter opens the calendar and Escape returns to the text. A finished task reads "Done" with the day it was ticked. The file still holds the text above, unchanged.
+
 Unchecked items appear as their due date approaches and stay until checked or hidden. Checking a box in Cortex preserves its due marker and appends a completion date. For an external edit, write `- [x] Send the draft @due(2026-12-13) @completed(2026-12-14)`. Checked boxes without completion dates appear in a collapsed all-time list and stay out of saved weekly summaries. Undated open checkboxes in any included note are available in All tasks. Use a space before the marker and a bare ISO date. Fenced examples are ignored.
 
 Without the Tasks pack, Organizer creates a task note with one top-level checkbox. In these notes a closed or parked status keeps the task out of Today. A checked box also counts as finished. For an open task the due property takes precedence over the inline date when present. Reviewing a reschedule updates both.
