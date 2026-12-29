@@ -90,6 +90,7 @@ struct ColumnsBlock: View {
     let columns: [[Markdown.Block]]
     let lines: [String]
     let adders: Set<String>
+    var edit: ((Int) -> Void)?
     let update: (String) -> Void
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
@@ -106,7 +107,7 @@ struct ColumnsBlock: View {
                 ForEach(columns.indices, id: \.self) { index in
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(columns[index].indices, id: \.self) { item in
-                            BlockView(block: columns[index][item], lines: lines, adders: adders, update: update)
+                            BlockView(block: columns[index][item], lines: lines, adders: adders, edit: edit, update: update)
                         }
                     }
                     .frame(width: beside ? widths[index] : width, alignment: .topLeading)

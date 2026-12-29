@@ -29,6 +29,44 @@ final class CortexTests: XCTestCase {
     }
 
     @MainActor
+    func testTappingTwiceStartsWritingWhereItWasTapped() {
+        let lines = ["# Plans", "", "Buy plywood 📒", "```swift", "let a = 1", "```", "Last line"]
+        let note = Note.new("Test", body: lines.joined(separator: "\n"))
+        let blocks = Markdown.blocks(lines)
+        // On a line of text: the keyboard is up at the end of that line.
+        let book = Workspace()
+        book.edit(note, at: .line(blocks[2].writingLine))
+        XCTAssertEqual(book.draft?.selection.location, "# Plans\n\nBuy plywood 📒".utf16.count)
+        XCTAssertEqual(book.draft?.bodyFocused, true)
+        XCTAssertEqual(book.draft?.titleFocused, false)
+        XCTAssertEqual(book.draft?.started, true)
+        // A second double tap while it is being written starts nothing over.
+        book.draft?.content += "!"
+        book.edit(note, at: .end)
+        XCTAssertEqual(book.draft?.content, note.body + "!")
+        // On code: the first line inside the fence.
+        XCTAssertEqual(blocks[3], .code(3, "swift", "let a = 1"))
+        XCTAssertEqual(Draft.end(ofLine: blocks[3].writingLine, in: note.body), "# Plans\n\nBuy plywood 📒\n```swift\nlet a = 1".utf16.count)
+        // Anywhere else on the page: the end of the note. A line that is not there is the end too.
+        let other = Workspace()
+        other.edit(note, at: .end)
+        XCTAssertEqual(other.draft?.selection.location, note.body.utf16.count)
+        XCTAssertEqual(Draft.end(ofLine: 99, in: note.body), note.body.utf16.count)
+        XCTAssertEqual(Draft.end(ofLine: 0, in: ""), 0)
+        XCTAssertEqual(Draft.end(ofLine: -1, in: "a\nb"), 1)
+        // On the title: the title is what is written.
+        let third = Workspace()
+        third.edit(note, at: .title)
+        XCTAssertEqual(third.draft?.titleFocused, true)
+        XCTAssertEqual(third.draft?.bodyFocused, false)
+        // Opened with Edit note, it still waits to be pressed, where it was being read.
+        let fourth = Workspace()
+        fourth.edit(note)
+        XCTAssertEqual(fourth.draft?.bodyFocused, false)
+        XCTAssertEqual(fourth.draft?.started, false)
+    }
+
+    @MainActor
     func testEditFromReaderAfterRichContent() {
         let book = Workspace()
         let lines = ["📒", "> [!tip] Hello", "> there", "```", "example", "```", "End"]
@@ -58,6 +96,91 @@ final class CortexTests: XCTestCase {
         draft.format("[[")
         XCTAssertEqual(draft.content, "Plan\n📝 [[Ideas]]")
         XCTAssertEqual(draft.note(copy: true).path, draft.note(copy: true).path)
+    }
+
+    func testATaskLineIsGivenItsDayWhereTheComputerLooksForIt() {
+        XCTAssertEqual(Due.day(in: "- [ ] Call mum @due(2026-12-22)"), "2026-12-22")
+        XCTAssertNil(Due.day(in: "- [ ] Call mum"))
+        XCTAssertNil(Due.day(in: "- [ ] Call mum @due(2026-02-31)"), "a day that does not exist")
+        XCTAssertNil(Due.day(in: "- [ ] Write to me@due(2026-12-22)"))
+        XCTAssertEqual(Due.words("- [ ] Call mum @due(2026-12-22)"), "- [ ] Call mum")
+        XCTAssertEqual(Due.words("- [ ] Write to me@due.example"), "- [ ] Write to me@due.example")
+
+        XCTAssertEqual(Due.set("2026-12-24", in: "- [ ] Call mum"), "- [ ] Call mum @due(2026-12-24)")
+        XCTAssertEqual(Due.set("2026-12-24", in: "- [ ] Call mum @due(2026-12-22)"), "- [ ] Call mum @due(2026-12-24)")
+        XCTAssertEqual(Due.set(nil, in: "- [ ] Call mum @due(2026-12-22)"), "- [ ] Call mum")
+        // Written in the middle of the words, the computer would not read it: it goes last.
+        XCTAssertEqual(Due.set("2026-12-24", in: "- [ ] Call @due(2026-12-22) mum"), "- [ ] Call mum @due(2026-12-24)")
+        // Half written, it is finished and not doubled.
+        for half in ["@due", "@due(", "@due(2026-12", "@due()"] {
+            XCTAssertEqual(Due.set("2026-12-24", in: "- [ ] Call mum " + half), "- [ ] Call mum @due(2026-12-24)", half)
+        }
+        // The day a task was finished stays the last thing on its line.
+        XCTAssertEqual(Due.set("2026-12-24", in: "- [x] Call mum @due(2026-12-22) @completed(2026-12-23)"),
+                       "- [x] Call mum @due(2026-12-24) @completed(2026-12-23)")
+        XCTAssertEqual(Due.set("2026-12-24", in: "- [x] Call mum @completed(2026-12-23)"),
+                       "- [x] Call mum @due(2026-12-24) @completed(2026-12-23)")
+        XCTAssertEqual(Due.set(nil, in: "- [ ] @due(2026-12-22)"), "- [ ] ", "the box keeps its space")
+
+        // A finished task reads without either day.
+        XCTAssertEqual(Due.finished(in: "- [x] Call mum @due(2026-12-22) @completed(2026-12-23)"), "2026-12-23")
+        XCTAssertNil(Due.finished(in: "- [x] Call mum @due(2026-12-22)"))
+        XCTAssertEqual(Due.done("- [x] Call mum @due(2026-12-22) @completed(2026-12-23)"), "- [x] Call mum")
+
+        XCTAssertEqual(Due.task("Call mum"), "- [ ] Call mum")
+        XCTAssertEqual(Due.task("  - Call mum"), "  - [ ] Call mum")
+        XCTAssertEqual(Due.task("## Call mum"), "- [ ] Call mum")
+        XCTAssertEqual(Due.task("* [x] Called"), "* [x] Called")
+
+        XCTAssertEqual(Due.label("2026-12-22", today: "2026-12-22"), "Today")
+        XCTAssertEqual(Due.label("2026-12-23", today: "2026-12-22"), "Tomorrow")
+        XCTAssertEqual(Due.label("2026-12-21", today: "2026-12-22"), "Yesterday")
+        XCTAssertEqual(Due.label("2027-01-02", today: "2026-12-22"), Day.friendly("2027-01-02"))
+    }
+
+    func testTheLineBeingWrittenIsGivenADay() {
+        let draft = Draft(Note.new("Plan", body: "Intro\nCall mum\n- [ ] Post the film @due(2026-12-22)\n"))
+        draft.selection = NSRange(location: 9, length: 0)
+        XCTAssertNil(draft.due)
+        XCTAssertEqual(draft.dueWords, "Call mum")
+        draft.due("2026-12-24")
+        XCTAssertEqual(draft.content, "Intro\n- [ ] Call mum @due(2026-12-24)\n- [ ] Post the film @due(2026-12-22)\n")
+        XCTAssertEqual(draft.due, "2026-12-24")
+        // Writing goes on at the end of the words, before the day.
+        XCTAssertEqual(draft.selection, NSRange(location: 20, length: 0))
+        XCTAssertTrue(draft.bodyFocused)
+
+        // Another day replaces it, and no day takes it away without unticking anything.
+        draft.due("2026-12-25")
+        XCTAssertEqual(draft.content, "Intro\n- [ ] Call mum @due(2026-12-25)\n- [ ] Post the film @due(2026-12-22)\n")
+        draft.due(nil)
+        XCTAssertEqual(draft.content, "Intro\n- [ ] Call mum\n- [ ] Post the film @due(2026-12-22)\n")
+        XCTAssertEqual(draft.selection, NSRange(location: 20, length: 0))
+
+        // The other task is untouched until the caret is on it.
+        draft.selection = NSRange(location: (draft.content as NSString).length - 1, length: 0)
+        XCTAssertEqual(draft.due, "2026-12-22")
+        draft.due(nil)
+        XCTAssertEqual(draft.content, "Intro\n- [ ] Call mum\n- [ ] Post the film\n")
+    }
+
+    func testWritingAtDueAsksForTheCalendar() {
+        let draft = Draft(Note.new("Plan", body: "- [ ] Call mum @due"))
+        draft.selection = NSRange(location: 19, length: 0)
+        XCTAssertTrue(draft.askedForDue)
+        draft.due("2026-12-24")
+        XCTAssertEqual(draft.content, "- [ ] Call mum @due(2026-12-24)")
+        XCTAssertFalse(draft.askedForDue)
+        // An empty line becomes a task with room for its words.
+        let empty = Draft(Note.new("Plan", body: "One\n"))
+        empty.selection = NSRange(location: 4, length: 0)
+        empty.due("2026-12-24")
+        XCTAssertEqual(empty.content, "One\n- [ ]  @due(2026-12-24)")
+        XCTAssertEqual(empty.selection, NSRange(location: 10, length: 0))
+        // An address is not a day.
+        let address = Draft(Note.new("Plan", body: "me@due"))
+        address.selection = NSRange(location: 6, length: 0)
+        XCTAssertFalse(address.askedForDue)
     }
 
     func testCodeExamplesStayLiteral() {

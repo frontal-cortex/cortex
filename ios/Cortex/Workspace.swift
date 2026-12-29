@@ -22,6 +22,14 @@ final class Draft {
 
     var dirty: Bool { title != (original?.title ?? "") || content != (original?.body ?? "") }
 
+    /// Where a line of the text ends, counted as the editor counts: the place
+    /// to go on writing from. A line past the last is the end of the text.
+    static func end(ofLine line: Int, in text: String) -> Int {
+        let lines = text.components(separatedBy: "\n")
+        let last = min(max(line, 0), lines.count - 1)
+        return lines.prefix(last + 1).reduce(0) { $0 + $1.utf16.count + 1 } - 1
+    }
+
     func format(_ marker: String) {
         let source = content as NSString
         guard NSMaxRange(selection) <= source.length else { return }
@@ -43,6 +51,40 @@ final class Draft {
             let caret = max(selection.location, NSMaxRange(replacement)) + next.utf16.count - replacement.length
             selection = NSRange(location: caret, length: 0)
         }
+        bodyFocused = true
+    }
+
+    /// The line the caret is on, without its line break.
+    private var line: (range: NSRange, text: String) {
+        let source = content as NSString
+        let at = min(selection.location, source.length)
+        var range = source.lineRange(for: NSRange(location: at, length: 0))
+        while range.length > 0, [10, 13].contains(source.character(at: NSMaxRange(range) - 1)) { range.length -= 1 }
+        return (range, source.substring(with: range))
+    }
+
+    /// The day the line being written is due, and the line's words.
+    var due: String? { Due.day(in: line.text) }
+    var dueWords: String {
+        Due.words(line.text).replacingOccurrences(of: #"^\s*(?:#{1,6} |[-*] (?:\[[xX ]\] ?)?|> )"#, with: "", options: .regularExpression).trimmed
+    }
+
+    /// `@due` has just been written: the calendar is what comes next.
+    var askedForDue: Bool {
+        let before = (line.text as NSString).substring(to: min(max(selection.location - line.range.location, 0), line.range.length))
+        return before.range(of: #"(?:^|\s)@due$"#, options: .regularExpression) != nil
+    }
+
+    /// Gives the line being written a day, or takes its day away. Only a
+    /// task has a day, so a line that is not one becomes one.
+    func due(_ day: String?) {
+        let (range, text) = line
+        let next = Due.set(day, in: day == nil ? text : Due.task(text))
+        content = (content as NSString).replacingCharacters(in: range, with: next)
+        // Writing goes on at the end of the words, and the day stays last.
+        let marker = (next as NSString).range(of: " @due(", options: .backwards)
+        let caret = marker.location == NSNotFound ? (next as NSString).length : marker.location
+        selection = NSRange(location: range.location + caret, length: 0)
         bodyFocused = true
     }
 
@@ -109,11 +151,33 @@ final class Workspace {
         get { if case .connection = panel { return true }; return false }
         set { panel = newValue ? .connection : nil }
     }
-    func edit(_ note: Note?) {
+    /// Where in a note writing begins when it is opened by a double tap.
+    enum Place: Equatable {
+        /// At the end of this line of the text.
+        case line(Int)
+        case end, title
+    }
+
+    /// Opens the editor. With a `place`, the keyboard comes up there at once:
+    /// that is what a double tap on the page asks for, and the only way a
+    /// note on show is edited. Without one the note opens where it was being
+    /// read and waits to be pressed; a new note (`nil`) opens on its title.
+    func edit(_ note: Note?, at place: Place? = nil) {
         // Nothing is written while only the copy is on show: there is nowhere to save it.
-        guard !offline else { return }
+        guard !offline, !busy, draft == nil else { return }
         let draft = Draft(note)
-        if let note, let index = readingAnchors[note.path], index > 0 {
+        if let note, let place {
+            draft.started = true
+            switch place {
+            case .title: draft.titleFocused = true
+            case .line(let line):
+                draft.selection.location = Draft.end(ofLine: line, in: note.body)
+                draft.bodyFocused = true
+            case .end:
+                draft.selection.location = (note.body as NSString).length
+                draft.bodyFocused = true
+            }
+        } else if let note, let index = readingAnchors[note.path], index > 0 {
             let lines = note.body.components(separatedBy: "\n")
             let blocks = Markdown.blocks(lines)
             if blocks.indices.contains(index) {

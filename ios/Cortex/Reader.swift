@@ -41,7 +41,11 @@ struct Reader: View {
                     else if daily { Image(systemName: "calendar").font(.title2).foregroundStyle(theme.accent) }
                     Text(daily && note.title == book.day ? "Today" : note.title)
                         .font(theme.font(34, .largeTitle, bold: true)).accessibilityAddTraits(.isHeader)
-                }.padding(.bottom, 6)
+                }
+                .padding(.bottom, 6)
+                // Tapped twice, the title is what is written: today's note has no title to change.
+                .contentShape(Rectangle())
+                .onTapGesture(count: 2) { book.edit(note, at: daily && note.title == book.day ? .end : .title) }
                 NoteMetadata(note: note).padding(.bottom, wide ? 16 : 12)
                 RowProperties(note: note).padding(.bottom, 12)
                 // A collection's own page shows its views even when its text
@@ -51,18 +55,19 @@ struct Reader: View {
                 let own = Markdown.ownViews(blocks, path: note.path, frontmatter: note.frontmatter)
                 let views = CollectionViews(collection: Row.page(note.path) ?? "",
                                             adds: !Markdown.adders(blocks).contains(Row.page(note.path) ?? ""))
-                if own == .first { views }
+                // A view is pressed, scrolled and dragged: two taps inside one are its own.
+                if own == .first { views.onTapGesture(count: 2) {} }
                 if note.body.trimmed.isEmpty, !book.offline {
-                    Button("Start writing…") { book.edit(note) }.padding(.vertical)
+                    Button("Start writing…") { book.edit(note, at: .end) }.padding(.vertical)
                 }
-                MarkdownBody(text: note.body) { changed in
+                MarkdownBody(text: note.body, edit: { book.edit(note, at: .line($0)) }) { changed in
                     // A box is not ticked in the copy: there is nowhere to save it.
                     guard !book.offline else { return }
                     var updated = note
                     updated.body = changed
                     Task { await book.run { try await book.save(updated, original: note) } }
                 }
-                if own == .last { views }
+                if own == .last { views.onTapGesture(count: 2) {} }
                 if !links.isEmpty {
                     theme.border.frame(height: 1).padding(.vertical, 18)
                     Label("Linked from", systemImage: "link").font(.subheadline.bold()).foregroundStyle(theme.muted)
@@ -78,6 +83,11 @@ struct Reader: View {
             .padding(.horizontal, wide ? 24 : 20).padding(.top, -lift).padding(.bottom, 24)
             .frame(maxWidth: .infinity)
         }
+        // Tapped twice anywhere else on the page, the note is gone on with from its end.
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) { book.edit(note, at: .end) }
+        // Two taps are how a screen reader presses, so it is given the same thing by name.
+        .accessibilityAction(named: "Edit note") { book.edit(note, at: .end) }
         .scrollPosition(id: $position, anchor: .top)
         .onAppear { position = book.readingAnchors[note.path] }
         .onChange(of: position) { _, value in
@@ -153,6 +163,8 @@ struct NoteMetadata: View {
 struct MarkdownBody: View {
     @Environment(\.cortex) var theme
     let text: String
+    /// Asked to start writing at a line of the text: a block was tapped twice.
+    var edit: ((Int) -> Void)?
     let update: (String) -> Void
 
     var body: some View {
@@ -160,7 +172,7 @@ struct MarkdownBody: View {
         let blocks = Markdown.blocks(lines)
         let adders = Markdown.adders(blocks)
         let rows = ForEach(blocks.indices, id: \.self) { index in
-            BlockView(block: blocks[index], lines: lines, adders: adders, update: update)
+            BlockView(block: blocks[index], lines: lines, adders: adders, edit: edit, update: update)
         }
         // A lazy stack guesses the height of what it has not drawn from what
         // it has. A chart among lines of text throws that off by screens, and
@@ -203,16 +215,31 @@ struct BlockView: View {
     let lines: [String]
     /// The collections this page's own buttons add rows to.
     let adders: Set<String>
+    var edit: ((Int) -> Void)?
     let update: (String) -> Void
+    /// The calendar for this task's day is open under it.
+    @State private var choosing = false
 
     var body: some View {
+        switch block {
+        // Words are written where they are tapped twice, at the end of their line.
+        case .line, .callout, .code, .table:
+            content.contentShape(Rectangle()).onTapGesture(count: 2) { edit?(block.writingLine) }
+        // Blocks side by side pass it on to the blocks they hold.
+        case .columns: content
+        // A view or a row of buttons is pressed for itself: two taps inside one start nothing.
+        case .view, .views, .buttons: content.onTapGesture(count: 2) {}
+        }
+    }
+
+    @ViewBuilder private var content: some View {
         switch block {
         case let .callout(_, kind, body):
             let icon = ["note": "📝", "tip": "💡", "info": "ℹ️", "warning": "⚠️", "danger": "🔥"][kind] ?? "📝"
             let tint = ["tip": theme.tag, "warning": theme.accent, "danger": Color.red][kind] ?? theme.link
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text(icon)
-                Text(Markdown.inline(body)).lineSpacing(3).textSelection(.enabled)
+                Text(Markdown.inline(body)).lineSpacing(3).textSelection(.enabled).highPriorityGesture(twice)
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(12)
             .background(tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 6))
@@ -220,7 +247,7 @@ struct BlockView: View {
             VStack(alignment: .leading, spacing: 8) {
                 if !language.isEmpty { Text(language).font(.caption).foregroundStyle(theme.muted) }
                 ScrollView(.horizontal) {
-                    Text(source).font(.system(.subheadline, design: .monospaced)).textSelection(.enabled)
+                    Text(source).font(.system(.subheadline, design: .monospaced)).textSelection(.enabled).highPriorityGesture(twice)
                 }
             }
             .padding(12).background(theme.active.opacity(0.55), in: RoundedRectangle(cornerRadius: 6))
@@ -236,27 +263,59 @@ struct BlockView: View {
         case let .table(_, table):
             TableBlock(table: table)
         case let .columns(_, ratios, columns):
-            ColumnsBlock(ratios: ratios, columns: columns, lines: lines, adders: adders, update: update)
+            ColumnsBlock(ratios: ratios, columns: columns, lines: lines, adders: adders, edit: edit, update: update)
         }
     }
 
     @ViewBuilder private func line(_ value: String, lines: [String], i: Int) -> some View {
         if value.hasPrefix("- [ ] ") || value.lowercased().hasPrefix("- [x] ") {
             let done = value.lowercased().hasPrefix("- [x] ")
-            HStack(alignment: .firstTextBaseline, spacing: 1) {
-                Button {
-                    var copy = lines
-                    copy[i] = (done ? "- [ ] " : "- [x] ") + value.dropFirst(6)
-                    update(copy.joined(separator: "\n"))
-                } label: {
-                    Image(systemName: done ? "checkmark.square.fill" : "square")
-                        .font(.body).foregroundStyle(done ? theme.accent : theme.muted)
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
+            // The task's day reads as a day, and is changed on a calendar.
+            let day = Due.day(in: value)
+            let finished = done ? Due.finished(in: value) : nil
+            let words = String((finished == nil ? Due.words(value) : Due.done(value)).dropFirst(6))
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 1) {
+                    Button {
+                        var copy = lines
+                        copy[i] = (done ? "- [ ] " : "- [x] ") + value.dropFirst(6)
+                        update(copy.joined(separator: "\n"))
+                    } label: {
+                        Image(systemName: done ? "checkmark.square.fill" : "square")
+                            .font(.body).foregroundStyle(done ? theme.accent : theme.muted)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel((done ? "Reopen " : "Complete ") + words)
+                    Text(Markdown.inline(words)).strikethrough(done)
+                        .foregroundStyle(done ? theme.muted : theme.prose)
+                    if let finished {
+                        // A finished task says when it was finished, and has no day left to change.
+                        Label("Done " + Day.friendly(finished), systemImage: "checkmark")
+                            .font(.footnote).foregroundStyle(theme.muted).fixedSize().padding(.leading, 8)
+                    } else if let day {
+                        let late = !done && day < Journal.day()
+                        Button { choosing.toggle() } label: {
+                            Label(Due.label(day), systemImage: "calendar")
+                                .font(.footnote.weight(.medium)).foregroundStyle(late ? theme.late : theme.muted)
+                                .padding(.horizontal, 8).padding(.vertical, 4)
+                                .background((late ? theme.late : theme.muted).opacity(choosing ? 0.26 : 0.13), in: Capsule())
+                                .frame(minHeight: 44).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).fixedSize().padding(.leading, 8)
+                        .accessibilityLabel((late ? "Was due " : "Due ") + Due.label(day)).accessibilityHint("Changes the day")
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel((done ? "Reopen " : "Complete ") + value.dropFirst(6))
-                Text(Markdown.inline(String(value.dropFirst(6)))).strikethrough(done)
-                    .foregroundStyle(done ? theme.muted : theme.prose)
+                if choosing, day != nil, finished == nil {
+                    DuePicker(day: day, pick: { chosen in
+                        choosing = false
+                        var copy = lines
+                        copy[i] = Due.set(chosen, in: value)
+                        update(copy.joined(separator: "\n"))
+                    }, close: { choosing = false })
+                    // Two quick taps on the calendar turn its pages: they do not start the writing.
+                    .padding(.leading, 12).onTapGesture(count: 2) {}
+                }
             }.padding(.leading, -12)
         } else if value.hasPrefix("#") && value.drop(while: { $0 == "#" }).first == " " {
             Text(Markdown.inline(String(value.drop(while: { $0 == "#" })).trimmed))
@@ -284,7 +343,13 @@ struct BlockView: View {
 
     private func prose(_ value: String) -> some View {
         Text(Markdown.inline(value.hasPrefix("- ") ? "•  " + value.dropFirst(2) : value))
-            .lineSpacing(3).padding(.vertical, 2).textSelection(.enabled)
+            .lineSpacing(3).padding(.vertical, 2).textSelection(.enabled).highPriorityGesture(twice)
+    }
+
+    /// Text that can be selected takes two taps for itself, to select a word.
+    /// Here they start the writing, and holding the text still selects it.
+    private var twice: some Gesture {
+        TapGesture(count: 2).onEnded { edit?(block.writingLine) }
     }
 }
 

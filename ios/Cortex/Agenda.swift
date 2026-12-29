@@ -229,3 +229,76 @@ extension Sample {
         put(note)
     }
 }
+
+/// A task's day as its line holds it: `@due(2026-12-18)`, the last thing on
+/// the line but for the day it was finished. The computer reads it nowhere else.
+enum Due {
+    /// The marker, whole or half written: `@due`, `@due(`, `@due(2026-12`.
+    private static let marker = #"\s*(?<!\S)@due(?:\([^)\s]*\)?)?(?=\s|$)"#
+    private static let finished = #"\s+@completed\([^)]*\)\s*$"#
+    private static let bare = #"^\s*[-*] \[[ xX]\]$"#
+
+    static func isTask(_ line: String) -> Bool {
+        line.range(of: #"^\s*[-*] \[[ xX]\] "#, options: .regularExpression) != nil
+    }
+
+    /// The day the line gives, or nothing: a day that does not exist is no day.
+    static func day(in line: String) -> String? {
+        guard let found = line.matches(of: #/(?:^|\s)@due\((\d{4}-\d{2}-\d{2})\)/#).last else { return nil }
+        let day = String(found.1)
+        return Day.date(day) == nil ? nil : day
+    }
+
+    /// The line as it reads, without its day.
+    static func words(_ line: String) -> String {
+        let text = line.replacingOccurrences(of: marker, with: "", options: .regularExpression)
+        // A box with nothing after it is a box only while its space is there.
+        return text.range(of: bare, options: .regularExpression) == nil ? text : text + " "
+    }
+
+    /// The day a ticked task was finished, as Done wrote it at the end of the line.
+    static func finished(in line: String) -> String? {
+        guard let found = line.firstMatch(of: #/\s@completed\((\d{4}-\d{2}-\d{2})\)\s*$/#) else { return nil }
+        let day = String(found.1)
+        return Day.date(day) == nil ? nil : day
+    }
+
+    /// A finished task as it reads: without its day, and without the day it was finished.
+    static func done(_ line: String) -> String {
+        words(line.replacingOccurrences(of: finished, with: "", options: .regularExpression))
+    }
+
+    /// The line with this day, or with none. The day goes where the computer
+    /// looks for it: after the words, before the day the task was finished.
+    static func set(_ day: String?, in line: String) -> String {
+        var text = words(line)
+        guard let day else { return text }
+        var tail = ""
+        if let done = text.range(of: finished, options: .regularExpression) {
+            tail = " " + String(text[done]).trimmed
+            text.removeSubrange(done)
+        }
+        while text.last?.isWhitespace == true { text.removeLast() }
+        if text.range(of: bare, options: .regularExpression) != nil { text += " " }
+        return text + " @due(\(day))" + tail
+    }
+
+    /// The line as a task: a heading, a bullet or plain words get a box.
+    static func task(_ line: String) -> String {
+        guard !isTask(line) else { return line }
+        let indent = line.prefix { $0 == " " || $0 == "\t" }
+        let rest = String(line.dropFirst(indent.count))
+            .replacingOccurrences(of: #"^(?:#{1,6} |[-*] (?:\[[xX ]\]$)?|> )"#, with: "", options: .regularExpression)
+        return indent + "- [ ] " + rest
+    }
+
+    /// The day as a reader says it: "Today", "Tomorrow", "22 Dec".
+    static func label(_ day: String, today: String = Journal.day()) -> String {
+        switch Day.number(day).flatMap({ at in Day.number(today).map { at - $0 } }) {
+        case 0: "Today"
+        case 1: "Tomorrow"
+        case -1: "Yesterday"
+        default: Day.friendly(day)
+        }
+    }
+}

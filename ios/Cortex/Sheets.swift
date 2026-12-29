@@ -77,7 +77,11 @@ struct Editor: View {
     @State private var failure: String?
     @State private var saving = false
     @State private var discard = false
+    /// The calendar for the line's day is open where the keyboard was.
+    @State private var choosing = false
     @FocusState private var titleFocus: Bool
+    /// The header makes room while the body is written or given a day.
+    private var writing: Bool { draft.bodyFocused || choosing }
     private var daily: Bool { draft.original?.path == book.todayPath && draft.title == book.day }
 
     var body: some View {
@@ -98,9 +102,9 @@ struct Editor: View {
                     .opacity(daily && !titleFocus ? 0 : 1)
                     .accessibilityHidden(daily && !titleFocus)
             }
-            .font(theme.font(draft.bodyFocused ? 23 : 34, draft.bodyFocused ? .title2 : .largeTitle, bold: true))
-            .foregroundStyle(theme.ink).padding(.vertical, draft.bodyFocused ? 4 : 12)
-            if !draft.bodyFocused && !titleFocus, let note = draft.original {
+            .font(theme.font(writing ? 23 : 34, writing ? .title2 : .largeTitle, bold: true))
+            .foregroundStyle(theme.ink).padding(.vertical, writing ? 4 : 12)
+            if !writing && !titleFocus, let note = draft.original {
                 NoteMetadata(note: note).padding(.bottom, 10)
             }
             theme.border.frame(height: 1)
@@ -109,10 +113,18 @@ struct Editor: View {
                 Text(failure).font(.footnote).foregroundStyle(.red)
                 if draft.original != nil { Button("Save as a new note") { save(copy: true) } }
             }
+            if choosing {
+                // The calendar takes the keyboard's place: nothing comes up over the page.
+                theme.border.frame(height: 1)
+                Text(draft.dueWords.isEmpty ? "A new task" : draft.dueWords)
+                    .font(.footnote).foregroundStyle(theme.muted).lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
+                DuePicker(day: draft.due, pick: { draft.due($0) }, close: { draft.bodyFocused = true })
+            }
             theme.border.frame(height: 1)
             // The tools are under the thumb that holds the phone, at the trailing end.
             HStack(spacing: 0) {
-                if wide && !titleFocus && !draft.bodyFocused {
+                if wide && !titleFocus && !writing {
                     NoteStatistics(text: draft.content).lineLimit(1).minimumScaleFactor(0.85).padding(.trailing, 12)
                 }
                 Spacer()
@@ -121,6 +133,13 @@ struct Editor: View {
                     Button { titleFocus = false; draft.format(prefix) } label: { Image(systemName: icon).frame(width: 44, height: 44) }
                         .accessibilityLabel(label)
                 }
+                Button {
+                    if choosing { draft.bodyFocused = true } else { titleFocus = false; draft.bodyFocused = false; choosing = true }
+                } label: {
+                    Image(systemName: "calendar").frame(width: 44, height: 44)
+                        .foregroundStyle(choosing || draft.due != nil ? theme.accent : theme.link)
+                }
+                .accessibilityLabel("Due date").accessibilityValue(draft.due.map { Due.label($0) } ?? "None")
                 if titleFocus || draft.bodyFocused {
                     Button { titleFocus = false; draft.bodyFocused = false } label: {
                         Image(systemName: "keyboard.chevron.compact.down").frame(width: 44, height: 44)
@@ -149,7 +168,15 @@ struct Editor: View {
         }
         .onChange(of: titleFocus) { _, active in
             draft.titleFocused = active
-            if active { draft.bodyFocused = false }
+            if active { draft.bodyFocused = false; choosing = false }
+        }
+        // Going back to the words puts the calendar away.
+        .onChange(of: draft.bodyFocused) { _, active in if active { choosing = false } }
+        // `@due` written out asks for the calendar: its day need not be typed.
+        .onChange(of: draft.content) { old, new in
+            guard new.utf16.count == old.utf16.count + 1, draft.bodyFocused, draft.askedForDue else { return }
+            draft.bodyFocused = false
+            choosing = true
         }
     }
 
@@ -167,6 +194,33 @@ struct Editor: View {
 
 // Keep Markdown source intact for desktop round trips. Style the text storage
 // directly so syntax highlighting never replaces the buffer or the undo stack.
+/// A calendar that gives a task its day, set into the page where the task
+/// is. Choosing a day is the whole of it: the calendar closes on the choice.
+struct DuePicker: View {
+    let day: String?
+    let pick: (String?) -> Void
+    let close: () -> Void
+    @Environment(\.cortex) private var theme
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 0) {
+            DatePicker("Due date", selection: Binding(get: { day.flatMap(Day.date) ?? .now }, set: { pick(Day.text($0)) }),
+                       displayedComponents: .date)
+                .datePickerStyle(.graphical).tint(theme.accent).frame(maxWidth: 400)
+            HStack(spacing: 18) {
+                if day != nil { Button("No date") { pick(nil) } }
+                Spacer(minLength: 0)
+                Button("Today") { pick(Journal.day()) }
+                Button("Tomorrow") { pick(Day.add(Journal.day(), 1)) }
+                Button { close() } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
+                    .accessibilityLabel("Close the calendar")
+            }
+            .font(.subheadline).foregroundStyle(theme.link).frame(minHeight: 44)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
 struct SourceEditor: UIViewRepresentable {
     let draft: Draft
     let theme: Theme

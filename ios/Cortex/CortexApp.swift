@@ -253,10 +253,8 @@ struct Desk: View {
         // one button that is always there; a note adds what can be done to it.
         ToolbarItemGroup(placement: .topBarTrailing) {
             if book.draft == nil {
+                // A note has no Edit button: it is written by tapping it twice (Reader).
                 let note = showPage && !book.atHome && !book.atCalendar && !book.atHistory ? book.selected : nil
-                if let note {
-                    Button("Edit note", systemImage: "pencil") { atRest { book.edit(note) } }.disabled(voicing || book.offline)
-                }
                 options(note).disabled(voicing && voice.busy)
             }
         }

@@ -97,6 +97,13 @@ extension Markdown {
             }
         }
 
+        /// The line to go on writing at when the block is tapped twice: its
+        /// own, and for code the first line inside the fence.
+        var writingLine: Int {
+            if case let .code(i, _, source) = self, !source.isEmpty { return i + 1 }
+            return sourceLine
+        }
+
         /// Many times the height of a line of text: a view, or columns of them.
         var isTall: Bool {
             switch self {
