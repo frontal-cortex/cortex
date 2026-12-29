@@ -607,6 +607,35 @@ struct Property: Equatable, Identifiable {
     /// the title, the tags and the day it was made in its own heading.
     static let hidden: Set<String> = ["title", "type", "icon", "cover", "views", "parent", "width", "pack", "tags", "created"]
 
+    /// A name that says the property holds a day: `due`, `start_date`, `renewed_on`.
+    static func dated(_ key: String) -> Bool {
+        key.matches(#"(^|_)(due|deadline|date|birthday|anniversary|scheduled|expires|expiry)(_|$)|_on$"#)
+    }
+
+    /// The values the other rows hold for a property, the commonest first:
+    /// what a choice is made from when no list of options was declared. A
+    /// value held once is somebody's sentence, not a choice, so only values
+    /// held by two rows or more are offered, and only when they are few.
+    static func seen(_ key: String, in rows: [ViewRow], limit: Int = 12) -> [String] {
+        var counts: [String: Int] = [:]
+        var order: [String] = []
+        for row in rows {
+            let value = row.cells[key] ?? .null
+            for name in value.list ?? [value.input] {
+                let name = name.trimmed
+                guard !name.isEmpty, name.count <= 40, !name.contains(where: \.isNewline) else { continue }
+                if counts[name] == nil { order.append(name) }
+                counts[name, default: 0] += 1
+            }
+        }
+        let shared = order.filter { (counts[$0] ?? 0) > 1 }
+        guard !shared.isEmpty, shared.count <= limit else { return [] }
+        return shared.enumerated().sorted { a, b in
+            let (x, y) = (counts[a.element] ?? 0, counts[b.element] ?? 0)
+            return x == y ? a.offset < b.offset : x > y
+        }.map(\.element)
+    }
+
     /// The type a value has when nothing declares one.
     static func infer(_ value: Value) -> String {
         switch value {
@@ -639,6 +668,8 @@ struct Property: Equatable, Identifiable {
             if value == .null, let seen = columns.first(where: { $0.key == key })?.ty {
                 type = ["number": "number", "bool": "checkbox", "date": "date", "list": "multi_select", "date_range": "date_range"][seen] ?? "text"
             }
+            // Empty, with nothing to say what it holds but its name: `due` is a day.
+            if value == .null, type == "text", dated(key) { type = "date" }
             result.append(Property(key: key, type: type, def: nil, value: value))
         }
         return result

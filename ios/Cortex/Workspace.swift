@@ -88,6 +88,71 @@ final class Draft {
         bodyFocused = true
     }
 
+    /// What is being written that the vault already has names for.
+    enum Completing: Equatable {
+        /// A link to a note, open at `[[`, and the words written after it.
+        case link(String)
+        /// A tag, after its `#`.
+        case tag(String)
+
+        var written: String {
+            switch self { case .link(let text), .tag(let text): text }
+        }
+    }
+
+    /// The link or tag the caret is at the end of, or nothing.
+    var completing: Completing? {
+        guard selection.length == 0 else { return nil }
+        let before = (line.text as NSString).substring(to: min(max(selection.location - line.range.location, 0), line.range.length))
+        if let open = before.range(of: "[[", options: .backwards) {
+            let written = String(before[open.upperBound...])
+            if !written.contains("]"), !written.contains("|") { return .link(written) }
+        }
+        // `#` and a space begin a heading: at the start of a line a tag is offered once it has a letter.
+        // The computer reads no tag in a heading either.
+        if let found = before.firstMatch(of: #/(^|\s)#([\p{L}\p{N}_\/-]*)$/#),
+           !(found.2.isEmpty && before.trimmed == "#"), !before.matches(#"^\s*#{1,6} "#) {
+            return .tag(String(found.2))
+        }
+        return nil
+    }
+
+    /// The few names that fit what is being written, the closest first: those
+    /// that begin with it, then those that hold it. The order they came in
+    /// (the newest first) is kept within each.
+    static func fitting(_ written: String, among names: [String], limit: Int = 8) -> [String] {
+        var seen = Set<String>()
+        let all = names.filter { !$0.trimmed.isEmpty && seen.insert($0.lowercased()).inserted }
+        let text = written.trimmed
+        guard !text.isEmpty else { return Array(all.prefix(limit)) }
+        let begins = all.filter { $0.range(of: text, options: [.caseInsensitive, .diacriticInsensitive, .anchored]) != nil }
+        let holds = all.filter { name in
+            !begins.contains(name) && name.range(of: text, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+        }
+        // Written out in full, there is nothing left to offer.
+        return Array((begins + holds).filter { $0.caseInsensitiveCompare(text) != .orderedSame || all.count == 1 }.prefix(limit))
+    }
+
+    /// Finishes the link or tag being written with a name chosen from the
+    /// vault, and goes on writing after it.
+    func complete(_ name: String) {
+        guard let completing else { return }
+        let source = content as NSString
+        let start = selection.location - completing.written.utf16.count
+        var end = selection.location
+        var text = name
+        if case .link = completing {
+            // The link's own brackets may already be closed after the caret.
+            if end + 2 <= source.length, source.substring(with: NSRange(location: end, length: 2)) == "]]" { end += 2 }
+            text += "]]"
+        } else if end == source.length || source.substring(with: NSRange(location: end, length: 1)) != " " {
+            text += " "
+        }
+        content = source.replacingCharacters(in: NSRange(location: start, length: end - start), with: text)
+        selection = NSRange(location: start + text.utf16.count, length: 0)
+        bodyFocused = true
+    }
+
     var readingAnchor: Int? {
         let lines = content.components(separatedBy: "\n")
         var remaining = selection.location
@@ -976,6 +1041,26 @@ final class Workspace {
 
     /// Makes this the task Home shows first, or lets Home choose again.
     func pin(_ item: Commitment) { choose { $0.focus = $0.focus == item.key ? nil : item.key } }
+
+    /// Moves a task to another day where it is written, or leaves it without
+    /// one. The note is read first and saved through the check every edit
+    /// goes through, so a task changed since is refused, not overwritten.
+    func move(_ item: Commitment, to day: String?) async throws {
+        guard day != item.date else { return }
+        try reachable()
+        let note = try await read(item.path)
+        guard let moved = Due.move(item.title, from: item.date, to: day, in: note) else {
+            throw Problem("That task has changed since. Open its note to move it.")
+        }
+        if let server {
+            try await server.save(moved, original: note)
+            if place != nil { keep.keep(moved) }
+        } else {
+            try updateSample { $0.put(moved) }
+        }
+        if selected?.path == moved.path { selected = moved }
+        try await tasksChanged()
+    }
 
     /// Not today: off Home until tomorrow. The task and its due date are untouched.
     func postpone(_ item: Commitment) {

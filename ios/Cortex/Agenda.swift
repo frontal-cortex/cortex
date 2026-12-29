@@ -292,6 +292,39 @@ enum Due {
         return indent + "- [ ] " + rest
     }
 
+    /// A task's words as they are compared: links and emphasis read as their
+    /// text, and a run of spaces as one.
+    static func plain(_ text: String) -> String {
+        text.replacingOccurrences(of: #"\[\[(?:[^\]|]*\|)?([^\]]+)\]\]"#, with: "$1", options: .regularExpression)
+            .replacingOccurrences(of: #"\*\*|__|`"#, with: "", options: .regularExpression)
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    /// The note with one of its tasks moved to another day, or left without
+    /// one. The task is the open box that reads as `title` and is due on
+    /// `date`; a task note keeps its day among its properties, and that moves
+    /// with it. Nothing when the note no longer holds the task as it was read.
+    static func move(_ title: String, from date: String?, to day: String?, in note: Note) -> Note? {
+        var note = note
+        var lines = note.body.components(separatedBy: "\n")
+        var fenced = false
+        var changed = false
+        for (index, line) in lines.enumerated() {
+            if line.trimmed.hasPrefix("```") { fenced.toggle(); continue }
+            guard !fenced, let box = line.range(of: #"^\s*[-*] \[ \] "#, options: .regularExpression),
+                  Due.day(in: line) == date, plain(String(words(line)[box.upperBound...])) == plain(title) else { continue }
+            lines[index] = set(day, in: line)
+            note.body = lines.joined(separator: "\n")
+            changed = true
+            break
+        }
+        if let date, Day.of(note.frontmatter["due"]) == date {
+            note.frontmatter["due"] = day.map(Value.text) ?? .null
+            changed = true
+        }
+        return changed ? note : nil
+    }
+
     /// The day as a reader says it: "Today", "Tomorrow", "22 Dec".
     static func label(_ day: String, today: String = Journal.day()) -> String {
         switch Day.number(day).flatMap({ at in Day.number(today).map { at - $0 } }) {

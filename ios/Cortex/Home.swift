@@ -10,6 +10,8 @@ struct Home: View {
     @Environment(\.cortex) var theme
     @State private var adding = false
     @State private var returning = false
+    /// The task whose calendar is open under it, to move it to another day.
+    @State private var moving: String?
 
     var body: some View {
         @Bindable var book = book
@@ -157,6 +159,7 @@ struct Home: View {
                     if fresh { outlined("Write a note") { book.edit(nil) } }
                 }
             }.padding(.top, 2)
+            if let first, moving == first.id { mover(first) }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -205,6 +208,7 @@ struct Home: View {
             }
             // The tick's glyph, not its touch area, lines up with the headings.
             .padding(.leading, canFinish(item) ? -8 : 0).padding(.trailing, -10)
+            if moving == item.id { mover(item) }
             theme.border.frame(height: 1)
         }
     }
@@ -216,11 +220,21 @@ struct Home: View {
                 book.pin(item)
             }
             Button("Not today", systemImage: "moon.zzz") { book.postpone(item) }
+            Button("Move to another day", systemImage: "calendar") { moving = item.id }.disabled(book.offline)
         } label: {
             Image(systemName: "ellipsis").foregroundStyle(theme.muted).accessibilityHidden(true)
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .accessibilityLabel("Options for " + item.title)
+    }
+
+    /// The calendar a task is moved on, under the task: its day is written
+    /// where the task is, in its note.
+    private func mover(_ item: Commitment) -> some View {
+        DuePicker(day: item.date, pick: { day in
+            moving = nil
+            Task { await book.run { try await book.move(item, to: day) } }
+        }, close: { moving = nil })
     }
 
     private func finished(_ done: Completion) -> some View {
@@ -385,28 +399,67 @@ private struct NewTask: View {
     @Environment(\.cortex) var theme
     @Environment(\.dismiss) var dismiss
     @State private var text = ""
-    @State private var due = Date.now
+    @State private var due = Journal.day()
+    /// The calendar is open in the form, where the keyboard was.
+    @State private var picking = false
+    @State private var detent = PresentationDetent.medium
     @State private var failure: String?
     @State private var working = false
     @FocusState private var typing: Bool
 
     var body: some View {
         NavigationStack {
+        // With its calendar open the form is taller than the outer screen.
+        ScrollView {
         VStack(alignment: .leading, spacing: 14) {
             Text("Add a task").font(theme.font(28, .title, bold: true)).accessibilityAddTraits(.isHeader)
             TextField("What needs doing?", text: $text)
                 .focused($typing).submitLabel(.done).onSubmit(add)
                 .padding().background(theme.sidebar, in: RoundedRectangle(cornerRadius: 14))
-            DatePicker("Due", selection: $due, in: Calendar.current.startOfDay(for: .now)..., displayedComponents: .date)
-                .padding(.horizontal).frame(minHeight: 52)
-                .background(theme.sidebar, in: RoundedRectangle(cornerRadius: 14))
+            // The day is chosen in the form itself: nothing comes up over it.
+            Text("Due").font(.footnote).foregroundStyle(theme.muted).padding(.bottom, -8)
+            VStack(spacing: 0) {
+                HStack(spacing: 6) {
+                    ForEach([Journal.day(), Day.add(Journal.day(), 1)], id: \.self) { day in
+                        Button(Due.label(day)) { due = day; picking = false }
+                            .font(.subheadline.weight(due == day ? .semibold : .regular)).lineLimit(1).fixedSize()
+                            .foregroundStyle(due == day ? theme.onAccent : theme.ink)
+                            .padding(.horizontal, 12).frame(minHeight: 34)
+                            .background(due == day ? theme.accent : theme.active, in: Capsule())
+                            .frame(minHeight: 44).contentShape(Rectangle())
+                            .accessibilityAddTraits(due == day ? .isSelected : [])
+                    }
+                    let other = Day.number(due).flatMap { at in Day.number(Journal.day()).map { at - $0 > 1 } } ?? false
+                    Button {
+                        picking.toggle()
+                        if picking { typing = false; detent = .large }
+                    } label: {
+                        Label(other ? Day.friendly(due) : "Pick a day", systemImage: "calendar")
+                            .font(.subheadline.weight(other ? .semibold : .regular)).lineLimit(1).fixedSize()
+                            .foregroundStyle(other ? theme.onAccent : theme.ink)
+                            .padding(.horizontal, 12).frame(minHeight: 34)
+                            .background(other ? theme.accent : theme.active, in: Capsule())
+                            .frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(other ? "Due " + Day.friendly(due) : "Pick a day").accessibilityHint("Opens the calendar")
+                    Spacer(minLength: 0)
+                }
+                .buttonStyle(.plain)
+                if picking {
+                    DuePicker(day: due, clearable: false, from: Calendar.current.startOfDay(for: .now), quick: false,
+                              pick: { if let day = $0 { due = day }; picking = false }, close: { picking = false })
+                }
+            }
+            .padding(.horizontal, 12).frame(minHeight: 52)
+            .background(theme.sidebar, in: RoundedRectangle(cornerRadius: 14))
             if let failure { Text(failure).font(.subheadline).foregroundStyle(theme.late) }
             Text(book.server == nil ? "It goes into today’s note in the sample vault."
                  : "It goes into today’s note on your computer.")
                 .font(.footnote).foregroundStyle(theme.muted)
-            Spacer(minLength: 0)
         }
         .padding(.horizontal, 20).padding(.bottom, 20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        }
         .foregroundStyle(theme.ink)
         .background(theme.panel.ignoresSafeArea())
         .toolbar {
@@ -418,7 +471,7 @@ private struct NewTask: View {
         }
         }
         .tint(theme.accent)
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.medium, .large], selection: $detent)
         .onAppear { typing = true }
     }
 
@@ -427,7 +480,7 @@ private struct NewTask: View {
         working = true
         Task {
             do {
-                try await book.addTask(text, due: Journal.day(due))
+                try await book.addTask(text, due: due)
                 dismiss()
             } catch { failure = error.localizedDescription }
             working = false

@@ -113,6 +113,30 @@ struct Editor: View {
                 Text(failure).font(.footnote).foregroundStyle(.red)
                 if draft.original != nil { Button("Save as a new note") { save(copy: true) } }
             }
+            if !choosing, draft.bodyFocused, let completing = draft.completing {
+                // A link or a tag being written is finished from the names the vault
+                // already has, in a row over the tools: they need not be typed out.
+                let names = fitting(completing)
+                if !names.isEmpty {
+                    theme.border.frame(height: 1)
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 6) {
+                            ForEach(names, id: \.self) { name in
+                                Button { draft.complete(name) } label: {
+                                    Text(completing == .link(completing.written) ? name : "#" + name)
+                                        .font(.subheadline).lineLimit(1).foregroundStyle(theme.ink)
+                                        .padding(.horizontal, 11).frame(minHeight: 32)
+                                        .background(theme.active, in: Capsule())
+                                        .frame(minHeight: 44).contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityHint(completing == .link(completing.written) ? "Links to this note" : "Adds this tag")
+                            }
+                        }
+                    }
+                    .scrollIndicators(.hidden)
+                }
+            }
             if choosing {
                 // The calendar takes the keyboard's place: nothing comes up over the page.
                 theme.border.frame(height: 1)
@@ -180,6 +204,21 @@ struct Editor: View {
         }
     }
 
+    /// The notes or the tags that fit what is being written: the notes last
+    /// changed first, the tags most used first.
+    private func fitting(_ completing: Draft.Completing) -> [String] {
+        switch completing {
+        case .link(let written):
+            let notes = book.entries.filter { $0.path != draft.original?.path && !$0.path.hasPrefix("templates/") }
+                .sorted { $0.modified > $1.modified }.map(\.title)
+            return Draft.fitting(written, among: notes)
+        case .tag(let written):
+            var counts: [String: Int] = [:]
+            for tag in book.entries.flatMap(\.tags) { counts[tag, default: 0] += 1 }
+            return Draft.fitting(written, among: counts.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map(\.key))
+        }
+    }
+
     private func save(copy: Bool) {
         let base = copy ? nil : draft.original
         let note = draft.note(copy: copy)
@@ -198,20 +237,30 @@ struct Editor: View {
 /// is. Choosing a day is the whole of it: the calendar closes on the choice.
 struct DuePicker: View {
     let day: String?
+    /// A task that must have a day cannot be left without one.
+    var clearable = true
+    /// The first day that can be chosen, when the past cannot be.
+    var from: Date?
+    /// What the day is, read out with the calendar.
+    var label = "Due date"
+    /// Today and Tomorrow under the month, unless the page offers them itself.
+    var quick = true
     let pick: (String?) -> Void
     let close: () -> Void
     @Environment(\.cortex) private var theme
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 0) {
-            DatePicker("Due date", selection: Binding(get: { day.flatMap(Day.date) ?? .now }, set: { pick(Day.text($0)) }),
-                       displayedComponents: .date)
+            DatePicker(label, selection: Binding(get: { day.flatMap(Day.date) ?? .now }, set: { pick(Day.text($0)) }),
+                       in: (from ?? .distantPast)..., displayedComponents: .date)
                 .datePickerStyle(.graphical).tint(theme.accent).frame(maxWidth: 400)
             HStack(spacing: 18) {
-                if day != nil { Button("No date") { pick(nil) } }
+                if day != nil, clearable { Button("No date") { pick(nil) } }
                 Spacer(minLength: 0)
-                Button("Today") { pick(Journal.day()) }
-                Button("Tomorrow") { pick(Day.add(Journal.day(), 1)) }
+                if quick {
+                    Button("Today") { pick(Journal.day()) }
+                    Button("Tomorrow") { pick(Day.add(Journal.day(), 1)) }
+                }
                 Button { close() } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
                     .accessibilityLabel("Close the calendar")
             }

@@ -183,6 +183,97 @@ final class CortexTests: XCTestCase {
         XCTAssertFalse(address.askedForDue)
     }
 
+    func testATaskIsMovedToAnotherDayWhereItIsWritten() {
+        var note = Note.new("List", body: "- [ ] Call mum @due(2026-12-22)\n```\n- [ ] Call mum @due(2026-12-22)\n```\n- [ ] Read [[The Alps|the guide]] **twice** @due(2026-12-22)\n- [x] Call mum @due(2026-12-22)")
+        let moved = Due.move("Call mum", from: "2026-12-22", to: "2026-12-29", in: note)
+        XCTAssertEqual(moved?.body.components(separatedBy: "\n").first, "- [ ] Call mum @due(2026-12-29)")
+        // Only the open task moves: not the example in the code, nor the one already done.
+        XCTAssertEqual(moved?.body.components(separatedBy: "\n").dropFirst(), note.body.components(separatedBy: "\n").dropFirst())
+        // A task reads as its words: its link and its emphasis are not part of its name.
+        XCTAssertEqual(Due.move("Read the guide twice", from: "2026-12-22", to: nil, in: note)?.body.components(separatedBy: "\n")[4],
+                       "- [ ] Read [[The Alps|the guide]] **twice**")
+        // Changed since it was read, it is not found, and nothing is written.
+        XCTAssertNil(Due.move("Call mum", from: "2026-12-21", to: "2026-12-29", in: note))
+        XCTAssertNil(Due.move("Call dad", from: "2026-12-22", to: "2026-12-29", in: note))
+        // A task note keeps its day among its properties, and that moves with the line.
+        note.frontmatter["due"] = .text("2026-12-22")
+        let both = Due.move("Call mum", from: "2026-12-22", to: "2026-12-29", in: note)
+        XCTAssertEqual(both?.frontmatter["due"], .text("2026-12-29"))
+        XCTAssertEqual(both?.body.components(separatedBy: "\n").first, "- [ ] Call mum @due(2026-12-29)")
+        let only = Due.move("A task with no line", from: "2026-12-22", to: "2026-12-29", in: note)
+        XCTAssertEqual(only?.frontmatter["due"], .text("2026-12-29"))
+        XCTAssertEqual(only?.body, note.body)
+        // An undated task is given its first day.
+        let bare = Note.new("List", body: "- [ ] Water the plants")
+        XCTAssertEqual(Due.move("Water the plants", from: nil, to: "2026-12-29", in: bare)?.body, "- [ ] Water the plants @due(2026-12-29)")
+    }
+
+    func testALinkOrATagBeingWrittenIsFinishedFromTheVault() {
+        let draft = Draft(Note.new("Plan", body: "See [[Wee"))
+        draft.selection = NSRange(location: 9, length: 0)
+        XCTAssertEqual(draft.completing, .link("Wee"))
+        draft.complete("A weekend in the Alps")
+        XCTAssertEqual(draft.content, "See [[A weekend in the Alps]]")
+        XCTAssertEqual(draft.selection, NSRange(location: 29, length: 0))
+        XCTAssertNil(draft.completing)
+
+        // The link button leaves the brackets closed around the caret: they are not doubled.
+        let closed = Draft(Note.new("Plan", body: "See [[]] soon"))
+        closed.selection = NSRange(location: 6, length: 0)
+        XCTAssertEqual(closed.completing, .link(""))
+        closed.complete("Reading list")
+        XCTAssertEqual(closed.content, "See [[Reading list]] soon")
+        XCTAssertEqual(closed.selection, NSRange(location: 20, length: 0))
+
+        let tag = Draft(Note.new("Plan", body: "Booked #tr"))
+        tag.selection = NSRange(location: 10, length: 0)
+        XCTAssertEqual(tag.completing, .tag("tr"))
+        tag.complete("travel/alps")
+        XCTAssertEqual(tag.content, "Booked #travel/alps ")
+        XCTAssertEqual(tag.selection, NSRange(location: 20, length: 0))
+
+        // A heading being begun, a tag inside one, an address and a link already closed are none of these.
+        for (text, caret) in [("#", 1), ("## Plans #tr", 12), ("see x.example/#tr", 17), ("[[Done]] and", 12), ("plain", 5)] {
+            let other = Draft(Note.new("Plan", body: text))
+            other.selection = NSRange(location: caret, length: 0)
+            XCTAssertNil(other.completing, text)
+        }
+        let first = Draft(Note.new("Plan", body: "#t"))
+        first.selection = NSRange(location: 2, length: 0)
+        XCTAssertEqual(first.completing, .tag("t"))
+
+        let names = ["Travel plans", "A weekend in the Alps", "Reading list", "travel plans", "Train times"]
+        XCTAssertEqual(Draft.fitting("tra", among: names), ["Travel plans", "Train times"])
+        XCTAssertEqual(Draft.fitting("alps", among: names), ["A weekend in the Alps"])
+        XCTAssertEqual(Draft.fitting("", among: names, limit: 2), ["Travel plans", "A weekend in the Alps"])
+        XCTAssertEqual(Draft.fitting("Reading list", among: names), [], "written out in full")
+    }
+
+    func testAPropertyNamedForADayIsADayAndRowsOfferWhatOthersHold() {
+        for key in ["due", "due_date", "start_date", "deadline", "renewed_on", "birthday"] { XCTAssertTrue(Property.dated(key), key) }
+        for key in ["duet", "status", "updated", "notes", "one"] { XCTAssertFalse(Property.dated(key), key) }
+        let listed = Property.list(["due": .null, "owner": .null, "deadline": .text("soon")])
+        XCTAssertEqual(listed.map(\.type), ["text", "date", "text"], "deadline, due, owner: only the empty one is guessed")
+
+        func row(_ id: String, _ place: Value, _ kinds: Value = .null) -> ViewRow { ViewRow(id: id, cells: ["place": place, "kinds": kinds]) }
+        let rows = [row("a", .text("Lisbon"), .list([.text("city"), .text("coast")])), row("b", .text("Porto"), .list([.text("city")])),
+                    row("c", .text("Lisbon"), .list([.text("coast")])), row("d", .text("Porto")), row("e", .text("Lisbon")), row("f", .text("Faro")), row("g", .null)]
+        XCTAssertEqual(Property.seen("place", in: rows), ["Lisbon", "Porto"], "the commonest first; one held once is not a choice")
+        XCTAssertEqual(Property.seen("kinds", in: rows), ["city", "coast"])
+        XCTAssertEqual(Property.seen("place", in: rows, limit: 1), [], "too many to be a choice")
+        XCTAssertEqual(Property.seen("absent", in: rows), [])
+
+        XCTAssertTrue(Day.isTimed("2026-12-22T14:30") && Day.isTimed("2026-12-22 14:30:00"))
+        XCTAssertFalse(Day.isTimed("2026-12-22") || Day.isTimed("2026-12-22T14:30:00Z") || Day.isTimed("2026-12-22T14:30+01:00"))
+        let moment = Day.date("2026-12-24T09:05")!
+        XCTAssertEqual(Day.stamp(moment), "2026-12-24T09:05")
+        XCTAssertEqual(Day.stamp(moment, like: "2026-12-22 14:30"), "2026-12-24 09:05")
+        XCTAssertEqual(Day.stamp(moment, like: "2026-12-22T14:30:00"), "2026-12-24T09:05:00")
+        XCTAssertEqual(Day.span("2026-09-10", "2026-09-14"), .map(["start": .text("2026-09-10"), "end": .text("2026-09-14")]))
+        XCTAssertEqual(Day.span("2026-09-10", "2026-09-10"), .map(["start": .text("2026-09-10")]), "one day has no end")
+        XCTAssertEqual(Day.span("2026-09-10", nil).range?.start, "2026-09-10")
+    }
+
     func testCodeExamplesStayLiteral() {
         let rendered = Markdown.inline("See `[[Welcome]]` and ``[[API]]`` then [[Welcome|home]].")
         XCTAssertEqual(String(rendered.characters), "See [[Welcome]] and [[API]] then home.")

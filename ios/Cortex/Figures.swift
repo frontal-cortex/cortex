@@ -239,6 +239,23 @@ enum Day {
         return back.year == parts.year && back.month == parts.month && back.day == parts.day ? date : nil
     }
 
+    /// A day with an hour, written plainly: `2026-12-22T14:30`, with a space
+    /// for the `T` or with seconds. One with a time zone is left to be typed.
+    static func isTimed(_ text: String) -> Bool { text.matches(#"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?$"#) }
+
+    /// A day and an hour as `old` wrote its own: the same mark between them, and seconds if it had them.
+    static func stamp(_ date: Date, like old: String = "") -> String {
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        let mark = old.count > 10 && Array(old)[10] == " " ? " " : "T"
+        return text(date) + mark + String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0) + (old.count > 16 ? ":00" : "")
+    }
+
+    /// A run of days as a property holds it: one day has no end.
+    static func span(_ start: String, _ end: String?) -> Value {
+        guard let end, end > start else { return .map(["start": .text(start)]) }
+        return .map(["start": .text(start), "end": .text(end)])
+    }
+
     static func text(_ date: Date) -> String {
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
