@@ -27,15 +27,19 @@ struct Past: Decodable, Identifiable, Equatable {
     var files: [String] = []
     var commit: String?
     var undo = false
+    /// The conversation it belongs to: the id of the request that began it,
+    /// its own when it went on with nothing. Nil from a computer that cannot
+    /// go on with a request.
+    var thread: String?
 
     private enum CodingKeys: String, CodingKey {
-        case id, at, ended, text, images, model, outcome, say, question, note, notes, files, commit, undo
+        case id, at, ended, text, images, model, outcome, say, question, note, notes, files, commit, undo, thread
     }
 
     init(id: String, at: String, text: String = "", outcome: String = "done", say: String = "", question: String? = nil,
-         notes: [Touched] = [], files: [String] = [], images: [String] = [], undo: Bool = false) {
+         notes: [Touched] = [], files: [String] = [], images: [String] = [], undo: Bool = false, thread: String? = nil) {
         self.id = id; self.at = at; self.text = text; self.outcome = outcome; self.say = say; self.question = question
-        self.notes = notes; self.files = files; self.images = images; self.undo = undo
+        self.notes = notes; self.files = files; self.images = images; self.undo = undo; self.thread = thread
     }
 
     /// A computer newer or older than the phone may send more keys or fewer. Only what names the request is required.
@@ -55,7 +59,13 @@ struct Past: Decodable, Identifiable, Equatable {
         files = try c.decodeIfPresent([String].self, forKey: .files) ?? []
         commit = try c.decodeIfPresent(String.self, forKey: .commit)
         undo = try c.decodeIfPresent(Bool.self, forKey: .undo) ?? false
+        thread = try c.decodeIfPresent(String.self, forKey: .thread)
     }
+
+    /// The computer can take this request's conversation up again.
+    var canGoOn: Bool { thread != nil }
+    /// The request it went on with, when it did not begin its conversation.
+    var after: String? { thread == id ? nil : thread }
 
     /// What was asked, as the list's line for it. A request that was only a picture says so.
     var asked: String {

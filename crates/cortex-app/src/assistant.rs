@@ -22,8 +22,11 @@
 //! commands: `assistant_start`, `assistant_poll`, `assistant_cancel`.
 //!
 //! Every request that ends is also written down ([`history`]), so a person can
-//! look back at what was asked and what came of it (`assistant_history`), and
-//! take back one that is no longer the latest (`assistant_undo`).
+//! look back at what was asked and what came of it (`assistant_history`),
+//! take back one that is no longer the latest (`assistant_undo`), and go on
+//! with any of them: a request that names one (`follows`) is carried out in
+//! that one's conversation, or, when this machine no longer has it, in a new
+//! one that is first told what the record holds of the old.
 
 pub mod history;
 
@@ -80,6 +83,8 @@ struct Job {
     commit: Mutex<Option<String>>,
     /// This request's entry in the history, once it has ended.
     entry: Mutex<Option<String>>,
+    /// The Claude Code conversation it is being carried out in.
+    session: Mutex<Option<String>>,
 }
 
 impl Job {
@@ -155,6 +160,10 @@ pub struct Start {
     /// Continue an earlier request (an answer to its question, a follow-up).
     #[serde(default)]
     pub session: Option<String>,
+    /// Go on with a request in the history, named by its entry's id, however
+    /// long ago it was. Its conversation is taken up where it ended.
+    #[serde(default)]
+    pub follows: Option<String>,
     /// The user's date, for "today".
     #[serde(default)]
     pub today: Option<String>,
@@ -261,12 +270,7 @@ fn begin(ctx: &Arc<AppCtx>, principal: &str, a: Start, claude: impl FnOnce() -> 
     let root = ctx.vault_path()?;
     let exe = claude().ok_or_else(|| err("Install Claude Code and sign in to use the assistant."))?;
     let images = a.images.iter().map(|p| picture(&root, p)).collect::<Result<Vec<_>>>()?;
-    if let Some(session) = &a.session {
-        // A session id is passed on a command line: only the shape Claude Code issues.
-        if session.len() > 64 || !session.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
-            return Err(err("That conversation cannot be continued."));
-        }
-    }
+    let earlier = earlier(ctx, &root, a.session.as_deref(), a.follows.as_deref())?;
 
     let state = &ctx.assistant;
     let mut jobs = state.jobs.lock().unwrap();
@@ -293,17 +297,69 @@ fn begin(ctx: &Arc<AppCtx>, principal: &str, a: Start, claude: impl FnOnce() -> 
         }
     }
     let ctx = ctx.clone();
-    let session = a.session;
     let asked = SystemTime::now();
     std::thread::spawn(move || {
-        let ending = run(&ctx, &root, &exe, model, &prompt, &text, session.as_deref(), &today, &job);
+        let ending = run(&ctx, &root, &exe, model, &prompt, &text, &earlier, &today, &job);
         // Written down before the client is told it ended, so the entry is
         // there by the time anyone can ask for it.
-        let entry = keep(&ctx, &root, asked, &text, &images, model, &ending, &job);
+        let entry = keep(&ctx, &root, asked, &text, &images, model, &ending, &job, earlier.thread.as_deref());
         job.push(ending.event(entry.as_deref(), &job));
         job.done.store(true, Ordering::SeqCst);
     });
     Ok(json!({"id": id}))
+}
+
+/// What a request goes on with, when it goes on with anything.
+#[derive(Default)]
+struct Earlier {
+    /// The Claude Code conversation to take up again.
+    session: Option<String>,
+    /// The conversation as the history names it: the id of the request that began it.
+    thread: Option<String>,
+    /// What the record holds of it, to tell again when Claude Code no longer has the conversation.
+    told: Option<String>,
+}
+
+/// A session id is passed on a command line: only the shape Claude Code issues.
+fn is_session(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+}
+
+/// Finds what a request goes on with: the request in the history it names
+/// (`follows`), or the conversation a client held on to (`session`). Naming a
+/// request takes its conversation up where it ended, whichever of its
+/// requests was named.
+fn earlier(ctx: &AppCtx, root: &Path, session: Option<&str>, follows: Option<&str>) -> Result<Earlier> {
+    if session.is_some_and(|s| !is_session(s)) {
+        return Err(err("That conversation cannot be continued."));
+    }
+    if session.is_none() && follows.is_none() {
+        return Ok(Earlier::default());
+    }
+    let all = {
+        let _held = ctx.assistant.history.lock().unwrap();
+        history::load(root)
+    };
+    let thread = match follows {
+        Some(id) => Some(all.iter().find(|e| e.id == id).ok_or_else(|| err("That request is no longer in the record, so it cannot be gone on with."))?.conversation().to_string()),
+        None => all.iter().rev().find(|e| e.session.as_deref() == session).map(|e| e.conversation().to_string()),
+    };
+    let Some(thread) = thread else {
+        // A conversation the record knows nothing of: taken up as it is.
+        return Ok(Earlier { session: session.map(str::to_string), ..Earlier::default() });
+    };
+    let talk = history::conversation(&all, &thread);
+    // The record is a file the assistant could have written to: what it says
+    // the conversation was is held to the same shape as one a client names.
+    let kept = talk.iter().rev().find_map(|e| e.session.as_deref()).filter(|s| is_session(s));
+    Ok(Earlier {
+        session: match follows {
+            Some(_) => kept.map(str::to_string),
+            None => session.map(str::to_string),
+        },
+        told: Some(history::retell(&talk)),
+        thread: Some(thread),
+    })
 }
 
 /// What a request changed, as far as the vault can tell.
@@ -357,7 +413,7 @@ fn stamp(at: SystemTime) -> String {
 /// or nothing when the record could not be written: a request is never failed
 /// for that, and its words are never put anywhere else.
 #[allow(clippy::too_many_arguments)]
-fn keep(ctx: &AppCtx, root: &Path, asked: SystemTime, text: &str, images: &[String], model: &str, ending: &Ending, job: &Job) -> Option<String> {
+fn keep(ctx: &AppCtx, root: &Path, asked: SystemTime, text: &str, images: &[String], model: &str, ending: &Ending, job: &Job, thread: Option<&str>) -> Option<String> {
     let commit = job.commit.lock().unwrap().clone();
     let (notes, files) = {
         let repo = cortex_core::git::open(root).ok();
@@ -391,6 +447,8 @@ fn keep(ctx: &AppCtx, root: &Path, asked: SystemTime, text: &str, images: &[Stri
         notes,
         files,
         commit,
+        session: job.session.lock().unwrap().clone(),
+        thread: thread.map(str::to_string),
     };
     history::append(root, &entry).ok()?;
     *last = number;
@@ -490,12 +548,38 @@ fn unsettled(refused: &[String]) -> Option<String> {
 /// Carry a request out, to whatever end it comes to. What it changed is
 /// reported whichever way it ends.
 #[allow(clippy::too_many_arguments)]
-fn run(ctx: &Arc<AppCtx>, root: &Path, exe: &Path, model: &str, prompt: &str, asked: &str, session: Option<&str>, today: &str, job: &Arc<Job>) -> Ending {
+fn run(ctx: &Arc<AppCtx>, root: &Path, exe: &Path, model: &str, prompt: &str, asked: &str, earlier: &Earlier, today: &str, job: &Arc<Job>) -> Ending {
     let mut work = Work::default();
-    match carry_out(ctx, root, exe, model, prompt, asked, session, today, job, &mut work) {
-        Ok(ending) => Ending { work, ..ending },
+    // In a conversation of its own, the request comes after what the record holds of the one it goes on with.
+    let told = || match &earlier.told {
+        Some(told) => format!("{told}{prompt}"),
+        None => prompt.to_string(),
+    };
+    let mut ran = match &earlier.session {
+        Some(session) => carry_out(ctx, root, exe, model, prompt, asked, Some(session), today, job, &mut work),
+        None => carry_out(ctx, root, exe, model, &told(), asked, None, today, job, &mut work),
+    };
+    if matches!(ran, Ok(Ran::Forgotten)) {
+        // Claude Code keeps a conversation for a few weeks. Past that the
+        // request is still carried out, told what was said before.
+        work = Work::default();
+        ran = carry_out(ctx, root, exe, model, &told(), asked, None, today, job, &mut work);
+    }
+    match ran {
+        Ok(Ran::Ended(ending)) => Ending { work, ..ending },
+        Ok(Ran::Forgotten) => Ending { outcome: Outcome::Failed, say: UNFINISHED.into(), question: None, note: None, work },
         Err(e) => Ending { outcome: Outcome::Failed, say: e.to_string(), question: None, note: None, work },
     }
+}
+
+const UNFINISHED: &str = "The assistant could not finish. Check that Claude Code is signed in and within its usage limits.";
+
+/// How one run of Claude Code came out.
+enum Ran {
+    Ended(Ending),
+    /// It was to go on with a conversation this machine no longer has, and
+    /// ended at once with nothing done.
+    Forgotten,
 }
 
 /// A file with uncommitted changes, as far as telling whether it was written
@@ -528,7 +612,7 @@ fn uncommitted(root: &Path) -> Vec<(String, Change)> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn carry_out(ctx: &Arc<AppCtx>, root: &Path, exe: &Path, model: &str, prompt: &str, asked: &str, session: Option<&str>, today: &str, job: &Arc<Job>, work: &mut Work) -> Result<Ending> {
+fn carry_out(ctx: &Arc<AppCtx>, root: &Path, exe: &Path, model: &str, prompt: &str, asked: &str, session: Option<&str>, today: &str, job: &Arc<Job>, work: &mut Work) -> Result<Ran> {
     // What was already waiting to be committed is committed as itself first,
     // so the assistant's commit holds only what the assistant did. Where the
     // vault does not commit by itself, what was waiting is noted instead, so
@@ -618,12 +702,14 @@ fn carry_out(ctx: &Arc<AppCtx>, root: &Path, exe: &Path, model: &str, prompt: &s
         return Err(err("Claude Code could not be started."));
     }
     // A watchdog ends a request that runs too long or was cancelled.
+    let over = Arc::new(AtomicBool::new(false));
     let watch = {
         let job = job.clone();
+        let over = over.clone();
         let pid = child.id();
         std::thread::spawn(move || {
             let began = Instant::now();
-            while !job.done.load(Ordering::SeqCst) {
+            while !over.load(Ordering::SeqCst) {
                 if job.cancelled.load(Ordering::SeqCst) || began.elapsed() > LONGEST {
                     kill(pid);
                     return;
@@ -633,13 +719,16 @@ fn carry_out(ctx: &Arc<AppCtx>, root: &Path, exe: &Path, model: &str, prompt: &s
         })
     };
     let mut reply: Option<Value> = None;
+    let mut begun = false;
     let out = child.stdout.take().ok_or_else(|| err("Claude Code could not be started."))?;
     for line in BufReader::new(out).lines() {
         let Ok(line) = line else { break };
         let Ok(event) = serde_json::from_str::<Value>(&line) else { continue };
         match event["type"].as_str() {
             Some("system") if event["subtype"] == "init" => {
+                begun = true;
                 if let Some(id) = event["session_id"].as_str() {
+                    *job.session.lock().unwrap() = Some(id.to_string());
                     job.push(json!({"kind": "session", "id": id}));
                 }
                 // The model Claude Code says it is running, not the one that
@@ -662,26 +751,27 @@ fn carry_out(ctx: &Arc<AppCtx>, root: &Path, exe: &Path, model: &str, prompt: &s
         }
     }
     let status = child.wait();
-    job.done.store(true, Ordering::SeqCst);
+    over.store(true, Ordering::SeqCst);
     let _ = watch.join();
     if job.cancelled.load(Ordering::SeqCst) {
         // Whatever it had written so far stays, and is committed so it can be undone.
         // Properties it proposed are not put in place by a request that was stopped.
         clear_proposed(root);
         *work = commit(ctx, root, asked, job, &before);
-        return Ok(Ending { outcome: Outcome::Stopped, say: "Stopped.".into(), question: None, note: None, work: Work::default() });
+        return Ok(Ran::Ended(Ending { outcome: Outcome::Stopped, say: "Stopped.".into(), question: None, note: None, work: Work::default() }));
+    }
+    // Asked to go on with a conversation it does not have, Claude Code ends
+    // before it begins: no first event, and an error for an answer if any.
+    if session.is_some() && !begun && reply.as_ref().is_none_or(|r| r["is_error"] == true) {
+        return Ok(Ran::Forgotten);
     }
     let refused = settle(root);
     *work = commit(ctx, root, asked, job, &before);
     let Some(reply) = reply else {
-        return Err(err(if status.is_ok_and(|s| s.success()) {
-            "The assistant gave no answer."
-        } else {
-            "The assistant could not finish. Check that Claude Code is signed in and within its usage limits."
-        }));
+        return Err(err(if status.is_ok_and(|s| s.success()) { "The assistant gave no answer." } else { UNFINISHED }));
     };
     if reply["is_error"] == true {
-        return Err(err("The assistant could not finish. Check that Claude Code is signed in and within its usage limits."));
+        return Err(err(UNFINISHED));
     }
     let structured = &reply["structured_output"];
     let mut say = structured["say"].as_str().or(reply["result"].as_str()).unwrap_or("Done.").trim().to_string();
@@ -693,7 +783,7 @@ fn carry_out(ctx: &Arc<AppCtx>, root: &Path, exe: &Path, model: &str, prompt: &s
     let note = structured["note"].as_str().map(|n| n.trim().trim_start_matches("./").to_string()).filter(|n| {
         !n.is_empty() && !n.split('/').any(|part| part == "..") && !n.starts_with('/') && root.join(n).is_file()
     });
-    Ok(Ending { outcome: Outcome::Done, say, question, note, work: Work::default() })
+    Ok(Ran::Ended(Ending { outcome: Outcome::Done, say, question, note, work: Work::default() }))
 }
 
 /// Commit what the request changed (when the vault commits by itself), so one
@@ -931,6 +1021,8 @@ pub fn history(ctx: &AppCtx, principal: &str, a: Page) -> Result<Value> {
         .map(|entry| {
             let mut shown = serde_json::to_value(entry).unwrap_or_default();
             shown["undo"] = json!(entry.can_undo());
+            // Always there, so a client can tell a computer that goes on with requests from one that does not.
+            shown["thread"] = json!(entry.conversation());
             shown
         })
         .collect();
@@ -1073,11 +1165,26 @@ mod tests {
     /// A program that takes the place of Claude Code: it reads the request and
     /// does what each line of it spells out, then answers as Claude Code does.
     /// `write <path> <text>`, `append <path> <text>`, `delete <path>`, `wait`
-    /// (until stopped) and `fail` (ends with no answer).
+    /// (until stopped) and `fail` (ends with no answer). It leaves what it
+    /// was handed beside itself. Asked to go on with a conversation, it does,
+    /// unless that is one beginning `dead`, which it says it does not have as
+    /// Claude Code says it; a request with `anew` in it begins another.
     #[cfg(unix)]
     const STAND_IN: &str = r#"#!/bin/sh
 request=$(cat)
-printf '%s\n' '{"type":"system","subtype":"init","session_id":"00000000-0000-4000-8000-000000000001","model":"claude-haiku-4-5"}'
+printf '%s' "$request" > "$0.heard"
+printf '%s\n' "$@" > "$0.args"
+session=00000000-0000-4000-8000-000000000001
+case "$request" in *anew*) session=00000000-0000-4000-8000-000000000002;; esac
+while [ $# -gt 0 ]; do
+  if [ "$1" = "--resume" ]; then session=$2; fi
+  shift
+done
+case "$session" in dead*)
+  printf '%s\n' '{"type":"result","subtype":"error_during_execution","is_error":true,"num_turns":0,"session_id":"'"$session"'"}'
+  exit 1;;
+esac
+printf '%s\n' '{"type":"system","subtype":"init","session_id":"'"$session"'","model":"claude-haiku-4-5"}'
 printf '%s\n' "$request" | while IFS= read -r line; do
   case "$line" in
     "write "*) rest=${line#write }; path=${rest%% *}; mkdir -p "$(dirname "$path")"; printf '%b\n' "${rest#* }" > "$path";;
@@ -1123,9 +1230,20 @@ printf '%s\n' '{"type":"result","is_error":false,"structured_output":{"say":"Her
         }
 
         fn begin(&self, text: &str) -> String {
-            let asked = Start { text: text.into(), images: Vec::new(), session: None, today: None, model: Some("haiku".into()) };
+            self.start(text, None, None).unwrap()
+        }
+
+        /// A request that goes on with a conversation, or with a request in the history.
+        fn start(&self, text: &str, session: Option<&str>, follows: Option<&str>) -> Result<String> {
+            let asked = Start { text: text.into(), images: Vec::new(), session: session.map(str::to_string), follows: follows.map(str::to_string), today: None, model: Some("haiku".into()) };
             let claude = self.claude.clone();
-            begin(&self.ctx, "owner", asked, || Some(claude)).unwrap()["id"].as_str().unwrap().to_string()
+            Ok(begin(&self.ctx, "owner", asked, || Some(claude))?["id"].as_str().unwrap().to_string())
+        }
+
+        /// What the stand-in was last handed: the request, and its command line.
+        fn heard(&self) -> (String, String) {
+            let read = |ending: &str| std::fs::read_to_string(self.dir.path().join(format!("claude.{ending}"))).unwrap_or_default();
+            (read("heard"), read("args"))
         }
 
         /// The event a request ends with.
@@ -1339,6 +1457,8 @@ printf '%s\n' '{"type":"result","is_error":false,"structured_output":{"say":"Her
             notes: Vec::new(),
             files: Vec::new(),
             commit: Some(vault.head()),
+            session: None,
+            thread: None,
         };
         history::append(&vault.root(), &earlier).unwrap();
         assert!(vault.undo("r1").unwrap_err().to_string().contains("working on a request"));
@@ -1394,6 +1514,77 @@ printf '%s\n' '{"type":"result","is_error":false,"structured_output":{"say":"Her
         assert_eq!(vault.read("notes/plan.md"), "Also saved just now\n");
         assert_eq!(vault.head(), head.id().to_string());
         assert!(!vault.log()[0].starts_with("Undo"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_request_in_the_history_is_gone_on_with_in_its_own_conversation() {
+        let vault = Vault::new(true);
+        let first = vault.ask("Find flights to Houston");
+        let (first_id, other) = (first["entry"].as_str().unwrap().to_string(), vault.ask("anew: something else"));
+        // Named by its entry, however much was asked since: the conversation it was held in is taken up.
+        let id = vault.start("And from Madrid?", None, Some(&first_id)).unwrap();
+        let done = vault.end(&id);
+        let (heard, args) = vault.heard();
+        assert_eq!(heard, "And from Madrid?");
+        assert!(args.contains("--resume\n00000000-0000-4000-8000-000000000001\n"), "{args}");
+        let entries = vault.history();
+        let named = |id: &str| entries.iter().find(|e| e["id"] == id).unwrap().clone();
+        let follow = named(done["entry"].as_str().unwrap());
+        assert_eq!((follow["thread"].as_str(), follow["session"].as_str()), (Some(first_id.as_str()), Some("00000000-0000-4000-8000-000000000001")));
+        // Every entry names its conversation: its own id when it went on with nothing.
+        assert_eq!(named(&first_id)["thread"], first_id.as_str());
+        assert_eq!(named(other["entry"].as_str().unwrap())["thread"], other["entry"]);
+        // Going on with the follow-up is going on with the same conversation.
+        let again = vault.end(&vault.start("And in March?", None, follow["id"].as_str()).unwrap());
+        assert_eq!(vault.history()[0]["thread"], first_id.as_str());
+        assert_eq!(vault.history()[0]["id"], again["entry"]);
+        // A follow-up a client makes with the conversation in hand is the same conversation too.
+        vault.end(&vault.start("Thanks", Some("00000000-0000-4000-8000-000000000001"), None).unwrap());
+        assert_eq!(vault.history()[0]["thread"], first_id.as_str());
+        // A request that is not in the record is refused, and so is anything that is not a conversation's name.
+        assert!(vault.start("Hello", None, Some("r1")).unwrap_err().to_string().contains("no longer in the record"));
+        assert!(vault.start("Hello", Some("--model"), None).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_conversation_this_machine_no_longer_has_is_told_again_from_the_record() {
+        let vault = Vault::new(true);
+        let first = vault.ask(FLIGHTS);
+        let first_id = first["entry"].as_str().unwrap().to_string();
+        // Claude Code has since dropped the conversation the entry names.
+        let rewrite = |from: &str, to: &str| {
+            let path = vault.root().join(history::FILE);
+            std::fs::write(&path, std::fs::read_to_string(&path).unwrap().replace(from, to)).unwrap();
+        };
+        rewrite("00000000-0000-4000-8000-000000000001", "dead0000-0000-4000-8000-000000000001");
+        let done = vault.end(&vault.start("And from Madrid?", None, Some(&first_id)).unwrap());
+        assert_eq!((done["error"].as_bool(), done["say"].as_str()), (Some(false), Some("Here it is.")), "{done}");
+        let (heard, args) = vault.heard();
+        // Carried out all the same, in a conversation of its own, after what the record holds of the old one.
+        assert!(!args.contains("--resume"), "{args}");
+        assert!(heard.contains("You answered: Here it is.") && heard.contains("notes/research/flights.md (created)"), "{heard}");
+        assert!(heard.ends_with("The request now:\nAnd from Madrid?"), "{heard}");
+        let latest = vault.history()[0].clone();
+        assert_eq!((latest["thread"].as_str(), latest["session"].as_str(), latest["text"].as_str()),
+                   (Some(first_id.as_str()), Some("00000000-0000-4000-8000-000000000001"), Some("And from Madrid?")));
+        // The next one goes on with the conversation that took its place.
+        vault.end(&vault.start("And in March?", None, Some(&first_id)).unwrap());
+        assert!(vault.heard().1.contains("--resume\n00000000-0000-4000-8000-000000000001\n"));
+
+        // An entry written before conversations were kept has none to take up: it is told from the record at once.
+        let old = Vault::new(true);
+        let first = old.ask("Find flights to Houston");
+        let path = old.root().join(history::FILE);
+        std::fs::write(&path, std::fs::read_to_string(&path).unwrap().replace(r#","session":"00000000-0000-4000-8000-000000000001""#, "")).unwrap();
+        old.end(&old.start("And from Madrid?", None, first["entry"].as_str()).unwrap());
+        let (heard, args) = old.heard();
+        assert!(!args.contains("--resume") && heard.contains("Asked on ") && heard.contains(": Find flights to Houston\n") && heard.ends_with("And from Madrid?"), "{heard}");
+        // And a name in the record that is not a conversation's never reaches the command line.
+        std::fs::write(&path, std::fs::read_to_string(&path).unwrap().replacen(r#""commit""#, r#""session":"--dangerously-skip-permissions","commit""#, 1)).unwrap();
+        old.end(&old.start("Once more", None, first["entry"].as_str()).unwrap());
+        assert!(!old.heard().1.contains("dangerously"));
     }
 
     #[cfg(unix)]

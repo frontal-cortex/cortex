@@ -7,6 +7,7 @@ struct History: View {
     let wide: Bool
     var lift: CGFloat = 0
     @Environment(Workspace.self) var book
+    @Environment(Voice.self) private var voice
     @Environment(\.cortex) var theme
     /// The request whose Take back has been pressed once and waits to be pressed again.
     @State private var asking: String?
@@ -28,7 +29,7 @@ struct History: View {
                     Button { Task { await book.loadHistory() } } label: { chip("Try again", "arrow.clockwise") }.padding(.top, 10)
                 } else if ledger.entries.isEmpty {
                     if ledger.read {
-                        note("Nothing yet. Hold the microphone and ask for something; what Claude does with it is kept here, and can be taken back.")
+                        note("Nothing yet. Hold the microphone and ask for something; what Claude does with it is kept here, where it can be gone on with or taken back.")
                     } else {
                         ProgressView().frame(maxWidth: .infinity).padding(.top, 30)
                     }
@@ -95,8 +96,22 @@ struct History: View {
                     Text(changed).font(.footnote).foregroundStyle(theme.muted)
                 }
             }
-            Text(entry.asked).font(theme.font(19, .title3, bold: true)).foregroundStyle(entry.undone ? theme.muted : theme.ink)
-                .strikethrough(entry.undone, color: theme.muted).fixedSize(horizontal: false, vertical: true)
+            if let first = entry.after {
+                // Said as the request it went on with, when that one is in the list.
+                let before = ledger.entries.first { $0.id == first }?.asked
+                Label(before.map { "Went on from “\($0)”" } ?? "Went on from an earlier request", systemImage: "arrow.turn.down.right")
+                    .font(.footnote).foregroundStyle(theme.muted).lineLimit(1)
+            }
+            let asked = Text(entry.asked).font(theme.font(19, .title3, bold: true)).foregroundStyle(entry.undone ? theme.muted : theme.ink)
+                .strikethrough(entry.undone, color: theme.muted).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            if canGoOn(entry) {
+                // Pressing what was asked takes the conversation up again.
+                Button { goOn(entry) } label: { asked.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }
+                    .disabled(voice.busy)
+                    .accessibilityHint("Continues this conversation with Claude")
+            } else {
+                asked
+            }
             if !entry.say.isEmpty {
                 // A long answer is cut short until it is pressed.
                 Button {
@@ -129,10 +144,10 @@ struct History: View {
             if let refusal = ledger.refusals[entry.id] {
                 Text(refusal).font(.footnote).foregroundStyle(theme.late).fixedSize(horizontal: false, vertical: true)
             }
-            if entry.canTakeBack {
+            if entry.canTakeBack || canGoOn(entry) {
                 let busy = ledger.takingBack == entry.id
                 // Pressed once it asks, in its own place; pressed again it does.
-                HStack(spacing: 10) {
+                HStack(spacing: 18) {
                     if asking == entry.id {
                         Button {
                             asking = nil
@@ -140,14 +155,26 @@ struct History: View {
                         } label: { chip("Take it back", "arrow.uturn.backward", strong: true) }
                         Button { asking = nil } label: { chip("Keep it", "xmark") }
                     } else {
-                        Button { asking = entry.id } label: {
-                            HStack(spacing: 7) {
-                                if busy { ProgressView() } else { Image(systemName: "arrow.uturn.backward").font(.footnote.weight(.semibold)) }
-                                Text(busy ? "Taking it back" : "Take back").fontWeight(.semibold)
-                            }.font(.subheadline).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(Rectangle())
+                        if canGoOn(entry) {
+                            Button { goOn(entry) } label: {
+                                HStack(spacing: 7) {
+                                    Image(systemName: "arrowshape.turn.up.left").font(.footnote.weight(.semibold))
+                                    Text("Continue").fontWeight(.semibold)
+                                }.font(.subheadline).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(Rectangle())
+                            }
+                            .disabled(voice.busy)
+                            .accessibilityHint("Type or say what comes next. Claude goes on from this request.")
                         }
-                        .disabled(ledger.takingBack != nil)
-                        .accessibilityHint("Undoes what this request changed and leaves everything since")
+                        if entry.canTakeBack {
+                            Button { asking = entry.id } label: {
+                                HStack(spacing: 7) {
+                                    if busy { ProgressView() } else { Image(systemName: "arrow.uturn.backward").font(.footnote.weight(.semibold)) }
+                                    Text(busy ? "Taking it back" : "Take back").fontWeight(.semibold)
+                                }.font(.subheadline).foregroundStyle(theme.accent).frame(minHeight: 44).contentShape(Rectangle())
+                            }
+                            .disabled(ledger.takingBack != nil)
+                            .accessibilityHint("Undoes what this request changed and leaves everything since")
+                        }
                     }
                     Spacer(minLength: 0)
                 }
@@ -155,5 +182,17 @@ struct History: View {
         }
         .padding(.vertical, 12)
         .id(entry.id)
+    }
+
+    /// A request can be gone on with when the computer keeps conversations and
+    /// the assistant is on here. One that failed is gone on with too: what was
+    /// asked is still what the next words are about.
+    private func canGoOn(_ entry: Past) -> Bool {
+        entry.canGoOn && book.server != nil && voice.assistant() != nil
+    }
+
+    private func goOn(_ entry: Past) {
+        asking = nil
+        voice.goOn(with: entry.id, asked: entry.asked)
     }
 }

@@ -20,6 +20,19 @@ final class LedgerTests: XCTestCase {
         XCTAssertNotNil(entry.date)
     }
 
+    func testAnEntrySaysWhichConversationItBelongsTo() throws {
+        // Its own id when it began one, and the first request's when it went on with it.
+        let first = try decode(#"{"id":"r1","at":"2026-12-28T17:03:11Z","thread":"r1"}"#)
+        let second = try decode(#"{"id":"r2","at":"2026-12-28T18:00:00Z","thread":"r1"}"#)
+        XCTAssertTrue(first.canGoOn && second.canGoOn)
+        XCTAssertNil(first.after)
+        XCTAssertEqual(second.after, "r1")
+        // A computer that cannot go on with a request names no conversation, and none is offered.
+        let old = try decode(#"{"id":"r3","at":"2026-12-28T19:00:00Z"}"#)
+        XCTAssertFalse(old.canGoOn)
+        XCTAssertNil(old.after)
+    }
+
     func testAnEntryWithOnlyWhatNamesItIsStillRead() throws {
         let entry = try decode(#"{"id":"r2","at":"2026-12-28T15:01:45Z","later":"a key this phone does not know"}"#)
         XCTAssertEqual(entry.outcome, "done")

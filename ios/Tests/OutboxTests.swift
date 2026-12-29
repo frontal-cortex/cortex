@@ -483,6 +483,17 @@ final class OutboxTests: XCTestCase {
         XCTAssertEqual(desk.asked.first?.session, "abc-123")
     }
 
+    func testWhatWentOnWithARequestStillDoesWhenItIsSentLater() async throws {
+        let outbox = box(), desk = Desk()
+        // Made with the computer away: the request it goes on with is kept with it, even one that begins with "note".
+        try outbox.add(Held(text: "Note that Madrid is fine too", model: "opus", follows: "r1766934000000", made: noon), place: nil, vault: nil)
+        XCTAssertEqual(outbox.items.first?.follows, "r1766934000000")
+        await outbox.flush(to: desk, place: nil)
+        XCTAssertEqual(desk.asked.first?.follows, "r1766934000000")
+        XCTAssertNil(desk.asked.first?.session)
+        XCTAssertTrue(desk.lines.isEmpty)
+    }
+
     // ── From the capture card ───────────────────────────────────────────────
 
     private func rig(assistant: String? = nil) -> (Voice, Silent, Desk, () -> [Held]) {

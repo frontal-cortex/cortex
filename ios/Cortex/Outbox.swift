@@ -37,6 +37,7 @@ import Observation
 //                                            switch decides when it is sent.
 //     "model": "opus",                     optional: the assistant's model
 //     "session": "…", "answer": true,      optional: the conversation it goes on with
+//     "follows": "r1766934000000",         optional: the request in the record it goes on with
 //     "place": "https://…|/home/…/Vault",  optional: the vault it is for. Absent,
 //                                            the vault connected when it is sent.
 //     "vault": "Fieldnotes",               optional: that vault's name, to show
@@ -74,6 +75,8 @@ struct Held {
     /// The conversation it goes on with, and whether it answers a question.
     var session: String?
     var answer = false
+    /// A request in the computer's record that it goes on with.
+    var follows: String?
     var made = Date.now
     /// The assistant was being asked when the connection failed. It may have
     /// the request, so it is not asked again until someone says so.
@@ -124,6 +127,7 @@ final class Outbox {
         var model: String?
         var session: String?
         var answer: Bool?
+        var follows: String?
         var place: String?
         var vault: String?
         var sending: Date?
@@ -336,6 +340,7 @@ final class Outbox {
         item.model = held.plain ? nil : held.model
         item.session = held.session
         item.answer = held.answer ? true : nil
+        item.follows = held.follows
         item.place = place
         item.vault = vault
         item.sending = held.unsure ? now() : nil
@@ -457,7 +462,7 @@ final class Outbox {
             let heard = try await host.transcribe(Audio.samples(pcm: try Data(contentsOf: url(audio), options: .mappedIfSafe)))
             let said = heard.speech ? Capture(heard.text).text : ""
             // "Note that …" is kept as it was said, as it is when the computer is there.
-            if Capture.noted(said), item.answer != true {
+            if Capture.noted(said), item.answer != true, item.follows == nil {
                 item.text = Capture.words(of: said)
                 item.route = "line"
             } else { item.text = said }
@@ -502,7 +507,7 @@ final class Outbox {
         try save(item)
         let request: String
         do {
-            request = try await host.ask(Assistant.Request(text: words, attached: attached, session: item.session,
+            request = try await host.ask(Assistant.Request(text: words, attached: attached, session: item.session, follows: item.follows,
                                                            today: Journal.day(now()), model: model))
         } catch let error as Unreached {
             // Never left the phone: it waits as before. Otherwise the computer may

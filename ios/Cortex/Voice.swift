@@ -184,6 +184,9 @@ enum Assistant {
         /// Where the computer put what was attached.
         var attached: [String] = []
         var session: String?
+        /// A request in the computer's record that this one goes on with,
+        /// however long ago it was: the computer takes its conversation up.
+        var follows: String?
         var today: String
         var model: String
     }
@@ -334,6 +337,7 @@ struct ServerVoice: VoiceHost {
         struct Started: Decodable { let id: String }
         var body: [String: Any] = ["text": request.text, "images": request.attached, "today": request.today, "model": request.model]
         if let session = request.session { body["session"] = session }
+        if let follows = request.follows { body["follows"] = follows }
         let started: Started = try await server.call("assistant_start", body)
         return started.id
     }
@@ -468,6 +472,22 @@ final class Voice {
     @ObservationIgnored private var chat: (session: String?, at: Date, asking: Bool)?
     /// The assistant asked something: what is said next is the answer.
     var answering: Bool { chat?.asking == true }
+    /// A request from the record that the next thing said or typed goes on with.
+    struct Following: Equatable {
+        /// Its entry in the computer's record.
+        let entry: String
+        /// What was asked then, to say what is being gone on with.
+        let asked: String
+        /// The words in a line's length.
+        var line: String {
+            let words = asked.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            return words.count > 60 ? words.prefix(58).trimmingCharacters(in: .whitespaces) + "…" : words
+        }
+    }
+    /// Set by `goOn`, and over once the request is handed on or the card is closed.
+    private(set) var following: Following?
+    /// What is said next is Claude's whatever its first word is: an answer, or more of an earlier request.
+    var directed: Bool { answering || following != nil }
     @ObservationIgnored var now: () -> Date = { .now }
     /// Between two looks at what the assistant has done.
     @ObservationIgnored var between: () async -> Void = { try? await Task.sleep(for: .milliseconds(700)) }
@@ -729,6 +749,18 @@ final class Voice {
         phase = .writing
     }
 
+    /// Goes on with a request from the record: the keyboard opens, and what
+    /// is typed or said next goes to Claude in that request's conversation.
+    func goOn(with entry: String, asked: String) {
+        // One request at a time: the one being worked on is shown instead.
+        if case .asking = phase { away = false; return }
+        guard !busy else { return }
+        away = false
+        compose()
+        // With no computer there is nothing to go on with, and the card says so.
+        if phase == .writing { following = Following(entry: entry, asked: asked) }
+    }
+
     /// A new capture, typed from the start: what a widget's keyboard opens.
     /// The computer serving now is taken as the one it is for, as `start` does.
     func compose() {
@@ -748,7 +780,7 @@ final class Voice {
     func saveTyped() async {
         guard phase == .writing else { return }
         // Typed or spoken, the words that asked for it to be kept are not part of what is kept.
-        let noted = Capture.noted(draft) && !answering
+        let noted = Capture.noted(draft) && !directed
         await keep(noted ? Capture.words(of: draft) : draft, plain: noted)
     }
 
@@ -781,8 +813,8 @@ final class Voice {
         guard mine == turn else { return }
         guard transcript.speech else { return await keep("") }
         // "Note that …" is kept as it was said. Anything else may be a request,
-        // and after a question whatever is said is the answer.
-        let noted = Capture.noted(transcript.text) && !answering
+        // and after a question, or going on with a request, whatever is said is Claude's.
+        let noted = Capture.noted(transcript.text) && !directed
         await keep(noted ? Capture.words(of: transcript.text) : transcript.text, plain: noted)
     }
 
@@ -826,6 +858,13 @@ final class Voice {
             if able == nil, later != nil { return hold(Held(text: words, plain: plain), heard: words) }
             if able == true { return await ask(Capture.asked(words), with: attached, model: model, on: host) }
         }
+        // More of a conversation is no line for the journal: without Claude it is kept in hand.
+        if following != nil {
+            return show(Outcome(tone: .problem, title: "Claude isn’t there to go on",
+                                detail: assistant() == nil ? "The assistant is switched off on this phone. Turn it on under More options."
+                                    : "The assistant is not on that computer.",
+                                heard: words.isEmpty ? nil : words, action: .keep(words, plain: plain)))
+        }
         await save(Capture(words, attached: attached))
     }
 
@@ -838,13 +877,14 @@ final class Voice {
         let mine = turn
         closing = nil
         phase = .asking(heard: words, steps: [])
-        let talk = chat.flatMap { now().timeIntervalSince($0.at) < Assistant.sameTalk ? $0 : nil }
+        // A request named from the record is gone on with, whatever was last talked about.
+        let talk = following == nil ? chat.flatMap { now().timeIntervalSince($0.at) < Assistant.sameTalk ? $0 : nil } : nil
         // What it could not deal with is still worth a line of the note.
         let line = Capture(words, attached: attached)
         let id: String
         do {
             id = try await host.ask(Assistant.Request(text: words, attached: attached.map(\.path), session: talk?.session,
-                                                      today: Journal.day(now()), model: model))
+                                                      follows: following?.entry, today: Journal.day(now()), model: model))
         } catch {
             guard mine == turn else { return }
             // A phone that is not signed in there is never let in: its captures are kept as lines.
@@ -852,6 +892,7 @@ final class Voice {
                 bindings += 1
                 helper = Task<Bool?, Never> { false }
                 assisted = false
+                following = nil
                 return await save(line)
             }
             // Whether the request arrived is only known when the phone never sent it whole.
@@ -869,6 +910,7 @@ final class Voice {
         // With the computer now: nothing is left in hand to send again.
         attachments = []
         draft = ""
+        following = nil
         await follow(id, words: words, line: line, session: talk?.session, on: host, turn: mine)
     }
 
@@ -980,7 +1022,9 @@ final class Voice {
         held.attachments = attachments
         held.model = held.plain ? nil : assistant()
         held.made = now()
-        if !held.plain, let talk = chat, now().timeIntervalSince(talk.at) < Assistant.sameTalk {
+        if !held.plain, let following {
+            held.follows = following.entry
+        } else if !held.plain, let talk = chat, now().timeIntervalSince(talk.at) < Assistant.sameTalk {
             held.session = talk.session
             held.answer = talk.asking
         }
@@ -991,6 +1035,7 @@ final class Voice {
         // On the phone now: nothing is left in hand.
         attachments = []
         draft = ""
+        following = nil
         chat?.asking = false
         let spoken = !held.samples.isEmpty
         show(Outcome(tone: .kept, title: "Kept on this phone",
@@ -1212,6 +1257,7 @@ final class Voice {
         request = nil
         // A question that is closed is not waiting for its answer any more.
         chat?.asking = false
+        following = nil
         banked = []
         attachments = []
         draft = ""

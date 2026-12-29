@@ -791,6 +791,83 @@ final class VoiceTests: XCTestCase {
         XCTAssertNil(computer.asked[2].session)
     }
 
+    func testARequestFromTheRecordIsGoneOnWith() async {
+        let (voice, _, computer) = assisted()
+        // Something else was talked about a moment ago.
+        computer.script = [[Assistant.Event(kind: "session", id: "s-1")], [done("It is Sunday.")]]
+        await voice.start()
+        await voice.finish()
+        // Continue, pressed on a request from days ago: the keyboard opens, and the card says what is gone on with.
+        voice.goOn(with: "r7", asked: "Find the cheapest flights\nfrom Barcelona to Houston and write up the three best options")
+        XCTAssertEqual(voice.phase, .writing)
+        XCTAssertEqual(voice.following?.entry, "r7")
+        XCTAssertEqual(voice.following?.line, "Find the cheapest flights from Barcelona to Houston and wr…")
+        XCTAssertTrue(voice.directed)
+        while !voice.assisted { await Task.yield() }
+        // Even words that would otherwise only be saved go to Claude.
+        voice.draft = "Note that I would rather leave from Madrid"
+        computer.script = [[Assistant.Event(kind: "session", id: "s-7")], [done("From Madrid the cheapest is 380.")]]
+        await voice.saveTyped()
+        XCTAssertEqual(computer.asked.count, 2)
+        XCTAssertEqual(computer.asked[1].text, "Note that I would rather leave from Madrid")
+        // The computer is told which request, and not the conversation last in hand.
+        XCTAssertEqual(computer.asked[1].follows, "r7")
+        XCTAssertNil(computer.asked[1].session)
+        XCTAssertTrue(computer.lines.isEmpty)
+        XCTAssertEqual(outcome(voice).title, "From Madrid the cheapest is 380.")
+        // Handed on, it is over: the next thing said goes on with the conversation it became.
+        XCTAssertNil(voice.following)
+        computer.says = Transcript(text: "And in March?", speech: true)
+        computer.script = [[done("In March, 350.")]]
+        await voice.start()
+        await voice.finish()
+        XCTAssertNil(computer.asked[2].follows)
+        XCTAssertEqual(computer.asked[2].session, "s-7")
+    }
+
+    func testGoingOnIsGivenUpWithTheCardAndSpokenAsWellAsTyped() async {
+        let (voice, _, computer) = assisted()
+        voice.goOn(with: "r7", asked: "Find flights")
+        // Closed without a word: the next capture is a new one.
+        voice.cancel()
+        XCTAssertNil(voice.following)
+        XCTAssertEqual(voice.phase, .idle)
+        computer.script = [[done("Done.")]]
+        await voice.start()
+        await voice.finish()
+        XCTAssertNil(computer.asked[0].follows)
+        // Speak instead, from the card: what is said goes on with it too.
+        voice.goOn(with: "r7", asked: "Find flights")
+        computer.says = Transcript(text: "Note the prices in dollars", speech: true)
+        computer.script = [[done("In dollars now.")]]
+        await voice.start()
+        XCTAssertEqual(voice.following?.entry, "r7")
+        await voice.finish()
+        XCTAssertEqual(computer.asked[1].follows, "r7")
+        XCTAssertEqual(computer.asked[1].text, "Note the prices in dollars")
+        XCTAssertNil(voice.following)
+    }
+
+    func testGoingOnWaitsForARequestThatIsStillBeingWorkedOnAndNeedsClaude() async {
+        // While Claude works out of sight, Continue brings that back and starts nothing.
+        let (voice, _, computer) = assisted()
+        voice.adopt("a1", words: "Find flights", line: Capture("Find flights"), session: nil, on: computer) { _ in }
+        voice.goOn(with: "r7", asked: "Something else")
+        XCTAssertNil(voice.following)
+        guard case .asking = voice.phase else { return XCTFail("\(voice.phase)") }
+        XCTAssertTrue(voice.busy)
+        voice.cancel()
+        // With the assistant switched off here, what is typed is not written into the journal as a line.
+        let (plain, _, desk) = rig()
+        plain.goOn(with: "r7", asked: "Find flights")
+        plain.draft = "And from Madrid?"
+        await plain.saveTyped()
+        XCTAssertTrue(desk.lines.isEmpty && desk.asked.isEmpty)
+        XCTAssertEqual(outcome(plain).tone, .problem)
+        XCTAssertEqual(outcome(plain).action, .keep("And from Madrid?", plain: false))
+        XCTAssertEqual(plain.following?.entry, "r7")
+    }
+
     func testAClosedQuestionIsNotWaitingForItsAnswer() async {
         let (voice, _, computer) = assisted()
         computer.script = [[done("I can log that.", question: "How much did the rice weigh?")]]

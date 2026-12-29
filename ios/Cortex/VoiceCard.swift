@@ -182,6 +182,7 @@ struct VoiceStage: View {
                         : meter.unheard ? "I can’t hear anything yet. Check the microphone."
                         : voice.detached ? "Your computer can’t be reached. What you say is kept on this phone and sent when it can be."
                         : voice.answering ? "Say your answer."
+                        : voice.following != nil ? "Say what comes next. It goes on from “\(voice.following?.line ?? "")”."
                         : voice.assisted ? "Say a thought, a question or something to do. Claude takes it from there."
                         : "Say a thought. It goes to \(voice.place).", roomy) {
             VStack(spacing: roomy ? 10 : 6) {
@@ -213,9 +214,11 @@ struct VoiceStage: View {
         @Bindable var voice = voice
         let sub = voice.detached ? "Your computer can’t be reached. This is kept on this phone and sent when it can be."
             : voice.answering ? "Your answer goes to Claude."
+            : voice.following != nil ? "Claude goes on from “\(voice.following?.line ?? "")”."
             : voice.assisted ? "Claude takes it from there. Start with “note” to only save the words." : "It goes to \(voice.place)."
-        return column(nil, voice.answering ? "Type your answer" : "Write it down", voice.notice ?? sub, roomy, latest: true) {
-            TextField(voice.assisted ? "A thought, a question, something to do" : "A thought, a reminder, a caption", text: $voice.draft, axis: .vertical)
+        let title = voice.answering ? "Type your answer" : voice.following != nil ? "Continue with Claude" : "Write it down"
+        return column(nil, title, voice.notice ?? sub, roomy, latest: true) {
+            TextField(voice.following != nil ? "What comes next" : voice.assisted ? "A thought, a question, something to do" : "A thought, a reminder, a caption", text: $voice.draft, axis: .vertical)
                 .lineLimit(2...6).focused($typing)
                 .padding(.horizontal, 12).padding(.vertical, 11)
                 .background(theme.sidebar, in: RoundedRectangle(cornerRadius: 10))
@@ -230,7 +233,7 @@ struct VoiceStage: View {
         } actions: {
             Button("Cancel") { voice.cancel() }
                 .buttonStyle(CardButton(.secondary)).keyboardShortcut(.cancelAction)
-            Button(voice.detached ? "Keep" : voice.assisted && !Capture.noted(voice.draft) || voice.answering ? "Send" : "Save") { Task { await voice.saveTyped() } }
+            Button(voice.detached ? "Keep" : voice.assisted && !Capture.noted(voice.draft) || voice.directed ? "Send" : "Save") { Task { await voice.saveTyped() } }
                 .buttonStyle(CardButton(.primary, wide: true))
                 .disabled(voice.draft.trimmed.isEmpty && voice.attachments.isEmpty)
         }

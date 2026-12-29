@@ -77,7 +77,9 @@ Its numbers are estimates and its research is a starting point: prices change, a
 
 ### What it did
 
-Cortex keeps a record of every request to the assistant that has ended: when it was asked, the words, how it ended, what the assistant said, which notes it created or changed, and the version that holds the change. Any of them that saved a version can be taken back later, not only the latest.
+Cortex keeps a record of every request to the assistant that has ended: when it was asked, the words, how it ended, what the assistant said, which notes it created or changed, and the version that holds the change. Any of them that saved a version can be taken back later, not only the latest. Any of them can be gone on with, too.
+
+**Going on with an earlier request.** A new request can name one in the record (`follows`, below), however long ago it was, and is then carried out in that request's conversation: Claude has everything that was said and done in it in front of it, so "and from Madrid?" under last week's flight search means what you would expect. Naming any request of a conversation takes the conversation up where it ended. Claude Code keeps a conversation on the computer for a few weeks. When the one named is gone, or the request was made before conversations were kept, the new request is still carried out: it starts a conversation of its own and is first told what the record holds of the old one (what was asked, what was answered, which notes were written). That is less than the conversation itself: what Claude read along the way is not in the record, so it may read a note again.
 
 Taking back an earlier request reverses just what that request changed and leaves everything done since in place. It is allowed when that can be worked out cleanly: the notes it touched have not been changed afterwards, or were changed somewhere else in the note. It is refused, and nothing is changed, when later work stands in the way: a note it created has been edited since, or the lines it wrote have been rewritten. The refusal names the notes. Changes that were waiting, unsaved, are saved as their own version first, so they are never mixed into the reversal. Nothing is taken back while the assistant is in the middle of another request.
 
@@ -111,6 +113,8 @@ Each entry:
 | `files` | list of strings | Anything else it changed that is not a note: pictures, a collection's properties (`.cortex/schemas/…`). |
 | `commit` | string or null | The version (git commit) that holds what it changed. `null` when it changed nothing, or the vault does not save versions by itself. |
 | `undo` | boolean | Whether there is something left to take back: it saved a version and has not been taken back. `true` does not promise the undo will be accepted. |
+| `thread` | string | The conversation it belongs to, named by the `id` of the request that began it: its own `id` when it went on with nothing. Always present, so a client can tell a computer that can go on with a request from an older one that cannot. |
+| `session` | string, optional | The Claude Code conversation it was carried out in. Left out of entries written before this was kept. A client does not need it: it names the entry (`follows`). |
 
 ```json
 {
@@ -156,6 +160,8 @@ Each entry:
 ```
 
 A request appears once it has ended, not while it runs. The last event `assistant_poll` gives for a request (`"kind": "done"`) now carries `"entry"`, the id of its entry here.
+
+**`assistant_start`** takes one more argument for this: `"follows": "<entry id>"`, the request in the record to go on with. It is refused (status 400, "That request is no longer in the record, so it cannot be gone on with.") when no entry has that id. The entry the new request leaves has the same `thread`. `session`, as before, goes on with the conversation a client still has in hand, and such a follow-up joins the same `thread`. If Claude Code no longer has that conversation either, the request is carried out as described above and not failed.
 
 **`assistant_undo`** takes `{"id": "<entry id>"}` and answers `null` when the request has been taken back; the entry's `outcome` is then `undone`. It still takes the id `assistant_start` gave, for the request in hand, exactly as before. When it refuses, nothing has been changed, the status is 400, and the answer is one of these sentences:
 

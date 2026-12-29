@@ -96,6 +96,15 @@ pub struct Entry {
     /// or the vault does not save versions by itself.
     #[serde(default)]
     pub commit: Option<String>,
+    /// The Claude Code conversation it was carried out in, so a later request
+    /// can go on with it. None for one written before this was kept, or that
+    /// never got as far as a conversation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    /// The first request of the conversation this one went on with, by its
+    /// id. None when it began a conversation of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<String>,
 }
 
 impl Entry {
@@ -103,6 +112,74 @@ impl Entry {
     pub fn can_undo(&self) -> bool {
         self.commit.is_some() && self.outcome != Outcome::Undone
     }
+
+    /// The conversation it belongs to: the id of the request that began it,
+    /// which is its own when it went on with nothing.
+    pub fn conversation(&self) -> &str {
+        self.thread.as_deref().unwrap_or(&self.id)
+    }
+}
+
+/// The most requests of a conversation that are told again, and the most of
+/// any one request's words and of its answer.
+const TOLD: usize = 8;
+const TOLD_ASKED: usize = 1000;
+const TOLD_SAID: usize = 3000;
+
+fn cut(text: &str, most: usize) -> String {
+    let text = text.trim();
+    match text.char_indices().nth(most) {
+        Some((at, _)) => format!("{} […]", &text[..at]),
+        None => text.to_string(),
+    }
+}
+
+/// The requests of one conversation, oldest first.
+pub(super) fn conversation<'a>(all: &'a [Entry], id: &str) -> Vec<&'a Entry> {
+    all.iter().filter(|e| e.conversation() == id).collect()
+}
+
+/// What the record holds of a conversation, in words: what goes in front of a
+/// request that goes on with it when the conversation itself is no longer on
+/// this machine (Claude Code keeps one for a few weeks), or was never kept.
+/// It ends where the request begins.
+pub(super) fn retell(entries: &[&Entry]) -> String {
+    let mut told = String::from(
+        "This request goes on with an earlier conversation in this vault, which you no longer have in front of you. \
+Below is what the record holds of it, oldest first. It is background: carry out only the request at the end.\n",
+    );
+    for entry in entries.iter().skip(entries.len().saturating_sub(TOLD)) {
+        let day = entry.at.get(..10).unwrap_or(&entry.at);
+        let asked = cut(&entry.text, TOLD_ASKED);
+        told.push_str(&format!("\nAsked on {day}: {}\n", if asked.is_empty() { "(only pictures)" } else { &asked }));
+        if !entry.images.is_empty() {
+            told.push_str(&format!("Pictures sent with it: {}\n", entry.images.join(", ")));
+        }
+        match entry.outcome {
+            Outcome::Stopped => told.push_str("It was stopped before you finished.\n"),
+            Outcome::Failed => told.push_str("You could not finish it.\n"),
+            Outcome::Done | Outcome::Undone => {
+                told.push_str(&format!("You answered: {}\n", cut(&entry.say, TOLD_SAID)));
+                if let Some(question) = entry.question.as_deref().filter(|q| !q.trim().is_empty()) {
+                    told.push_str(&format!("You asked back: {}\n", cut(question, TOLD_ASKED)));
+                }
+            }
+        }
+        let touched: Vec<String> = entry
+            .notes
+            .iter()
+            .map(|n| format!("{} ({})", n.path, match n.change { Change::Created => "created", Change::Changed => "changed", Change::Deleted => "deleted" }))
+            .chain(entry.files.iter().cloned())
+            .collect();
+        if !touched.is_empty() {
+            told.push_str(&format!("What it wrote: {}\n", touched.join(", ")));
+        }
+        if entry.outcome == Outcome::Undone {
+            told.push_str("The person has since taken that back: what it wrote is gone or as it was before.\n");
+        }
+    }
+    told.push_str("\nThe request now:\n");
+    told
 }
 
 fn file(root: &Path) -> PathBuf {
@@ -243,6 +320,8 @@ mod tests {
             notes: Vec::new(),
             files: Vec::new(),
             commit: None,
+            session: None,
+            thread: None,
         }
     }
 
@@ -343,5 +422,40 @@ mod tests {
         // A line written before a field existed still reads.
         let old: Entry = serde_json::from_str(r#"{"id":"r1","at":"a","ended":"b","text":"t","model":"opus","outcome":"stopped","say":"Stopped."}"#).unwrap();
         assert_eq!((old.outcome, old.notes.len(), old.commit), (Outcome::Stopped, 0, None));
+        // What it went on with is written only when there is something to write.
+        assert!(json.get("session").is_none() && json.get("thread").is_none());
+        let old: Entry = serde_json::from_str(r#"{"id":"r1","at":"a","ended":"b","text":"t","model":"opus","outcome":"done","say":""}"#).unwrap();
+        assert_eq!((old.session.clone(), old.conversation()), (None, "r1"));
+        one.session = Some("0a-1".into());
+        one.thread = Some("r3".into());
+        let json = serde_json::to_value(&one).unwrap();
+        assert_eq!((json["session"].as_str(), json["thread"].as_str(), one.conversation()), (Some("0a-1"), Some("r3"), "r3"));
+    }
+
+    #[test]
+    fn a_conversation_is_told_again_from_what_the_record_holds() {
+        let mut first = entry(1);
+        first.text = "Find flights to Houston".into();
+        first.say = "The cheapest is 412.".into();
+        first.question = Some("Which dates?".into());
+        first.notes = vec![Touched { path: "notes/research/flights.md".into(), title: "Flights".into(), change: Change::Created }];
+        let mut second = entry(2);
+        second.thread = Some("r1".into());
+        second.text = "x".repeat(TOLD_ASKED + 50);
+        second.outcome = Outcome::Undone;
+        let other = entry(3);
+        let all = [first, second, other];
+        let talk = conversation(&all, "r1");
+        assert_eq!(talk.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["r1", "r2"]);
+        let told = retell(&talk);
+        assert!(told.contains("Asked on 2026-12-28: Find flights to Houston\nYou answered: The cheapest is 412.\nYou asked back: Which dates?\nWhat it wrote: notes/research/flights.md (created)\n"), "{told}");
+        // A long request is cut, and one taken back is said to be.
+        assert!(told.contains(&format!("{} […]\n", "x".repeat(TOLD_ASKED))) && !told.contains(&"x".repeat(TOLD_ASKED + 1)));
+        assert!(told.contains("taken that back"));
+        assert!(!told.contains("request 3") && told.ends_with("\nThe request now:\n"));
+        // Only the last few requests of a long conversation are told.
+        let long: Vec<Entry> = (0..TOLD + 3).map(entry).collect();
+        let told = retell(&long.iter().collect::<Vec<_>>());
+        assert!(!told.contains("request 2\n") && told.contains("request 3\n") && told.contains(&format!("request {}\n", TOLD + 2)));
     }
 }
