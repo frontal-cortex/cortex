@@ -541,6 +541,29 @@
   color: var(--text-tertiary);
 }
 
+/* Under a long group: the rest of it, or back to its first few. */
+.more {
+  display: block;
+  width: 100%;
+  padding: 6px var(--space-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.more:hover {
+  background: var(--bg-hover);
+}
+.more:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
 .entrySide {
   flex: none;
   display: inline-flex;

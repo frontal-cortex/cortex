@@ -17,6 +17,8 @@ struct VaultCalendar: View {
     @State private var tables: [String: Held] = [:]
     /// The groups switched off with the chips under the month, kept between launches.
     @AppStorage(HiddenGroups.key) private var kept = Data()
+    /// The groups of the picked day shown whole. A long group shows its first few until asked.
+    @State private var opened: Set<String> = []
 
     private struct Held {
         var table: ViewTable
@@ -89,6 +91,8 @@ struct VaultCalendar: View {
         // The month was turned, or the notes were read again.
         .task(id: Asked(month: month, revision: book.revision, vault: book.name)) { await book.loadCalendar() }
         .task(id: Wanted(collections: logs(on: day), revision: book.revision)) { await describe(logs(on: day)) }
+        // Another day starts with its long groups folded again.
+        .onChange(of: day) { opened = [] }
     }
 
     // MARK: The month
@@ -276,7 +280,25 @@ struct VaultCalendar: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(section.name), \(Datebook.things(section.count))").accessibilityAddTraits(.isHeader)
             .id("group " + section.id)
-            ForEach(section.items) { row($0, on: day, today: today) }
+            let whole = opened.contains(section.id)
+            let showing = Datebook.showing(section.items.count, opened: whole)
+            ForEach(section.items.prefix(showing)) { row($0, on: day, today: today) }
+            // Only a group long enough to fold has the line that folds it.
+            if Datebook.showing(section.items.count, opened: false) < section.items.count {
+                let more = section.items.count - showing
+                Button {
+                    if whole { opened.remove(section.id) } else { opened.insert(section.id) }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(whole ? "Show fewer" : "Show \(more) more")
+                        Image(systemName: whole ? "chevron.up" : "chevron.down").font(.caption.weight(.semibold)).accessibilityHidden(true)
+                    }
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(theme.accent)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                }
+                .accessibilityLabel(whole ? "Show fewer in \(section.name)" : "Show \(more) more in \(section.name)")
+                .id("more " + section.id)
+            }
         }
         if known && unseen > 0 {
             let alone = sections.isEmpty && lead == nil && day != today

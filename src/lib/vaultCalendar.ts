@@ -224,6 +224,15 @@ export function monthSummary(days: CalendarDay[], month: string): { things: numb
   return { things: things.size, days: count };
 }
 
+/** How many of one group a day's list shows before the rest are asked for. */
+export const GROUP_FOLD = 5;
+
+/** How many of a group of `count` are showing. A group one over the fold is
+ *  shown whole: the line that asks for the last one would take its place. */
+export function showingOf(count: number, opened: boolean): number {
+  return opened || count <= GROUP_FOLD + 1 ? count : GROUP_FOLD;
+}
+
 /** "12 things on 9 days", in the singular where it is one. */
 export function summaryText(summary: { things: number; days: number }): string {
   const { things, days } = summary;

@@ -20,7 +20,7 @@ import { collectionOfIndex, rowCollection } from "../../lib/paths";
 import {
   CELL, addMonths, byDate, cellFit, cellName, cellOrder, gridSpan, groupColor, groupDay, isoDay, legend,
   linesThatFit, listName, monthDate, monthGrid, monthOf, monthSummary, moveDay, parseDay, rangeEdges, sameDayIn,
-  summaryText, whyText, withoutGroups, type GridDay,
+  showingOf, summaryText, whyText, withoutGroups, type GridDay,
 } from "../../lib/vaultCalendar";
 import { EmptyState } from "./EmptyState";
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon, PanelRightIcon } from "./icons";
@@ -257,6 +257,14 @@ export function VaultCalendarView({ at, onAt, notes, onOpen }: Props) {
   const chosenItems = onDay.get(place.day) ?? [];
   const chosenGroups = groupDay(chosenItems);
   const chosenHidden = chosenAll.length - chosenItems.length;
+  // The groups of the chosen day shown whole: a long one shows its first few
+  // until asked, and another day starts folded again.
+  const [opened, setOpened] = useState<{ day: string; groups: string[] }>({ day: place.day, groups: [] });
+  const wholeGroups = opened.day === place.day ? opened.groups : [];
+  const fold = (key: string) => setOpened({
+    day: place.day,
+    groups: wholeGroups.includes(key) ? wholeGroups.filter((k) => k !== key) : [...wholeGroups, key],
+  });
 
   const renderCell = (d: GridDay) => {
     const items = onDay.get(d.date) ?? [];
@@ -440,6 +448,9 @@ export function VaultCalendarView({ at, onAt, notes, onOpen }: Props) {
           <>
             {chosenGroups.map((g) => {
               const icon = g.collection && g.kind === "row" ? icons.get(g.collection) : undefined;
+              const whole = wholeGroups.includes(g.key);
+              const showing = showingOf(g.items.length, whole);
+              const folds = showingOf(g.items.length, false) < g.items.length;
               return (
                 <section key={g.key} className={styles.group} aria-label={g.group}>
                   <h3 className={styles.groupHead} style={tone(colorOf(g))}>
@@ -449,7 +460,7 @@ export function VaultCalendarView({ at, onAt, notes, onOpen }: Props) {
                     <span className={styles.groupCount} aria-hidden>{g.items.length}</span>
                   </h3>
                   <ul className={styles.entries}>
-                    {g.items.map((item) => {
+                    {g.items.slice(0, showing).map((item) => {
                       const side = rowCollection(item.path) ? item.path : undefined;
                       return (
                         <li key={`${item.path}\n${item.title}`} className={`${styles.entryRow} ${peeked === item.path ? styles.entryPeeked : ""}`}>
@@ -481,6 +492,18 @@ export function VaultCalendarView({ at, onAt, notes, onOpen }: Props) {
                       );
                     })}
                   </ul>
+                  {folds && (
+                    <button
+                      type="button"
+                      data-entry
+                      className={styles.more}
+                      aria-expanded={whole}
+                      aria-label={whole ? `Show fewer in ${g.group}` : `Show ${g.items.length - showing} more in ${g.group}`}
+                      onClick={() => fold(g.key)}
+                    >
+                      {whole ? "Show fewer" : `Show ${g.items.length - showing} more`}
+                    </button>
+                  )}
                 </section>
               );
             })}

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   isoDay, parseDay, addDays, addMonths, monthOf, daysInMonth, sameDayIn, weekStart, monthGrid, gridSpan, moveDay,
-  byDate, groupKey, groupDay, legend, withoutGroups, monthSummary, summaryText,
+  byDate, groupKey, groupDay, legend, withoutGroups, monthSummary, summaryText, showingOf,
   CELL, linesThatFit, cellOrder, cellFit, rangeEdges,
   titleDay, cellName, listName, whyText, groupColor, COLLECTION_HUES,
 } from "./vaultCalendar.ts";
@@ -198,6 +198,14 @@ test("a month's summary counts its own days and each thing once", () => {
   assert.deepEqual(monthSummary(days, "2026-10"), { things: 0, days: 0 });
   assert.equal(summaryText({ things: 5, days: 3 }), "5 things on 3 days");
   assert.equal(summaryText({ things: 1, days: 1 }), "1 thing on 1 day");
+});
+
+test("a long group shows its first five until asked", () => {
+  // Up to one over the fold, the whole group: asking for one more takes the room of showing it.
+  for (let count = 0; count <= 6; count += 1) assert.equal(showingOf(count, false), count);
+  assert.equal(showingOf(7, false), 5);
+  assert.equal(showingOf(40, false), 5);
+  assert.equal(showingOf(40, true), 40);
 });
 
 // ── A cell ───────────────────────────────────────────────────────────────────

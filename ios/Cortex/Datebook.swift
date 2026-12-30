@@ -279,6 +279,15 @@ struct Datebook: Equatable {
         count == 0 ? "nothing" : count == 1 ? "1 thing" : "\(count) things"
     }
 
+    /// How many of one group a day's list shows before the rest are asked for.
+    static let fold = 5
+
+    /// How many of a group of `count` are showing. A group one over the fold
+    /// is shown whole: the line that asks for the last one would take its place.
+    static func showing(_ count: Int, opened: Bool) -> Int {
+        opened || count <= fold + 1 ? count : fold
+    }
+
     /// A day as it is read out: "27 December, 3 things".
     static func spoken(_ day: String, count: Int?, today: String, locale: Locale = .current) -> String {
         let style = Date.FormatStyle(locale: locale, calendar: Day.calendar, timeZone: Day.calendar.timeZone).day().month(.wide)

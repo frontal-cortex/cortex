@@ -370,6 +370,14 @@ final class CalendarTests: XCTestCase {
         XCTAssertNil(Datebook.gist(table, row: "missing"))
     }
 
+    func testALongGroupShowsItsFirstFiveUntilAsked() {
+        // Up to one over the fold, the whole group: asking for one more takes the room of showing it.
+        for count in 0...6 { XCTAssertEqual(Datebook.showing(count, opened: false), count) }
+        XCTAssertEqual(Datebook.showing(7, opened: false), 5)
+        XCTAssertEqual(Datebook.showing(40, opened: false), 5)
+        XCTAssertEqual(Datebook.showing(40, opened: true), 40)
+    }
+
     // MARK: Without a computer
 
     func testTheSampleVaultsDaysAreReadFromItsOwnNotes() {
