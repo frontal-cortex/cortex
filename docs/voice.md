@@ -93,6 +93,7 @@ There is no screen for the record on the desktop yet. Two commands carry it, on 
 | --- | --- | --- |
 | `limit` | number, optional | How many entries to return. 20 when left out; less than 1 is 1, more than 100 is 100. |
 | `before` | string, optional | The `next` of the page before. Leave out for the newest page. |
+| `thread` | string, optional | Only the requests of one conversation: the `thread` of any of its entries. Paged the same way. An older computer ignores it and answers with everything, so a client keeps only the entries whose `thread` matches. |
 
 It answers `{"entries": [...], "next": "<id>" or null}`. `next` is the value to send as `before` for the next, older page, and is `null` when there is nothing older. Paging by entry, not by position, means a request that ends while someone is reading does not shift the pages. An unknown `before` answers an empty page.
 
@@ -114,6 +115,8 @@ Each entry:
 | `commit` | string or null | The version (git commit) that holds what it changed. `null` when it changed nothing, or the vault does not save versions by itself. |
 | `undo` | boolean | Whether there is something left to take back: it saved a version and has not been taken back. `true` does not promise the undo will be accepted. |
 | `thread` | string | The conversation it belongs to, named by the `id` of the request that began it: its own `id` when it went on with nothing. Always present, so a client can tell a computer that can go on with a request from an older one that cannot. |
+| `turns` | number | How many requests the record holds of its conversation, this one included. |
+| `began` | string | The words of the first request the record holds of its conversation, cut to 200 characters: its own when it began one. |
 | `session` | string, optional | The Claude Code conversation it was carried out in. Left out of entries written before this was kept. A client does not need it: it names the entry (`follows`). |
 
 ```json
@@ -159,7 +162,7 @@ Each entry:
 }
 ```
 
-A request appears once it has ended, not while it runs. The last event `assistant_poll` gives for a request (`"kind": "done"`) now carries `"entry"`, the id of its entry here.
+A request appears once it has ended, not while it runs. The last event `assistant_poll` gives for a request (`"kind": "done"`) now carries `"entry"`, the id of its entry here, and `"thread"`, the conversation that entry is part of (the same id when it went on with nothing).
 
 **`assistant_start`** takes one more argument for this: `"follows": "<entry id>"`, the request in the record to go on with. It is refused (status 400, "That request is no longer in the record, so it cannot be gone on with.") when no entry has that id. The entry the new request leaves has the same `thread`. `session`, as before, goes on with the conversation a client still has in hand, and such a follow-up joins the same `thread`. If Claude Code no longer has that conversation either, the request is carried out as described above and not failed.
 

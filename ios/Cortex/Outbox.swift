@@ -237,6 +237,15 @@ final class Outbox {
 
     /// A request said this long ago or longer is sent with when it was said.
     static let late = 600.0
+    /// What Claude is told before words that waited: when they were said.
+    nonisolated static func belated(at time: String, on date: String) -> String {
+        "(This was said at \(time) on \(date), and is only being sent now.) "
+    }
+    /// The words without that note, as the person said them.
+    nonisolated static func unbelated(_ words: String) -> String {
+        guard words.hasPrefix("(This was said at "), let end = words.range(of: ", and is only being sent now.) ") else { return words }
+        return String(words[end.upperBound...])
+    }
 
     init(directory: URL) {
         self.directory = directory
@@ -492,14 +501,21 @@ final class Outbox {
     /// Hands a request to the assistant. False when it is to be saved as a line instead.
     private func ask(_ item: inout Item, model: String, of host: VoiceHost) async throws -> Bool {
         guard try await host.helper() else {
+            // More of a conversation is no line for the journal: it waits, and says why.
+            if item.follows != nil {
+                item.stuck = "The assistant is not on that computer."
+                try save(item)
+                return true
+            }
             // No assistant there, or not for this phone: it is kept as a line.
             item.route = "line"
             try save(item)
             return false
         }
-        var words = Capture.asked(item.text ?? "")
+        // A reply is said to Claude already: a sentence that begins with its name keeps it.
+        var words = item.follows == nil ? Capture.asked(item.text ?? "") : (item.text ?? "").trimmed
         if now().timeIntervalSince(item.made) >= Self.late {
-            words = "(This was said at \(item.time ?? "") on \(item.date ?? ""), and is only being sent now.) " + words
+            words = Self.belated(at: item.time ?? "", on: item.date ?? "") + words
         }
         let attached = (item.files ?? []).compactMap(\.path)
         // Marked before it is sent: if the app dies in the middle, it is not sent twice.
@@ -525,6 +541,11 @@ final class Outbox {
                 try save(item)
                 return true
             }
+            if item.follows != nil {
+                item.stuck = error.localizedDescription
+                try save(item)
+                return true
+            }
             // It will not take this one at all: the words are kept as a line.
             item.route = "line"
             try save(item)
@@ -533,7 +554,8 @@ final class Outbox {
         item.request = request
         item.sending = nil
         try save(item)
-        taken(Taken(item: item, request: request, words: Capture.asked(item.text ?? ""), line: line(item), host: host))
+        taken(Taken(item: item, request: request, words: item.follows == nil ? Capture.asked(item.text ?? "") : (item.text ?? "").trimmed,
+                    line: line(item), host: host))
         return true
     }
 
@@ -545,12 +567,16 @@ final class Outbox {
     }
 
     /// A request that was being followed has ended. Seen through, it is gone
-    /// from here. Not seen through, its words are kept as a line.
+    /// from here. Not seen through, its words are kept as a line, or, when
+    /// they went on with a conversation, wait on its page to be sent again.
     func settle(_ id: String, done: Bool) {
         guard var item = items.first(where: { $0.id == id }), item.taken else { return }
         if done { return remove(id) }
         item.request = nil
-        item.route = "line"
+        // More of a conversation is no line for the journal: it waits to be sent again.
+        if item.follows != nil {
+            item.stuck = "Your computer lost track of this. If no answer to it is above, send it again."
+        } else { item.route = "line" }
         try? save(item)
     }
 }

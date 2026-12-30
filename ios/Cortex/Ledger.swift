@@ -31,9 +31,13 @@ struct Past: Decodable, Identifiable, Equatable {
     /// its own when it went on with nothing. Nil from a computer that cannot
     /// go on with a request.
     var thread: String?
+    /// How many requests the computer's record holds of its conversation, and
+    /// what the first of them asked. Nil from a computer that does not say.
+    var turns: Int?
+    var began: String?
 
     private enum CodingKeys: String, CodingKey {
-        case id, at, ended, text, images, model, outcome, say, question, note, notes, files, commit, undo, thread
+        case id, at, ended, text, images, model, outcome, say, question, note, notes, files, commit, undo, thread, turns, began
     }
 
     init(id: String, at: String, text: String = "", outcome: String = "done", say: String = "", question: String? = nil,
@@ -60,21 +64,44 @@ struct Past: Decodable, Identifiable, Equatable {
         commit = try c.decodeIfPresent(String.self, forKey: .commit)
         undo = try c.decodeIfPresent(Bool.self, forKey: .undo) ?? false
         thread = try c.decodeIfPresent(String.self, forKey: .thread)
+        turns = try c.decodeIfPresent(Int.self, forKey: .turns)
+        began = try c.decodeIfPresent(String.self, forKey: .began)
     }
 
     /// The computer can take this request's conversation up again.
     var canGoOn: Bool { thread != nil }
     /// The request it went on with, when it did not begin its conversation.
     var after: String? { thread == id ? nil : thread }
+    /// The conversation it is listed under: its own when the computer names none.
+    var talk: String { thread ?? id }
+    /// The model that carried it out, as a person reads it.
+    var by: String? { model.flatMap { $0.isEmpty ? nil : $0.prefix(1).uppercased() + $0.dropFirst() } }
 
     /// What was asked, as the list's line for it. A request that was only a picture says so.
     var asked: String {
-        let words = text.trimmed
+        // Words that waited on the phone were sent with a note of when they were said: that is Claude's to read.
+        let words = Outbox.unbelated(text.trimmed).trimmed
         if !words.isEmpty { return words }
         return images.count > 1 ? "\(images.count) pictures" : images.isEmpty ? "A request with no words" : "A picture"
     }
 
     var undone: Bool { outcome == "undone" }
+    /// What it said, when that is more than how it ended.
+    var said: String? {
+        let words = say.trimmed
+        return words.isEmpty || (outcome == "stopped" && words == "Stopped.") ? nil : words
+    }
+    /// The question it ended on, when it asked one.
+    var asks: String? {
+        let words = question?.trimmed ?? ""
+        return words.isEmpty ? nil : words
+    }
+    /// A line or two to know it by in a list: the question it is waiting on,
+    /// or what it said, without the marks that set words in bold or as a link.
+    var preview: String? { (asks ?? said).map(Self.plain) }
+    static func plain(_ text: String) -> String {
+        String(Markdown.inline(text).characters).split(whereSeparator: \.isNewline).joined(separator: " ")
+    }
     /// There is something left to take back. The computer may still refuse, and says why.
     var canTakeBack: Bool { undo && !undone }
 
@@ -138,6 +165,75 @@ struct Past: Decodable, Identifiable, Equatable {
     }
 }
 
+/// A conversation with the assistant: the requests that went on from one
+/// another, as far as they have been read.
+struct Talk: Identifiable, Equatable {
+    /// The request that began it.
+    let id: String
+    /// Oldest first.
+    var turns: [Past]
+    /// How many requests it has on the computer, which may be more than are read.
+    var count: Int
+    /// What it began with, in the words of its first request.
+    var subject: String
+
+    var latest: Past { turns[turns.count - 1] }
+    /// What is said next can go on from it.
+    var canGoOn: Bool { latest.canGoOn }
+    /// The latest request, when it is not the one the conversation is named for.
+    var since: String? { count > 1 && latest.asked != subject ? latest.asked : nil }
+    /// "3 requests", or nothing for one that was never gone on with.
+    var length: String? { count > 1 ? "\(count) requests" : nil }
+
+    /// The list as conversations, the one last spoken in first. `entries` is
+    /// newest first, as the computer sends it.
+    static func gather(_ entries: [Past]) -> [Talk] {
+        var talks: [Talk] = [], place: [String: Int] = [:]
+        for entry in entries {
+            if let at = place[entry.talk] {
+                talks[at].turns.insert(entry, at: 0)
+                talks[at].count = max(talks[at].count, talks[at].turns.count)
+                // The oldest one read names it, unless the computer has said what began it.
+                if talks[at].turns.allSatisfy({ $0.began == nil }) { talks[at].subject = entry.asked }
+            } else {
+                place[entry.talk] = talks.count
+                let began = entry.began.map { Outbox.unbelated($0.trimmed) }
+                talks.append(Talk(id: entry.talk, turns: [entry], count: max(entry.turns ?? 1, 1),
+                                  subject: began?.isEmpty == false ? began! : entry.asked))
+            }
+        }
+        return talks
+    }
+
+    /// One list of both, oldest first, an entry once: the later reading of it wins.
+    static func merge(_ first: [Past], _ second: [Past]) -> [Past] {
+        var byID: [String: Past] = [:], order: [String] = []
+        for entry in second + first {
+            if byID[entry.id] == nil { order.append(entry.id) }
+            byID[entry.id] = entry
+        }
+        // The computer names a request by when it was taken, so the names sort as the requests came.
+        return order.compactMap { byID[$0] }.sorted { ($0.at, $0.id) < ($1.at, $1.id) }
+    }
+
+    /// The conversations of each day, under the day each was last spoken in.
+    struct Day: Identifiable, Equatable {
+        let title: String
+        var talks: [Talk]
+        var id: String { title }
+    }
+
+    static func days(_ entries: [Past], now: Date = .now, calendar: Calendar = .current, locale: Locale = .current) -> [Day] {
+        var days: [Day] = []
+        for talk in gather(entries) {
+            let title = Past.days([talk.latest], now: now, calendar: calendar, locale: locale).first?.title ?? "Earlier"
+            if days.last?.title == title { days[days.count - 1].talks.append(talk) }
+            else { days.append(Day(title: title, talks: [talk])) }
+        }
+        return days
+    }
+}
+
 /// What the assistant has done in this vault, read a page at a time, and the
 /// taking back of any of it. What goes wrong is said beside the request it
 /// went wrong for, not in an alert.
@@ -157,13 +253,91 @@ final class Ledger {
     /// The request being taken back.
     private(set) var takingBack: String?
     private var next: String?
+    /// Older pages than the first have been read: they are kept when the newest is read again.
+    private var deep = false
+    /// The conversation last opened, for the list to return to.
+    private(set) var left: String?
     /// Reading again while a page is on its way starts over, and the page that was coming is dropped.
     private var turn = 0
     static let page = 20
 
-    func clear() {
+    /// The conversation that is open, and what has been read of it, oldest first.
+    private(set) var thread: String?
+    private(set) var spoken: [Past] = []
+    /// The open conversation has been asked for by itself at least once.
+    private(set) var whole = false
+    /// Why the open conversation could not be read again.
+    private(set) var threadProblem: String?
+    private var threadTurn = 0
+    /// The most requests of one conversation that are read at once.
+    static let most = 100
+    /// What is being typed to go on with a conversation, by the conversation:
+    /// it is still there after a look at a note and back.
+    var drafts: [String: String] = [:]
+    /// Why the words in a conversation's box were not sent, by the conversation,
+    /// until they are sent or cleared.
+    var unsent: [String: String] = [:]
+
+    /// The open conversation, with what the list already holds of it until the rest arrives.
+    var talk: Talk? {
+        guard let thread else { return nil }
+        let held = entries.filter { $0.talk == thread }
+        let turns = Talk.merge(spoken, held.reversed())
+        guard let last = turns.last else { return nil }
+        let began = turns.compactMap(\.began).first.map { Outbox.unbelated($0.trimmed) }
+        return Talk(id: thread, turns: turns, count: max(turns.count, last.turns ?? 0),
+                    subject: began?.isEmpty == false ? began! : turns[0].asked)
+    }
+
+    /// Forgets what was read. What is being typed to go on with is kept when it
+    /// is the same vault that is read again (`keepingDrafts`): its computer was
+    /// only started again.
+    func clear(keepingDrafts: Bool = false) {
+        let typed = (drafts, unsent)
+        defer { if keepingDrafts { (drafts, unsent) = typed } }
         turn += 1
         entries = []; more = false; next = nil; problem = nil; refusals = [:]; takingBack = nil; read = false; reading = false
+        deep = false; left = nil
+        drafts = [:]
+        unsent = [:]
+        close()
+    }
+
+    /// Opens a conversation, or with nil closes the one that is open.
+    func open(_ thread: String?) {
+        guard thread != self.thread else { return }
+        threadTurn += 1
+        self.thread = thread
+        if let thread { left = thread }
+        spoken = []; whole = false; threadProblem = nil
+    }
+
+    func close() { open(nil) }
+
+    /// The list has gone back to the conversation that was left, or is opened afresh.
+    func arrived() { left = nil }
+
+    /// Reads the open conversation again, whole. A computer that cannot list
+    /// one by itself answers with everything, and what is not of it is left out.
+    /// Read `quiet`ly, a failure is not said: it is a look to see whether anything is new.
+    func loadTalk(from server: Server?, quiet: Bool = false) async {
+        guard let server, let thread else { return }
+        threadTurn += 1
+        let mine = threadTurn
+        do {
+            let page: Page = try await server.call("assistant_history", ["limit": Self.most, "thread": thread])
+            guard mine == threadTurn else { return }
+            spoken = Talk.merge(page.entries.filter { $0.talk == thread }, [])
+            whole = true
+            threadProblem = nil
+        } catch is CancellationError {
+        } catch let error as URLError where error.code == .cancelled {
+            // Left for somewhere else while it was being read: nothing went wrong.
+        } catch {
+            guard mine == threadTurn, !quiet else { return }
+            threadProblem = Self.plain(error)
+            whole = true
+        }
     }
 
     /// Reads the newest requests, or with `older` the page after the ones held.
@@ -175,18 +349,38 @@ final class Ledger {
         reading = true
         defer { if mine == turn { reading = false } }
         do {
-            var args: [String: Any] = ["limit": Self.page]
-            if older, let next { args["before"] = next }
-            let page: Page = try await server.call("assistant_history", args)
-            guard mine == turn else { return }
-            // A request that ended while the list was open comes in at the top of a fresh reading.
-            let held = Set(older ? entries.map(\.id) : [])
-            entries = older ? entries + page.entries.filter { !held.contains($0.id) } : page.entries
-            next = page.next
-            more = page.next != nil
+            // Pages are of requests, and the list is of conversations: a page of older
+            // requests that all went on with conversations already listed adds no row,
+            // so reading goes on until one is added or there is nothing older.
+            let listed = Talk.gather(entries).count
+            var gathered = older ? entries : [], cursor = older ? next : nil
+            repeat {
+                var args: [String: Any] = ["limit": Self.page]
+                if older, let cursor { args["before"] = cursor }
+                let page: Page = try await server.call("assistant_history", args)
+                guard mine == turn else { return }
+                // A request that ended while the list was open comes in at the top of a fresh reading.
+                let held = Set(gathered.map(\.id))
+                gathered += page.entries.filter { !held.contains($0.id) }
+                cursor = page.next
+            } while older && cursor != nil && Talk.gather(gathered).count == listed
+            if older {
+                deep = true
+            } else if deep {
+                // Read again with earlier conversations showing (back from one of them, or a
+                // request has just ended): what is new comes in at the top and they stay.
+                let newest = Set(gathered.map(\.id))
+                gathered += entries.filter { !newest.contains($0.id) }
+                cursor = next
+            }
+            entries = gathered
+            next = cursor
+            more = cursor != nil
             problem = nil
             read = true
         } catch is CancellationError {
+        } catch let error as URLError where error.code == .cancelled {
+            // Left for somewhere else while it was being read: nothing went wrong.
         } catch {
             guard mine == turn else { return }
             problem = Self.plain(error)
@@ -205,6 +399,10 @@ final class Ledger {
             if let index = entries.firstIndex(where: { $0.id == entry.id }) {
                 entries[index].outcome = "undone"
                 entries[index].undo = false
+            }
+            if let index = spoken.firstIndex(where: { $0.id == entry.id }) {
+                spoken[index].outcome = "undone"
+                spoken[index].undo = false
             }
             return true
         } catch {

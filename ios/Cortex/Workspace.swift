@@ -268,7 +268,7 @@ final class Workspace {
     var query = ""
     var day = Journal.day()
     var todayPath: String { journal.path(day) }
-    var canGoBack: Bool { !history.isEmpty || underHome || underCalendar || underHistory || (atHome && allTasks) }
+    var canGoBack: Bool { !history.isEmpty || underHome || underCalendar || underHistory || (atHome && allTasks) || atTalk }
     /// Home is showing every task, not only today's. Back returns to today's.
     var allTasks = false
     /// Home has the page's place. The note behind it stays loaded.
@@ -482,7 +482,7 @@ final class Workspace {
         showHome()
     }
 
-    private func reset() {
+    private func reset(same: Bool = false) {
         pictures = [:]
         pickedViews = [:]
         reading = false
@@ -494,7 +494,7 @@ final class Workspace {
         underCalendar = false
         atHistory = false
         underHistory = false
-        ledger.clear()
+        ledger.clear(keepingDrafts: same)
         datebook = Datebook()
         calendarProblem = nil
         calendarAnchor = nil
@@ -561,7 +561,7 @@ final class Workspace {
         }
         try Task.checkCancellation()
         if connecting { try host.connection.remember() }
-        if switching { reset() }
+        if switching { reset(same: spot == place) }
         schemas = [:]
         server = host
         sample = nil
@@ -675,11 +675,17 @@ final class Workspace {
 
     func back() async throws {
         if atHome, allTasks { allTasks = false; return }
+        // A conversation goes back to where it was opened from: the list, or Home.
+        if atTalk {
+            if talkFromHome { showHome() } else { ledger.close() }
+            return
+        }
         guard let previous = history.last else {
             // A task opened from the whole list goes back to the whole list,
             // and a thing opened from a day goes back to that day.
             if underCalendar { showCalendar(on: calendarDay) }
-            else if underHistory { showHistory() }
+            // A note opened from a conversation goes back to that conversation.
+            else if underHistory { showHistory(keeping: true) }
             else if underHome { let all = allTasks; showHome(); allTasks = all } else { reading = false }
             return
         }
@@ -961,7 +967,28 @@ final class Workspace {
     /// The note showing was opened from the record, so Back returns to it.
     private var underHistory = false
 
-    func showHistory() {
+    /// A conversation has the record's place.
+    var atTalk: Bool { atHistory && ledger.thread != nil }
+
+    /// The open conversation was opened from Home, so Back returns there.
+    private var talkFromHome = false
+
+    /// Opens one conversation in the record's place, whole.
+    func showTalk(_ thread: String, fromHome: Bool = false) {
+        showHistory()
+        ledger.open(thread)
+        talkFromHome = fromHome
+    }
+
+    /// Reads the open conversation again.
+    func loadTalk(quiet: Bool = false) async { await ledger.loadTalk(from: server, quiet: quiet) }
+
+    func showHistory(keeping talk: Bool = false) {
+        if !talk {
+            ledger.close()
+            ledger.arrived()
+            talkFromHome = false
+        }
         atHistory = true
         underHistory = false
         atHome = false
@@ -974,6 +1001,13 @@ final class Workspace {
     }
     func loadHistory(older: Bool = false) async { await ledger.load(from: server, older: older) }
     func visitPast(_ path: String) async throws { try await open(path, fromHistory: true) }
+    /// Opens a note Claude named in what it said, by its title or its path.
+    func visitPast(named target: String) async throws {
+        guard let entry = entries.first(where: { $0.title.caseInsensitiveCompare(target) == .orderedSame || $0.path == target }) else {
+            throw Problem("No note matches “\(target)”.")
+        }
+        try await visitPast(entry.path)
+    }
     /// Takes back what a request changed, then reads the notes again: some of them have just changed.
     func takeBack(_ entry: Past) async {
         guard await ledger.takeBack(entry, on: server) else { return }

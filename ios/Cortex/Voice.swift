@@ -208,6 +208,11 @@ enum Assistant {
         var changed: [String]?
         var undo: Bool?
         var cancelled: Bool?
+        /// The conversation the request is part of in the computer's record.
+        /// Nil from a computer that keeps none.
+        var thread: String?
+        /// The request's entry in that record.
+        var entry: String?
     }
 }
 
@@ -329,7 +334,8 @@ struct ServerVoice: VoiceHost {
         // A phone that was only paired captures to the journal: the computer
         // carries out requests for a person it can name.
         guard server.person else { return false }
-        let status: Status = try await server.call("assistant_status")
+        // It answers at once: a computer that has gone quiet is not waited on for long before the words are kept.
+        let status: Status = try await server.call("assistant_status", timeout: 6)
         return status.available
     }
 
@@ -343,7 +349,8 @@ struct ServerVoice: VoiceHost {
     }
 
     func follow(_ id: String, after: Int) async throws -> Assistant.Progress {
-        try await server.call("assistant_poll", ["id": id, "after": after])
+        // It answers at once: a computer that has gone quiet is known to have within seconds.
+        try await server.call("assistant_poll", ["id": id, "after": after], timeout: 6)
     }
 
     func stop(_ id: String) async throws { try await server.send("assistant_cancel", ["id": id]) }
@@ -404,6 +411,14 @@ final class Voice {
         var request: String?
         /// An answer to read: it stays until it is closed.
         var stays = false
+        /// The conversation this answer is part of, to open whole, and its
+        /// own entry in the record.
+        var talk: String?
+        var entry: String?
+        /// What Claude said and what it asked back, as it gave them: the title
+        /// and the detail above are the same words set for a card.
+        var said: String?
+        var asked: String?
     }
     enum Phase: Equatable {
         case idle
@@ -466,7 +481,7 @@ final class Voice {
     /// What is said now goes to the assistant: the card says so.
     private(set) var assisted = false
     /// The request the assistant is working on.
-    @ObservationIgnored private var request: String?
+    private var request: String?
     /// The conversation with the assistant: gone on with by a follow-up for a
     /// while, and at once when it asked something.
     @ObservationIgnored private var chat: (session: String?, at: Date, asking: Bool)?
@@ -478,6 +493,8 @@ final class Voice {
         let entry: String
         /// What was asked then, to say what is being gone on with.
         let asked: String
+        /// The conversation it is part of, as the record names it.
+        var thread: String
         /// The words in a line's length.
         var line: String {
             let words = asked.split(whereSeparator: \.isWhitespace).joined(separator: " ")
@@ -488,6 +505,103 @@ final class Voice {
     private(set) var following: Following?
     /// What is said next is Claude's whatever its first word is: an answer, or more of an earlier request.
     var directed: Bool { answering || following != nil }
+    /// The conversation whose page is on screen. What goes on with it is shown
+    /// there, as its next turn, and not on a card over it.
+    @ObservationIgnored var reading: String?
+    /// A request that goes on with a conversation and is shown on that
+    /// conversation's page, not on a card: one sent or said under the page, or
+    /// one kept on the phone and sent since. It is over when the page has read
+    /// what came of it, when a card takes it over, or when anything new is begun.
+    struct Reply: Equatable {
+        /// The conversation, when it is known: one sent later only knows the request it follows.
+        var thread: String?
+        /// The request in the record it goes on with.
+        var follows: String?
+        let words: String
+    }
+    private(set) var reply: Reply?
+    /// A reply Claude never had, kept for the page it was typed on with why,
+    /// so the words are still there to send again. It waits until that page
+    /// takes it, however long that is.
+    struct Returned: Equatable {
+        let words: String
+        let why: String?
+        /// Claude never had them. False when the computer lost track of a
+        /// request it had taken, and may or may not have answered it.
+        var unsent = true
+    }
+    private(set) var returned: [String: Returned] = [:]
+    /// The page has put the words back in its box.
+    func restored(in thread: String) { returned[thread] = nil }
+    /// The computer has stopped answering while Claude had a reply. It may still be working.
+    private(set) var lost = false
+    /// The reply as its conversation's page shows it.
+    struct Live: Equatable {
+        var words: String
+        /// What Claude is doing with it, most recent last.
+        var steps: [String] = []
+        /// The computer has it, so it can be stopped.
+        var stoppable = false
+        /// The computer cannot be reached to ask how it is going.
+        var lost = false
+        var ended = false
+        /// Its entry in the record once it has ended, and what it came to,
+        /// for the page to show until it has read that entry.
+        var entry: String?
+        var said: String?
+        var question: String?
+        var failed = false
+    }
+    /// The reply in hand for the conversation `thread`, whose requests in the
+    /// record are `turns`. Nil when there is none.
+    func turn(in thread: String, of turns: [String] = []) -> Live? {
+        // An answer that waits out of sight is this conversation's when the computer
+        // says so, whatever sent it.
+        if away, case .result(let outcome) = phase {
+            let mine = outcome.talk == thread || reply?.thread == thread || outcome.entry.map(turns.contains) == true
+            guard mine else { return nil }
+            return Live(words: reply?.words ?? outcome.heard ?? "", ended: true, entry: outcome.entry,
+                        said: outcome.said ?? [outcome.title, outcome.detail].compactMap { $0 }.joined(separator: " "),
+                        question: outcome.asked, failed: outcome.tone == .problem)
+        }
+        guard let reply, reply.thread == thread || reply.follows.map(turns.contains) == true else { return nil }
+        switch phase {
+        case .writing, .working: return Live(words: reply.words)
+        case .asking(_, let steps):
+            return Live(words: reply.words, steps: steps, stoppable: request != nil && steps != ["Stopping"], lost: lost)
+        default: return nil
+        }
+    }
+    /// Nothing is in hand, so something can be sent. A reply whose computer has
+    /// stopped answering holds nothing up: it is let go of for what comes next.
+    var free: Bool {
+        switch phase {
+        case .idle, .result: true
+        case .asking: lost
+        default: false
+        }
+    }
+
+    /// Claude has a request in hand, so another must wait: said where a reply would be typed.
+    var engaged: Bool {
+        if case .asking = phase { !lost } else { false }
+    }
+
+    /// Lets go of a reply whose computer has stopped answering, so that the
+    /// phone is not held up for it. Claude is not stopped: whatever it makes
+    /// of it is in the record when the computer is back.
+    func stopWaiting() { letGo() }
+
+    private func letGo() {
+        guard lost, case .asking = phase else { return }
+        turn += 1
+        request = nil
+        reply = nil
+        lost = false
+        away = false
+        closing = nil
+        phase = .idle
+    }
     @ObservationIgnored var now: () -> Date = { .now }
     /// Between two looks at what the assistant has done.
     @ObservationIgnored var between: () async -> Void = { try? await Task.sleep(for: .milliseconds(700)) }
@@ -568,6 +682,7 @@ final class Voice {
 
     /// The capture button: opens the microphone, or ends the recording.
     func press() async {
+        letGo()
         switch phase {
         case .listening: await finish()
         case .opening: cancel()
@@ -577,14 +692,27 @@ final class Voice {
         case .asking: away = false
         // An answer to something sent from the outbox waits here to be read.
         case .result where away: reveal()
-        case .idle, .result: await start()
+        case .idle, .result:
+            afresh()
+            await start()
         }
+    }
+
+    /// Before a new capture, from the button, a hold of it or a widget: it begins
+    /// something new, whatever was being gone on with. More of a conversation
+    /// that Claude never got goes back to its page, and what was attached to it
+    /// is not carried into the new capture.
+    func afresh() {
+        letGo()
+        if following != nil, case .result = phase, !away { cancel() }
+        following = nil
     }
 
     /// A new capture, spoken. What was attached to one that failed stays with it.
     func start() async {
         ear.drop()
         turn += 1
+        reply = nil
         // In this order: giving a correction up starts the old result's count again.
         fixing = nil
         closing = nil
@@ -739,6 +867,7 @@ final class Voice {
     /// caught is used.
     func write(because why: String? = nil) {
         turn += 1
+        reply = nil
         ear.drop()
         banked = []
         fixing = nil
@@ -751,14 +880,96 @@ final class Voice {
 
     /// Goes on with a request from the record: the keyboard opens, and what
     /// is typed or said next goes to Claude in that request's conversation.
-    func goOn(with entry: String, asked: String) {
+    func goOn(with entry: String, asked: String, in thread: String? = nil, draft words: String = "") {
+        letGo()
         // One request at a time: the one being worked on is shown instead.
         if case .asking = phase { away = false; return }
         guard !busy else { return }
         away = false
         compose()
         // With no computer there is nothing to go on with, and the card says so.
-        if phase == .writing { following = Following(entry: entry, asked: asked) }
+        guard phase == .writing else { return }
+        following = Following(entry: entry, asked: asked, thread: thread ?? entry)
+        draft = words
+    }
+
+    /// Goes on with a request from the record by voice: the microphone opens,
+    /// and what is said goes to Claude in that request's conversation.
+    func sayOn(with entry: String, asked: String, in thread: String? = nil) async {
+        letGo()
+        if case .asking = phase { away = false; return }
+        guard !busy else { return }
+        away = false
+        following = Following(entry: entry, asked: asked, thread: thread ?? entry)
+        await start()
+        // With no computer there is nothing to go on with, and the card says so.
+        if bound == nil { following = nil }
+    }
+
+    /// Sends what was typed under a conversation, from its page. No card comes
+    /// up over the page: the request is the conversation's next turn there, and
+    /// so is what comes of it. What Claude never gets is handed back to the
+    /// page (`returned`), and what cannot be sent yet is kept to send later.
+    /// False when something else is in hand and nothing was taken.
+    @discardableResult func reply(_ words: String, to entry: String, asked: String, in thread: String) async -> Bool {
+        guard begin(words, to: entry, asked: asked, in: thread) else { return false }
+        await saveTyped()
+        return true
+    }
+
+    /// The same, for a button: it says at once whether the words were taken.
+    func send(_ words: String, to entry: String, asked: String, in thread: String) -> Bool {
+        guard begin(words, to: entry, asked: asked, in: thread) else { return false }
+        Task { await saveTyped() }
+        return true
+    }
+
+    private func begin(_ words: String, to entry: String, asked: String, in thread: String) -> Bool {
+        guard free, !words.trimmed.isEmpty else { return false }
+        letGo()
+        // Whatever was last talked about elsewhere, this goes on with the request it names.
+        chat = nil
+        compose()
+        guard phase == .writing else { return false }
+        attachments = []
+        following = Following(entry: entry, asked: asked, thread: thread)
+        reply = Reply(thread: thread, follows: entry, words: Capture(words).text)
+        returned[thread] = nil
+        away = true
+        draft = words
+        return true
+    }
+
+    /// A reply Claude does not have goes back to the page it came from, with
+    /// why: its words wait there to be sent again. True when that page is on
+    /// screen and shows it; otherwise a card says so too. One with something
+    /// attached is the card's, which can hold what is attached.
+    private func handBack(_ why: String?) -> Bool {
+        guard let reply, let thread = reply.thread, attachments.isEmpty else { return false }
+        returned[thread] = Returned(words: reply.words, why: why)
+        guard thread == reading else { return false }
+        turn += 1
+        self.reply = nil
+        following = nil
+        request = nil
+        draft = ""
+        closing = nil
+        away = false
+        phase = .idle
+        return true
+    }
+
+    /// The page that showed a reply has what came of it: nothing waits to be read.
+    func seen() {
+        guard away, case .result = phase else { return }
+        turn += 1
+        // The page's box is where it is gone on with, or a question on it answered. The
+        // capture button begins something new, and is not taken for more of this.
+        chat = nil
+        reply = nil
+        away = false
+        closing = nil
+        phase = .idle
     }
 
     /// A new capture, typed from the start: what a widget's keyboard opens.
@@ -766,6 +977,7 @@ final class Voice {
     func compose() {
         ear.drop()
         turn += 1
+        reply = nil
         fixing = nil
         closing = nil
         banked = []
@@ -832,6 +1044,12 @@ final class Voice {
         turn += 1
         let mine = turn
         closing = nil
+        // Sent from the card: the same words do not also wait for the conversation's page.
+        // Said or typed, they are what goes back to it if the card is put away unsent.
+        if let following {
+            returned[following.thread] = nil
+            draft = words
+        }
         if detached { return hold(Held(text: words, plain: plain), heard: words) }
         let waiting = attachments.filter { $0.path == nil }
         if !waiting.isEmpty {
@@ -856,10 +1074,14 @@ final class Voice {
             guard mine == turn else { return }
             // The computer could not be asked whether the assistant is there: it is asked when this is sent.
             if able == nil, later != nil { return hold(Held(text: words, plain: plain), heard: words) }
-            if able == true { return await ask(Capture.asked(words), with: attached, model: model, on: host) }
+            // More of a conversation is said to Claude already: a sentence that begins with its name keeps it.
+            if able == true { return await ask(following == nil ? Capture.asked(words) : words, with: attached, model: model, on: host) }
         }
         // More of a conversation is no line for the journal: without Claude it is kept in hand.
         if following != nil {
+            let why = assistant() == nil ? "The assistant is switched off on this phone. Turn it on under More options."
+                : "The assistant is not on that computer."
+            if handBack(why) { return }
             return show(Outcome(tone: .problem, title: "Claude isn’t there to go on",
                                 detail: assistant() == nil ? "The assistant is switched off on this phone. Turn it on under More options."
                                     : "The assistant is not on that computer.",
@@ -876,6 +1098,12 @@ final class Voice {
         turn += 1
         let mine = turn
         closing = nil
+        // Said under the page of the conversation it goes on with: it is shown there.
+        if let following, following.thread == reading {
+            reply = Reply(thread: following.thread, follows: following.entry, words: words)
+            away = true
+        }
+        lost = false
         phase = .asking(heard: words, steps: [])
         // A request named from the record is gone on with, whatever was last talked about.
         let talk = following == nil ? chat.flatMap { now().timeIntervalSince($0.at) < Assistant.sameTalk ? $0 : nil } : nil
@@ -899,7 +1127,12 @@ final class Voice {
             if let lost = error as? Unreached, later != nil {
                 return hold(Held(text: words, unsure: !lost.unsent), heard: words)
             }
-            return show(unanswered(error.localizedDescription, line))
+            if handBack(error.localizedDescription) { return }
+            var refused = unanswered(error.localizedDescription, line)
+            // More of a conversation is no line for the journal: the card can send it again,
+            // with what is attached, and putting the card away gives the words back to the page.
+            if following != nil { refused.action = .keep(words) }
+            return show(refused)
         }
         // Closed while it was being started: it is not left running.
         guard mine == turn else {
@@ -918,9 +1151,13 @@ final class Voice {
     /// out of sight, and what comes of it waits behind the capture button to
     /// be read: nothing comes up over what the person is doing now.
     /// `settled` is told whether the assistant saw it through.
-    func adopt(_ id: String, words: String, line: Capture, session: String?, on host: VoiceHost, settled: @escaping (Bool) -> Void) {
+    func adopt(_ id: String, words: String, line: Capture, session: String?, follows: String? = nil, on host: VoiceHost,
+               settled: @escaping (Bool) -> Void) {
         guard phase == .idle else { return }
         turn += 1
+        // A reply that waited goes on with a conversation: its page shows it as it would one just sent.
+        reply = follows.map { Reply(follows: $0, words: line.text) }
+        lost = false
         closing = nil
         desk = host
         detached = false
@@ -938,7 +1175,7 @@ final class Voice {
 
     /// Shows what the assistant is doing with a request until it is done.
     private func follow(_ id: String, words: String, line: Capture, session: String?, on host: VoiceHost, turn mine: Int) async {
-        var after = 0, session = session, steps: [String] = [], misses = 0
+        var after = 0, session = session, steps: [String] = [], misses = 0, reached = now()
         while true {
             await between()
             guard mine == turn else { return }
@@ -946,25 +1183,56 @@ final class Voice {
             do {
                 got = try await host.follow(id, after: after)
                 misses = 0
+                reached = now()
+                lost = false
             } catch {
                 guard mine == turn else { return }
                 misses += 1
                 // A dropped connection is tried again; a request the computer has forgotten is not.
-                let forgotten = error.localizedDescription.localizedCaseInsensitiveContains("no longer known")
-                if misses > 20 || forgotten {
-                    request = nil
-                    chat = nil
-                    // The computer went out of reach with the outbox's request: the outbox
-                    // still has it, and takes it up again when the computer is back.
-                    if queued != nil, !forgotten {
-                        queued = nil
-                        away = false
-                        phase = .idle
-                        return
-                    }
-                    return conclude(unanswered(error.localizedDescription, line), done: false)
+                // One that was started again has: it knows none of what it was doing, and
+                // says so to this phone as a vault that has switched under it.
+                let said = error.localizedDescription
+                let forgotten = said.localizedCaseInsensitiveContains("no longer known") || said.localizedCaseInsensitiveContains("switched vaults")
+                // Out of reach: said after twenty seconds of silence, or as many refused connections.
+                // One miss is not silence: the first look after the app was put aside may well fail.
+                let gone = error.away && (misses > 20 || (misses > 1 && now().timeIntervalSince(reached) > 20))
+                // One shown on its conversation's page is not called a failure for being out of
+                // reach: Claude may well still be working. The page says the computer cannot be
+                // reached, and it is looked for again, less often, for as long as the request stands.
+                if reply != nil, queued == nil, gone {
+                    lost = true
+                    await wait(3)
+                    guard mine == turn else { return }
+                    continue
                 }
-                continue
+                guard forgotten || misses > 20 || (queued != nil && gone) else { continue }
+                request = nil
+                chat = nil
+                // The computer went out of reach with the outbox's request: the outbox
+                // still has it, and takes it up again when the computer is back.
+                if queued != nil, !forgotten {
+                    queued = nil
+                    reply = nil
+                    away = false
+                    phase = .idle
+                    return
+                }
+                // What it came to, if anything, is in the record, and is read from there.
+                await changed()
+                guard mine == turn else { return }
+                // More of a conversation is no line for the journal, and no card comes up for
+                // it: the words go back to its page, to be sent again if no answer is there.
+                if queued == nil, let reply, let thread = reply.thread {
+                    let why = forgotten ? "Your computer lost track of this." : said
+                    returned[thread] = Returned(words: reply.words, why: why + " If no answer to it is above, send it again.", unsent: false)
+                    turn += 1
+                    self.reply = nil
+                    lost = false
+                    away = false
+                    phase = .idle
+                    return
+                }
+                return conclude(unanswered(said, line), done: false)
             }
             guard mine == turn else { return }
             after = got.next
@@ -976,16 +1244,21 @@ final class Voice {
                     steps.append(text)
                     phase = .asking(heard: words, steps: Array(steps.suffix(4)))
                 case "done":
-                    request = nil
                     // Whatever it wrote is there whether or not anyone is still looking.
                     await changed()
+                    // Still the computer's until here: a Stop pressed meanwhile is a stop of a
+                    // request that has ended, and not words to hand back as never sent.
+                    if request == id { request = nil }
                     guard mine == turn else { return }
                     if event.error == true {
                         chat = nil
-                        return conclude(unanswered(event.say ?? "The assistant could not finish.", line), done: false)
+                        var failed = unanswered(event.say ?? "The assistant could not finish.", line)
+                        failed.entry = event.entry
+                        failed.talk = event.thread
+                        return conclude(failed, done: false, recorded: true)
                     }
                     chat = event.cancelled == true ? nil : (session, now(), event.question?.isEmpty == false)
-                    return conclude(answered(event, to: words, request: id), done: true)
+                    return conclude(answered(event, to: words, request: id), done: true, recorded: true)
                 default: break
                 }
             }
@@ -994,24 +1267,56 @@ final class Voice {
 
     /// What a request came to. The outbox is told how its own ended, and the
     /// result of one nobody was watching waits out of sight until it is asked for.
-    private func conclude(_ outcome: Outcome, done: Bool) {
+    /// One that was begun on a conversation's page and is in the computer's
+    /// record (`recorded`) is read on that page. No card comes up for it, over
+    /// that page or over wherever the person has gone since: it waits behind
+    /// the capture button, as an answer to something sent from the outbox does.
+    private func conclude(_ outcome: Outcome, done: Bool, recorded: Bool = false) {
+        lost = false
+        // Out of sight, or with its conversation's page up, it is the page's to show. A card
+        // brought up to watch it over anything else keeps what it was watching.
+        if recorded, queued == nil, let reply, away || (reply.thread != nil && reply.thread == reading) {
+            show(outcome)
+            self.reply = reply
+            away = true
+            return
+        }
         guard let settled = queued else { return show(outcome) }
         queued = nil
+        // A reply from the outbox that the computer lost track of: its page shows it
+        // waiting, with why and Send again. No result waits behind the capture button
+        // for it, which would hold up the outbox it is sent again from.
+        if !done, !recorded, reply != nil {
+            turn += 1
+            reply = nil
+            away = false
+            closing = nil
+            phase = .idle
+            return settled(false)
+        }
         var outcome = outcome
         if !done {
             // The outbox saves the words: there is nothing left to choose.
             outcome.action = nil
-            outcome.detail = [outcome.detail, "What you captured is kept as a line of the note."].compactMap { $0 }.joined(separator: " ")
+            // More of a conversation is no line for the journal: it waits to be sent again.
+            if reply == nil {
+                outcome.detail = [outcome.detail, "What you captured is kept as a line of the note."].compactMap { $0 }.joined(separator: " ")
+            }
         }
         let unseen = away
+        // A reply Claude took and could not finish is in the record, on its conversation's
+        // page, as that: the outbox has nothing left of it to send or to show.
+        let over = done || (recorded && reply != nil)
         show(outcome)
         away = unseen
-        settled(done)
+        settled(over)
     }
 
     /// Brings an answer that waited out of sight into it.
     private func reveal() {
         away = false
+        // A card has it now, and what is done from the card is the card's.
+        reply = nil
         // A question is as fresh as the moment it is read.
         if chat?.asking == true { chat?.at = now() }
     }
@@ -1029,8 +1334,21 @@ final class Voice {
             held.answer = talk.asking
         }
         do { try later?(held) } catch {
+            if handBack(error.localizedDescription) { return }
             return show(Outcome(tone: .problem, title: "That couldn’t be kept", detail: error.localizedDescription,
                                 heard: heard, action: held.samples.isEmpty ? .keep(held.text, plain: held.plain) : nil))
+        }
+        // Sent from a conversation's page: it is shown there, waiting, and no card says so over it.
+        if reply != nil, held.samples.isEmpty {
+            turn += 1
+            reply = nil
+            following = nil
+            attachments = []
+            draft = ""
+            chat?.asking = false
+            away = false
+            phase = .idle
+            return
         }
         // On the phone now: nothing is left in hand.
         attachments = []
@@ -1057,6 +1375,10 @@ final class Voice {
         let wrote = event.changed?.isEmpty == false
         var outcome = Outcome(tone: question == nil ? .done : .info, title: "Done", heard: words.isEmpty ? nil : words)
         outcome.stays = true
+        outcome.talk = event.thread
+        outcome.entry = event.entry
+        outcome.said = say.isEmpty ? nil : say
+        outcome.asked = question
         outcome.note = event.note
         outcome.request = event.undo == true ? id : nil
         if event.cancelled == true {
@@ -1091,8 +1413,17 @@ final class Voice {
 
     /// Stops the assistant. What it had written stays, and is shown with its Undo.
     func stop() {
+        // A reply the computer does not have yet is given up, and its words go back
+        // to the page: if it arrives after all, it is stopped there (`ask`).
+        if request == nil, let reply, reply.thread == reading, queued == nil, !free, handBack(nil) { return }
+        // The computer cannot be told to stop: the phone stops waiting for it.
+        if lost {
+            if let id = request, let host = bound { Task { try? await host.stop(id) } }
+            return letGo()
+        }
         guard case .asking(let heard, _) = phase, let id = request, let host = bound else { return }
-        away = false
+        // One shown on its conversation's page is stopped there.
+        if reply == nil { away = false }
         phase = .asking(heard: heard, steps: ["Stopping"])
         Task { try? await host.stop(id) }
     }
@@ -1244,10 +1575,23 @@ final class Voice {
         if case .asking = phase { away = true } else if !away { cancel() }
     }
 
+    /// The card hands over to the page of the conversation it was part of. From
+    /// there its box goes on with it, and the capture button begins something new.
+    func handOver() {
+        cancel()
+        chat = nil
+    }
+
     /// Closes the card and gives up whatever was under way.
     func cancel() {
+        // Words to go on with a conversation that Claude never got go back to its page:
+        // typed on the card, or refused with something attached.
+        if let following, !draft.trimmed.isEmpty, returned[following.thread] == nil {
+            returned[following.thread] = Returned(words: draft.trimmed, why: nil)
+        }
         turn += 1
         away = false
+        lost = false
         ear.drop()
         // A request the assistant is on is stopped: what it had written stays.
         if let id = request, let host = bound { Task { try? await host.stop(id) } }
@@ -1258,6 +1602,7 @@ final class Voice {
         // A question that is closed is not waiting for its answer any more.
         chat?.asking = false
         following = nil
+        reply = nil
         banked = []
         attachments = []
         draft = ""
@@ -1271,6 +1616,7 @@ final class Voice {
     private func show(_ outcome: Outcome) {
         // An answer that was worked on out of sight comes back into it.
         away = false
+        reply = nil
         phase = .result(outcome)
         linger(outcome)
     }

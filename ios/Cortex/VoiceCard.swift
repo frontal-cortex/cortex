@@ -327,8 +327,11 @@ struct VoiceStage: View {
         // The computer names the model it is running on as its first step.
         let named = steps.first { $0.hasPrefix("Asking ") }
         let doing = steps.filter { $0 != named }
-        return column(.busy, named ?? "Asking Claude",
-                      doing.isEmpty ? "This can take a minute. It carries on if you put this away or leave the app." : nil, roomy, latest: true) {
+        // A reply whose computer has stopped answering is not shown as work going on.
+        let lost = voice.lost
+        return column(.busy, lost ? "Your computer can’t be reached" : named ?? "Asking Claude",
+                      lost ? "Claude may still be working on this. What it comes to is in the conversation when your computer is back."
+                        : doing.isEmpty ? "This can take a minute. It carries on if you put this away or leave the app." : nil, roomy, latest: true) {
             VStack(spacing: roomy ? 14 : 10) {
                 if !heard.isEmpty { quote(heard, roomy) }
                 if !doing.isEmpty {
@@ -346,7 +349,7 @@ struct VoiceStage: View {
             }
         } actions: {
             // What it has written by then is kept, and shown with its Undo.
-            Button("Stop") { voice.stop() }
+            Button(lost ? "Stop waiting" : "Stop") { if lost { voice.stopWaiting() } else { voice.stop() } }
                 .buttonStyle(CardButton(.secondary, wide: !sheet)).keyboardShortcut(.cancelAction)
                 .disabled(steps == ["Stopping"])
             // It goes on out of sight, and the answer comes back here.
@@ -391,6 +394,18 @@ struct VoiceStage: View {
                     .buttonStyle(.plain).disabled(outcome.capture == nil)
                     .accessibilityLabel("Heard: \(heard)")
                     .accessibilityHint(outcome.capture == nil ? "" : "Corrects a word that was heard wrong")
+                }
+                if let talk = outcome.talk {
+                    // Everything asked and answered before this, with a place to type what comes next.
+                    Button {
+                        voice.handOver()
+                        book.showTalk(talk)
+                    } label: {
+                        Label("Open the conversation", systemImage: "text.bubble").font(.subheadline.weight(.semibold)).foregroundStyle(theme.link)
+                            .frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Shows everything asked and answered in it, and lets you go on by typing")
                 }
             } actions: {
                 if outcome.typeable {
@@ -674,7 +689,10 @@ final class Reach: NSObject, UIGestureRecognizerDelegate {
             voice.held = true
             active = true
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            Task { await voice.start() }
+            Task {
+                voice.afresh()
+                await voice.start()
+            }
         case .changed:
             guard active else { return }
             let under = pick()

@@ -136,6 +136,8 @@ struct Desk: View {
                             Editor(draft: draft, wide: wide)
                         } else if voicing {
                             VoiceStage(sheet: false).transition(.opacity)
+                        } else if book.atTalk, let thread = book.ledger.thread {
+                            Conversation(thread: thread, wide: wide, lift: stacked ? 0 : lift).id(thread)
                         } else if book.atHistory {
                             History(wide: wide, lift: stacked ? 0 : lift)
                         } else if book.atCalendar {
@@ -205,6 +207,8 @@ struct Desk: View {
         // Left while Claude is working, the request shows in the Dynamic Island
         // and on the Lock Screen, and the app goes on following it.
         .onChange(of: voice.phase) { _, phase in errands.follow(phase) }
+        // What is said to go on with the conversation on screen is shown in it.
+        .onChange(of: book.atTalk ? book.ledger.thread : nil, initial: true) { _, thread in voice.reading = thread }
         .task { errands.stopped = { voice.stop() } }
         // Opened from a widget, a control or a shortcut, straight into a capture.
         .onOpenURL { door.open($0) }
@@ -316,12 +320,12 @@ struct Desk: View {
         // Already listening: the microphone is not closed by asking for it again.
         case (_, .listening), (_, .opening), (.type, .paused), (.type, .writing), (.type, .working): return
         case (.photo, .paused), (.photo, .working): return
-        case (.type, .idle): voice.compose()
-        case (.type, .result) where !voice.away: voice.compose()
+        case (.type, .idle): voice.afresh(); voice.compose()
+        case (.type, .result) where !voice.away: voice.afresh(); voice.compose()
         // A photo goes with what is typed: the text field opens, and the camera over it.
         case (.photo, .writing): voice.wants = picture
-        case (.photo, .idle): compose(with: picture)
-        case (.photo, .result) where !voice.away: compose(with: picture)
+        case (.photo, .idle): voice.afresh(); compose(with: picture)
+        case (.photo, .result) where !voice.away: voice.afresh(); compose(with: picture)
         // Claude is working, or has answered: that is shown, as the button would show it.
         default: await voice.press()
         }

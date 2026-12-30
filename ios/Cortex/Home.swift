@@ -7,6 +7,7 @@ struct Home: View {
     let wide: Bool
     var lift: CGFloat = 0
     @Environment(Workspace.self) var book
+    @Environment(Voice.self) private var voice
     @Environment(\.cortex) var theme
     @State private var adding = false
     @State private var returning = false
@@ -33,7 +34,11 @@ struct Home: View {
         .background(theme.panel)
         .buttonStyle(.plain)
         // The notes were read again, here or after a change on the computer.
-        .task(id: book.revision) { await book.loadAgenda() }
+        .task(id: book.revision) {
+            await book.loadAgenda()
+            // The latest conversation with Claude has a row here.
+            if book.server != nil, !book.offline { await book.loadHistory() }
+        }
         .sheet(isPresented: $adding) { NewTask() }
         .alert(question, isPresented: Binding(get: { book.consent != nil }, set: { if !$0 { book.consent = nil } }),
                presenting: book.consent) { asked in
@@ -78,6 +83,12 @@ struct Home: View {
             }.padding(.top, 12)
         }
         if let done = book.undo, !book.offline { finished(done) }
+        // A conversation that was spoken in today, or that has waited on an answer for
+        // less than a week, comes before the rest of the list.
+        let talk = Talk.gather(book.ledger.entries).first
+        let age = talk?.latest.date.map { Date.now.timeIntervalSince($0) } ?? .infinity
+        let pressing = age < 86_400 || (talk?.latest.asks != nil && age < 7 * 86_400)
+        if let talk, pressing { withClaude(talk) }
         if let problem = book.agendaProblem {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Your tasks couldn’t be read. " + problem).font(.subheadline).foregroundStyle(theme.muted)
@@ -100,6 +111,7 @@ struct Home: View {
             if agenda.crowded { link("See remaining deadlines") { book.allTasks = true } }
         }
         if let agenda { postponed(agenda) }
+        if let talk, !pressing { withClaude(talk) }
         let notes = book.recentNotes(omit: fresh ? nil : first?.path ?? resume?.path)
         if !notes.isEmpty {
             Text("Recent notes").font(.headline).foregroundStyle(theme.muted)
@@ -314,6 +326,51 @@ struct Home: View {
             Text(title).font(.headline).padding(.top, 20).padding(.bottom, 2).accessibilityAddTraits(.isHeader)
             ForEach(items) { row($0, in: agenda) }
         }
+    }
+
+    // MARK: Claude
+
+    /// The conversation last spoken in, to read again or go on with, and the way to the rest.
+    @ViewBuilder private func withClaude(_ talk: Talk) -> some View {
+        let latest = talk.latest
+        let asked = latest.asks.map(Past.plain)
+        // Words to go on with it that Claude never answered wait in its box: said here, where
+        // the phone goes when its computer is started again under a reply.
+        let waiting = voice.returned[talk.id] != nil || book.ledger.unsent[talk.id] != nil
+        HStack(alignment: .firstTextBaseline) {
+            Text("With Claude").font(.headline).foregroundStyle(theme.muted).accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            Button { book.showHistory() } label: {
+                HStack(spacing: 4) {
+                    Text("All conversations")
+                    Image(systemName: "chevron.right").font(.caption2)
+                }.font(.subheadline).foregroundStyle(theme.muted).frame(minHeight: 44).contentShape(Rectangle())
+            }
+        }.padding(.top, 20)
+        Button { book.showTalk(talk.id, fromHome: true) } label: {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: asked == nil ? "text.bubble" : "questionmark.bubble").font(.footnote).foregroundStyle(theme.accent)
+                    .frame(width: 34, height: 34)
+                    .background(theme.accent.opacity(0.11), in: RoundedRectangle(cornerRadius: 9))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(talk.subject).lineLimit(2).multilineTextAlignment(.leading)
+                    if let said = latest.preview {
+                        // A question it is waiting on is said as one.
+                        Text(said).font(.subheadline).foregroundStyle(asked == nil ? theme.muted : theme.ink).lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                    }
+                    if waiting {
+                        Label("Your reply was not answered. It is in the box to send again.", systemImage: "exclamationmark.circle")
+                            .font(.footnote).foregroundStyle(theme.late).multilineTextAlignment(.leading)
+                    }
+                    Text(([asked == nil ? nil : "Claude asked", talk.length, latest.date?.formatted(.relative(presentation: .named))] as [String?])
+                        .compactMap { $0 }.joined(separator: " · "))
+                        .font(.footnote).foregroundStyle(theme.muted).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }.padding(.vertical, 6).frame(minHeight: 48).contentShape(Rectangle())
+        }
+        .accessibilityHint("Opens the conversation, to read all of it or go on with it")
     }
 
     // MARK: Notes

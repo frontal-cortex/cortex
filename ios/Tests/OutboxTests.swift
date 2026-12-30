@@ -494,6 +494,47 @@ final class OutboxTests: XCTestCase {
         XCTAssertTrue(desk.lines.isEmpty)
     }
 
+    func testAReplyTheComputerWillNotTakeWaitsToBeSentAgainAndIsNoLineOfTheNote() async throws {
+        let outbox = box(), desk = Desk()
+        // It begins with the assistant's name, and is said to it already: the name stays.
+        let item = try outbox.add(Held(text: "Claude is wrong about the 9th", model: "opus", follows: "r1766934000000", made: noon), place: nil, vault: nil)
+        // The computer refuses it: the request it went on with is gone from the record.
+        desk.failing["ask"] = [Problem("That request is no longer in the record.", status: 400)]
+        await outbox.flush(to: desk, place: nil)
+        XCTAssertEqual(outbox.items.first?.stuck, "That request is no longer in the record.")
+        XCTAssertEqual(outbox.items.first?.route, item.route)
+        XCTAssertTrue(desk.lines.isEmpty)
+        // It waits for the person, and is not asked again by itself.
+        await outbox.flush(to: desk, place: nil)
+        XCTAssertTrue(desk.asked.isEmpty)
+        // Sent again, it goes, and as it was said.
+        outbox.retry(item.id)
+        await outbox.flush(to: desk, place: nil)
+        XCTAssertEqual(desk.asked.first?.text, "Claude is wrong about the 9th")
+        XCTAssertEqual(desk.asked.first?.follows, "r1766934000000")
+        // Claude does not see it through: it waits again, with nothing written to the note.
+        outbox.settle(item.id, done: false)
+        XCTAssertNotNil(outbox.items.first?.stuck)
+        XCTAssertNil(outbox.items.first?.request)
+        XCTAssertEqual(outbox.items.first?.held, true)
+        await outbox.flush(to: desk, place: nil)
+        XCTAssertTrue(desk.lines.isEmpty)
+        // No assistant on that computer: the same.
+        outbox.retry(item.id)
+        desk.able = false
+        await outbox.flush(to: desk, place: nil)
+        XCTAssertEqual(outbox.items.first?.stuck, "The assistant is not on that computer.")
+        XCTAssertTrue(desk.lines.isEmpty)
+        outbox.discard(item.id)
+        XCTAssertTrue(outbox.items.isEmpty)
+    }
+
+    func testWhatWaitedIsShownAsItWasSaid() {
+        let sent = Outbox.belated(at: "14:02", on: "2026-12-27") + "Yes, the second one"
+        XCTAssertEqual(Outbox.unbelated(sent), "Yes, the second one")
+        XCTAssertEqual(Outbox.unbelated("(This was said in passing) Yes"), "(This was said in passing) Yes")
+    }
+
     // ── From the capture card ───────────────────────────────────────────────
 
     private func rig(assistant: String? = nil) -> (Voice, Silent, Desk, () -> [Held]) {

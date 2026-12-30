@@ -51,6 +51,11 @@ private final class Computer: VoiceHost {
     var stopped: [String] = []
     var reverted: [String] = []
     var stuckUndo: String?
+    /// The computer no longer knows the request it is asked about.
+    var forgetting = false
+    var forgot = "That request is no longer known."
+    /// What goes wrong when it is asked how a request is going is its refusal, not its silence.
+    var denying = false
 
     func helper() async throws -> Bool { able }
     func ask(_ request: Assistant.Request) async throws -> String {
@@ -59,9 +64,11 @@ private final class Computer: VoiceHost {
         return "a\(asked.count)"
     }
     func follow(_ id: String, after: Int) async throws -> Assistant.Progress {
+        if forgetting { throw Problem(forgot) }
         if dropping > 0 {
             dropping -= 1
-            throw Problem("The request timed out.")
+            if denying { throw Problem("You are not signed in there any more.") }
+            throw Unreached(cause: Problem("The request timed out."), unsent: false)
         }
         if script.isEmpty {
             // Nothing new, until it is stopped.
@@ -868,6 +875,450 @@ final class VoiceTests: XCTestCase {
         XCTAssertEqual(plain.following?.entry, "r7")
     }
 
+    func testAReplyTypedUnderAConversationIsCarriedOutOnItsPage() async {
+        let (voice, _, computer) = assisted()
+        // The conversation's page is up.
+        voice.reading = "r1"
+        computer.script = [[Assistant.Event(kind: "step", text: "Reading notes/flights.md")], [done("From Madrid the cheapest is 380.", changed: ["notes/flights.md"], undo: true)]]
+        var steps: [[String]] = []
+        voice.between = {
+            if let turn = voice.turn(in: "r1") { steps.append(turn.steps) }
+            // No card comes up over the page at any point.
+            XCTAssertFalse(voice.open)
+            await Task.yield()
+        }
+        await voice.reply(" And from Madrid? ", to: "r3", asked: "And in March?", in: "r1")
+        // The computer is told which request it goes on with.
+        XCTAssertEqual(computer.asked.map(\.text), ["And from Madrid?"])
+        XCTAssertEqual(computer.asked[0].follows, "r3")
+        XCTAssertEqual(steps.last, ["Reading notes/flights.md"])
+        // What came of it waits out of sight: the page reads it from the record.
+        XCTAssertFalse(voice.open)
+        XCTAssertFalse(voice.busy)
+        XCTAssertEqual(outcome(voice).title, "From Madrid the cheapest is 380.")
+        let turn = voice.turn(in: "r1")
+        XCTAssertEqual(turn?.words, "And from Madrid?")
+        XCTAssertEqual(turn?.ended, true)
+        XCTAssertNil(voice.turn(in: "r9"))
+        // Read there, nothing is left behind the capture button.
+        voice.seen()
+        XCTAssertEqual(voice.phase, .idle)
+        XCTAssertNil(voice.turn(in: "r1"))
+        XCTAssertNil(voice.following)
+        // The capture button begins something new.
+        voice.between = { await Task.yield() }
+        computer.script = [[done("Done.")]]
+        await voice.press()
+        await voice.finish()
+        XCTAssertNil(computer.asked[1].follows)
+    }
+
+    func testAReplyWhosePageWasLeftWaitsBehindTheCaptureButton() async {
+        let (voice, _, computer) = assisted()
+        voice.reading = "r1"
+        computer.script = [[Assistant.Event(kind: "step", text: "Reading notes/flights.md")],
+                           [Assistant.Event(kind: "done", error: false, say: "In March, 350.", thread: "r1", entry: "r4")]]
+        // The page is left while Claude works: a note it touched is opened.
+        voice.between = {
+            if voice.turn(in: "r1")?.steps.isEmpty == false { voice.reading = nil }
+            await Task.yield()
+        }
+        await voice.reply("And in March?", to: "r1", asked: "Find flights", in: "r1")
+        // No card comes up over the note. The answer waits, and the page shows it when it is come back to.
+        XCTAssertFalse(voice.open)
+        let turn = voice.turn(in: "r1")
+        XCTAssertEqual(turn?.ended, true)
+        XCTAssertEqual(turn?.entry, "r4")
+        XCTAssertEqual(turn?.said, "In March, 350.")
+        // The capture button brings it up, with the way to its conversation.
+        await voice.press()
+        XCTAssertTrue(voice.open)
+        XCTAssertEqual(outcome(voice).title, "In March, 350.")
+        XCTAssertEqual(outcome(voice).talk, "r1")
+        XCTAssertNil(voice.turn(in: "r1"))
+        // Seen means nothing to a card that is up.
+        voice.seen()
+        XCTAssertEqual(outcome(voice).title, "In March, 350.")
+    }
+
+    func testAReplyIsNotTakenWhileClaudeHasAnotherRequestAndItsWordsAreNotLost() async {
+        let (voice, _, computer) = assisted()
+        voice.reading = "r1"
+        // Claude is working on something else, out of sight.
+        voice.adopt("a1", words: "Find flights", line: Capture("Find flights"), session: nil, on: computer) { _ in }
+        XCTAssertFalse(voice.free)
+        XCTAssertFalse(voice.send("And in March?", to: "r1", asked: "Find flights", in: "r1"))
+        let taken = await voice.reply("And in March?", to: "r1", asked: "Find flights", in: "r1")
+        XCTAssertFalse(taken)
+        XCTAssertTrue(computer.asked.isEmpty)
+        XCTAssertNil(voice.turn(in: "r1"))
+        voice.cancel()
+        // The computer turns it down: nothing comes up, and the words go back to the page with why.
+        computer.turnedAway = "The assistant is busy with another request."
+        let sent = await voice.reply("And in May?", to: "r3", asked: "And in March?", in: "r1")
+        XCTAssertTrue(sent)
+        XCTAssertFalse(voice.open)
+        XCTAssertEqual(voice.phase, .idle)
+        XCTAssertEqual(voice.returned["r1"], Voice.Returned(words: "And in May?", why: "The assistant is busy with another request."))
+        XCTAssertNil(voice.turn(in: "r1"))
+        XCTAssertNil(voice.following)
+        // They wait for the page however long it takes, through whatever else is done meanwhile.
+        voice.cancel()
+        XCTAssertNotNil(voice.returned["r1"])
+        voice.restored(in: "r1")
+        XCTAssertNil(voice.returned["r1"])
+        // Stopped before the computer has it: given up, and the words are back too.
+        computer.turnedAway = nil
+        XCTAssertTrue(voice.send("And in June?", to: "r3", asked: "And in March?", in: "r1"))
+        XCTAssertEqual(voice.turn(in: "r1")?.stoppable, false)
+        voice.stop()
+        XCTAssertEqual(voice.phase, .idle)
+        XCTAssertEqual(voice.returned["r1"], Voice.Returned(words: "And in June?", why: nil))
+        voice.restored(in: "r1")
+        // Turned down after the page was left: a card says so, and the words still wait for the page.
+        computer.turnedAway = "The assistant is busy with another request."
+        XCTAssertTrue(voice.send("And in July?", to: "r3", asked: "And in March?", in: "r1"))
+        voice.reading = nil
+        while !voice.open { await Task.yield() }
+        XCTAssertEqual(outcome(voice).tone, .problem)
+        XCTAssertEqual(voice.returned["r1"]?.words, "And in July?")
+        // Words typed on the card to go on with a conversation come back to its page when the card is put away.
+        voice.cancel()
+        voice.restored(in: "r1")
+        voice.goOn(with: "r3", asked: "And in March?", in: "r1", draft: "And in August")
+        voice.draft = "And in August, from Madrid"
+        voice.cancel()
+        XCTAssertEqual(voice.returned["r1"], Voice.Returned(words: "And in August, from Madrid", why: nil))
+    }
+
+    func testARefusedReplyWithSomethingAttachedCanBeSentAgainAndItsWordsAreNotLost() async {
+        let (voice, _, computer) = assisted()
+        voice.reading = "r1"
+        // The paperclip under a conversation: its card takes the words, and a photo is added.
+        voice.goOn(with: "r3", asked: "And in March?", in: "r1", draft: "Claude is wrong about the 9th, see this")
+        voice.add(Attachment(name: "Photo.jpg", data: Data([1])))
+        computer.turnedAway = "The assistant is busy with another request."
+        await voice.saveTyped()
+        // The card holds the photo, so the card says it was refused, and can send it again.
+        XCTAssertTrue(voice.open)
+        XCTAssertEqual(outcome(voice).tone, .problem)
+        XCTAssertEqual(outcome(voice).action?.label, "Try again")
+        XCTAssertTrue(voice.returned.isEmpty)
+        computer.turnedAway = nil
+        computer.script = [[done("Noted, the 10th.")]]
+        await voice.perform(outcome(voice).action!)
+        // It goes on with the same request, with the photo, and as it was said: Claude's name is not taken off it.
+        XCTAssertEqual(computer.asked.last?.follows, "r3")
+        XCTAssertEqual(computer.asked.last?.text, "Claude is wrong about the 9th, see this")
+        XCTAssertEqual(computer.asked.last?.attached.count, 1)
+        XCTAssertEqual(computer.files.count, 1, "and the photo is not sent a second time")
+        voice.seen()
+        voice.cancel()
+        // Refused, and the card put away instead: the words are back on the page.
+        voice.goOn(with: "r3", asked: "And in March?", in: "r1", draft: "And this one")
+        voice.add(Attachment(name: "Photo.jpg", data: Data([1])))
+        computer.turnedAway = "The assistant is busy with another request."
+        await voice.saveTyped()
+        voice.cancel()
+        XCTAssertEqual(voice.returned["r1"], Voice.Returned(words: "And this one", why: nil))
+        voice.restored(in: "r1")
+        // Refused with the page left, the card and the page both have the words. Sent from the card, they do not wait for the page too.
+        XCTAssertTrue(voice.send("And in July?", to: "r3", asked: "And in March?", in: "r1"))
+        voice.reading = nil
+        while !voice.open { await Task.yield() }
+        XCTAssertEqual(voice.returned["r1"]?.words, "And in July?")
+        computer.turnedAway = nil
+        computer.script = [[done("In July, 500.")]]
+        await voice.perform(outcome(voice).action!)
+        XCTAssertNil(voice.returned["r1"])
+        XCTAssertEqual(computer.asked.last?.text, "And in July?")
+    }
+
+    func testWhatIsDoneFromTheCardAfterAReplyIsTheCards() async {
+        let (voice, _, computer) = assisted()
+        voice.reading = "r1"
+        computer.script = [[Assistant.Event(kind: "step", text: "Reading notes/flights.md")],
+                           [Assistant.Event(kind: "done", error: false, say: "In March, 350.", question: "Shall I book it?", thread: "r1", entry: "r4")]]
+        voice.between = {
+            if voice.turn(in: "r1")?.steps.isEmpty == false { voice.reading = nil }
+            await Task.yield()
+        }
+        await voice.reply("And in March?", to: "r1", asked: "Find flights", in: "r1")
+        // What it came to is held as Claude gave it, for the page to show until the record is read.
+        XCTAssertEqual(voice.turn(in: "r1")?.said, "In March, 350.")
+        XCTAssertEqual(voice.turn(in: "r1")?.question, "Shall I book it?")
+        // The answer is brought up from the capture button and answered from the card.
+        voice.between = { await Task.yield() }
+        await voice.press()
+        XCTAssertNil(voice.reply)
+        computer.says = Transcript(text: "Yes, book it", speech: true)
+        computer.script = [[done("Booked.")]]
+        await voice.perform(.speak("Answer"))
+        await voice.finish()
+        // That answer is the card's: it is shown on it, and is not the old reply's.
+        XCTAssertTrue(voice.open)
+        XCTAssertEqual(outcome(voice).title, "Booked.")
+        XCTAssertNil(voice.turn(in: "r1"))
+        voice.cancel()
+        // A card brought up to watch a reply being worked on keeps the answer it was watching.
+        computer.script = [[Assistant.Event(kind: "step", text: "Reading notes/flights.md")], [done("In April, 300.")]]
+        var raised = false
+        voice.reading = "r1"
+        voice.between = {
+            if !raised, voice.turn(in: "r1")?.steps.isEmpty == false {
+                raised = true
+                voice.reading = nil
+                await voice.press()
+            }
+            await Task.yield()
+        }
+        await voice.reply("And in April?", to: "r4", asked: "And in March?", in: "r1")
+        XCTAssertTrue(voice.open)
+        XCTAssertEqual(outcome(voice).title, "In April, 300.")
+        XCTAssertNil(voice.reply)
+    }
+
+    func testAReplyWhoseComputerDropsOutOfReachIsNotCalledAFailure() async {
+        let (voice, _, computer) = assisted()
+        voice.reading = "r1"
+        voice.wait = { _ in await Task.yield() }
+        var changed = 0
+        voice.changed = { changed += 1 }
+        computer.dropping = 30
+        computer.script = [[Assistant.Event(kind: "done", error: false, say: "In March, 350.", thread: "r1", entry: "r4")]]
+        var wasLost = false
+        voice.between = {
+            if voice.turn(in: "r1")?.lost == true {
+                wasLost = true
+                // Nothing comes up, and it is still the conversation's turn in hand.
+                XCTAssertFalse(voice.open)
+            }
+            await Task.yield()
+        }
+        await voice.reply("And in March?", to: "r1", asked: "Find flights", in: "r1")
+        // The page said the computer could not be reached, and the answer came when it could.
+        XCTAssertTrue(wasLost)
+        XCTAssertEqual(voice.turn(in: "r1")?.said, "In March, 350.")
+        XCTAssertEqual(voice.turn(in: "r1")?.lost, false)
+        voice.seen()
+        // A computer that no longer knows the request: the record says what came of it, and nothing is put up.
+        computer.turnedAway = nil
+        computer.forgetting = true
+        await voice.reply("And in May?", to: "r4", asked: "And in March?", in: "r1")
+        XCTAssertEqual(voice.phase, .idle)
+        XCTAssertFalse(voice.open)
+        XCTAssertNil(voice.turn(in: "r1"))
+        XCTAssertGreaterThan(changed, 1)
+        // It was most likely restarted under it: the words are back to send again, and are not called unsent.
+        XCTAssertEqual(voice.returned["r1"]?.words, "And in May?")
+        XCTAssertEqual(voice.returned["r1"]?.unsent, false)
+    }
+
+    func testAReplyWhoseComputerStaysOutOfReachHoldsNothingUp() async {
+        let (voice, _, computer) = assisted()
+        voice.reading = "r1"
+        voice.wait = { _ in await Task.yield() }
+        computer.dropping = .max
+        // Out of reach for good: it is waited for, and the phone is free for something else meanwhile.
+        var freed = false
+        voice.between = {
+            if voice.turn(in: "r1")?.lost == true, !freed {
+                freed = true
+                XCTAssertTrue(voice.free)
+                // The page stops waiting for it. Claude is not told to stop.
+                voice.stopWaiting()
+            }
+            await Task.yield()
+        }
+        await voice.reply("And in March?", to: "r1", asked: "Find flights", in: "r1")
+        XCTAssertTrue(freed)
+        XCTAssertEqual(voice.phase, .idle)
+        XCTAssertNil(voice.turn(in: "r1"))
+        XCTAssertFalse(voice.open)
+        await Task.yield()
+        XCTAssertTrue(computer.stopped.isEmpty)
+        // The capture button begins a new capture over one that is lost, and the old one is not looked for again.
+        var pressed = false
+        voice.between = {
+            if voice.turn(in: "r1")?.lost == true, !pressed {
+                pressed = true
+                computer.dropping = 0
+                await voice.press()
+            }
+            await Task.yield()
+        }
+        computer.dropping = .max
+        await voice.reply("And in April?", to: "r1", asked: "Find flights", in: "r1")
+        XCTAssertTrue(pressed)
+        XCTAssertEqual(voice.phase, .listening)
+        XCTAssertNil(voice.turn(in: "r1"))
+        XCTAssertTrue(voice.open)
+        voice.cancel()
+        // And so does another reply, from this page or any other.
+        var sent = false
+        computer.script = [[Assistant.Event(kind: "done", error: false, say: "In May, 420.", thread: "r1", entry: "r6")]]
+        voice.between = {
+            if voice.turn(in: "r1")?.lost == true, !sent {
+                sent = true
+                computer.dropping = 0
+                XCTAssertTrue(voice.send("And in May?", to: "r1", asked: "Find flights", in: "r1"))
+            }
+            await Task.yield()
+        }
+        computer.dropping = .max
+        await voice.reply("And in April?", to: "r1", asked: "Find flights", in: "r1")
+        while voice.turn(in: "r1")?.ended != true { await Task.yield() }
+        XCTAssertEqual(voice.turn(in: "r1")?.words, "And in May?")
+        XCTAssertEqual(voice.turn(in: "r1")?.said, "In May, 420.")
+        voice.seen()
+        // A computer that answers, and refuses, is not one that cannot be reached: that is said as what it is.
+        computer.denying = true
+        computer.dropping = 30
+        voice.between = { await Task.yield() }
+        await voice.reply("And in June?", to: "r1", asked: "Find flights", in: "r1")
+        // No card, and no line for the journal: the words are back on the page with what the computer said.
+        XCTAssertEqual(voice.phase, .idle)
+        XCTAssertFalse(voice.open)
+        XCTAssertEqual(voice.returned["r1"], Voice.Returned(words: "And in June?", why: "You are not signed in there any more. If no answer to it is above, send it again.", unsent: false))
+        voice.restored(in: "r1")
+        // A computer that was started again under it says the vault has switched: it has lost track of the request.
+        computer.denying = false
+        computer.dropping = 0
+        computer.forgetting = true
+        computer.forgot = "The desktop switched vaults. Refresh before making changes."
+        await voice.reply("And in July?", to: "r1", asked: "Find flights", in: "r1")
+        XCTAssertEqual(voice.phase, .idle)
+        XCTAssertEqual(voice.returned["r1"]?.words, "And in July?")
+        XCTAssertEqual(voice.returned["r1"]?.why, "Your computer lost track of this. If no answer to it is above, send it again.")
+        voice.restored(in: "r1")
+        // The same for a reply the outbox sent: it is handed back to the outbox, to show on its page with
+        // Send again, and nothing waits behind the capture button to hold the outbox up.
+        var settled: Bool?
+        voice.adopt("a9", words: "And in August?", line: Capture("And in August?"), session: nil, follows: "r1", on: computer) { settled = $0 }
+        while settled == nil { await Task.yield() }
+        XCTAssertEqual(settled, false)
+        XCTAssertEqual(voice.phase, .idle)
+        XCTAssertFalse(voice.away)
+        XCTAssertNil(voice.turn(in: "r1", of: ["r1"]))
+    }
+
+    func testANewCaptureOverARefusedReplyBeginsSomethingNewAndGivesTheReplyBack() async {
+        let (voice, _, computer) = assisted()
+        voice.reading = "r1"
+        // A reply with a photo, refused: its card is up.
+        voice.goOn(with: "r3", asked: "And in March?", in: "r1", draft: "See this one")
+        voice.add(Attachment(name: "Photo.jpg", data: Data([1])))
+        computer.turnedAway = "The assistant is busy with another request."
+        await voice.saveTyped()
+        XCTAssertEqual(outcome(voice).tone, .problem)
+        XCTAssertNotNil(voice.following)
+        // Something new is begun over it, by the button, a hold of it or a widget.
+        computer.turnedAway = nil
+        computer.says = Transcript(text: "What day is it", speech: true)
+        computer.script = [[done("It is Sunday.")]]
+        voice.afresh()
+        await voice.start()
+        await voice.finish()
+        // It is a request of its own, without the photo, and the reply's words are back on its page.
+        XCTAssertNil(computer.asked.last?.follows)
+        XCTAssertEqual(computer.asked.last?.text, "What day is it")
+        XCTAssertEqual(computer.asked.last?.attached, [])
+        XCTAssertEqual(voice.returned["r1"]?.words, "See this one")
+    }
+
+    func testAReplyMadeWhileTheComputerIsAwayIsKeptWithoutACard() async {
+        let (voice, _, computer) = assisted()
+        var kept: [Held] = []
+        voice.later = { kept.append($0) }
+        voice.apart = { true }
+        voice.reading = "r1"
+        await voice.reply("And in March?", to: "r3", asked: "Find flights", in: "r1")
+        // Kept to send later, going on with the same request; the page shows it waiting.
+        XCTAssertEqual(kept.map(\.text), ["And in March?"])
+        XCTAssertEqual(kept.first?.follows, "r3")
+        XCTAssertTrue(computer.asked.isEmpty)
+        XCTAssertFalse(voice.open)
+        XCTAssertEqual(voice.phase, .idle)
+        XCTAssertTrue(voice.returned.isEmpty)
+        XCTAssertNil(voice.following)
+    }
+
+    func testAnAnswerThatWaitedOutOfSightIsReadOnItsConversationsPage() async {
+        // A reply kept on the phone goes out later, from the outbox, and its answer waits behind the capture button.
+        let (voice, _, computer) = assisted()
+        computer.script = [[Assistant.Event(kind: "done", error: false, say: "Sunscreen is on the list.", thread: "r1", entry: "r9")]]
+        var settled: Bool?
+        computer.script.insert([Assistant.Event(kind: "step", text: "Writing notes/packing.md")], at: 0)
+        var shown: Voice.Live?
+        voice.between = {
+            // While Claude has it, the page of the conversation it follows shows it as its turn in hand.
+            if let turn = voice.turn(in: "r1", of: ["r1", "r5"]), !turn.ended { shown = turn }
+            XCTAssertNil(voice.turn(in: "r2", of: ["r2"]))
+            await Task.yield()
+        }
+        voice.adopt("a1", words: "Add sunscreen", line: Capture("Add sunscreen"), session: nil, follows: "r5", on: computer) { settled = $0 }
+        while settled == nil { await Task.yield() }
+        XCTAssertEqual(shown?.words, "Add sunscreen")
+        XCTAssertEqual(shown?.steps, ["Writing notes/packing.md"])
+        XCTAssertEqual(shown?.stoppable, true)
+        XCTAssertFalse(voice.open)
+        // The page of that conversation shows it, and of no other.
+        XCTAssertNil(voice.turn(in: "r2"))
+        let turn = voice.turn(in: "r1")
+        XCTAssertEqual(turn?.words, "Add sunscreen")
+        XCTAssertEqual(turn?.entry, "r9")
+        XCTAssertEqual(turn?.ended, true)
+        // Read there, it no longer waits.
+        voice.seen()
+        XCTAssertEqual(voice.phase, .idle)
+        // One Claude took and could not finish is in the record as that: the outbox is done with it,
+        // and nothing says it was kept as a line of the note.
+        settled = nil
+        voice.between = { await Task.yield() }
+        computer.script = [[Assistant.Event(kind: "done", error: true, say: "Claude Code could not be started.", thread: "r1", entry: "r10")]]
+        voice.adopt("a2", words: "And a hat", line: Capture("And a hat"), session: nil, follows: "r9", on: computer) { settled = $0 }
+        while settled == nil { await Task.yield() }
+        XCTAssertEqual(settled, true)
+        XCTAssertEqual(voice.turn(in: "r1")?.failed, true)
+        XCTAssertEqual(voice.turn(in: "r1")?.said, "The assistant could not do that Claude Code could not be started.")
+        voice.seen()
+        // One that was not a reply is still handed back to be kept as a line.
+        settled = nil
+        computer.script = [[Assistant.Event(kind: "done", error: true, say: "Claude Code could not be started.")]]
+        voice.adopt("a3", words: "Find flights", line: Capture("Find flights"), session: nil, on: computer) { settled = $0 }
+        while settled == nil { await Task.yield() }
+        XCTAssertEqual(settled, false)
+        voice.cancel()
+    }
+
+    func testAReplySaidUnderAConversationGoesToItsPageAndStopsThere() async {
+        let (voice, _, computer) = assisted()
+        voice.reading = "r1"
+        computer.says = Transcript(text: "Note the prices in dollars", speech: true)
+        // The microphone is a card, as it always is; what is said goes on with the conversation.
+        await voice.sayOn(with: "r3", asked: "And in March?", in: "r1")
+        XCTAssertEqual(voice.phase, .listening)
+        XCTAssertTrue(voice.open)
+        XCTAssertEqual(voice.following?.thread, "r1")
+        var stopped = false
+        voice.between = {
+            if !stopped, voice.turn(in: "r1") != nil {
+                // Claude has it: the card is gone, and it is stopped from the page.
+                XCTAssertFalse(voice.open)
+                stopped = true
+                voice.stop()
+                XCTAssertFalse(voice.open)
+            }
+            await Task.yield()
+        }
+        await voice.finish()
+        XCTAssertEqual(computer.asked[0].follows, "r3")
+        XCTAssertEqual(computer.asked[0].text, "Note the prices in dollars")
+        XCTAssertEqual(computer.stopped, ["a1"])
+        XCTAssertFalse(voice.open)
+        XCTAssertEqual(voice.turn(in: "r1")?.ended, true)
+    }
+
     func testAClosedQuestionIsNotWaitingForItsAnswer() async {
         let (voice, _, computer) = assisted()
         computer.script = [[done("I can log that.", question: "How much did the rice weigh?")]]
@@ -880,6 +1331,73 @@ final class VoiceTests: XCTestCase {
         await voice.finish()
         XCTAssertEqual(computer.asked.count, 1)
         XCTAssertEqual(computer.lines.map(\.text), ["The garden needs water"])
+    }
+
+    func testAQuestionReadOnItsConversationsPageIsNotWaitingForTheNextCapture() async {
+        let (voice, _, computer) = assisted()
+        voice.reading = "r1"
+        computer.script = [[Assistant.Event(kind: "session", id: "abc-123")],
+                           [Assistant.Event(kind: "done", error: false, say: "Both leave before noon.", question: "The cheaper one, or the earlier?", thread: "r1", entry: "r4")]]
+        await voice.reply("Which would you pick?", to: "r1", asked: "Find flights", in: "r1")
+        XCTAssertEqual(voice.turn(in: "r1")?.question, "The cheaper one, or the earlier?")
+        // Read on the page, where its box is the place to answer it.
+        voice.seen()
+        XCTAssertFalse(voice.answering)
+        // The capture button begins something new: a note is a note, and is not said to Claude as the answer.
+        voice.reading = nil
+        computer.says = Transcript(text: "Note that the plumber comes at four", speech: true)
+        await voice.press()
+        await voice.finish()
+        XCTAssertEqual(computer.asked.count, 1)
+        XCTAssertEqual(computer.lines.map(\.text), ["The plumber comes at four"])
+        voice.cancel()
+        // And a request made next is not more of the conversation that was read.
+        computer.says = Transcript(text: "What day is it", speech: true)
+        computer.script = [[done("It is Sunday.")]]
+        await voice.press()
+        await voice.finish()
+        XCTAssertEqual(computer.asked.count, 2)
+        XCTAssertNil(computer.asked[1].session)
+        XCTAssertNil(computer.asked[1].follows)
+    }
+
+    func testStopPressedAsAnAnswerArrivesDoesNotHandItsWordsBackAsUnsent() async {
+        let (voice, _, computer) = assisted()
+        voice.reading = "r1"
+        computer.script = [[Assistant.Event(kind: "done", error: false, say: "In March, 350.", thread: "r1", entry: "r4")]]
+        // The answer has come, and the notes are being read again: Stop is pressed in that moment.
+        voice.changed = { voice.stop() }
+        await voice.reply("And in March?", to: "r1", asked: "Find flights", in: "r1")
+        XCTAssertTrue(voice.returned.isEmpty)
+        XCTAssertEqual(voice.turn(in: "r1")?.said, "In March, 350.")
+        voice.changed = {}
+        voice.seen()
+        // A card that hands over to its conversation's page leaves nothing for the capture button to go on with.
+        computer.script = [[Assistant.Event(kind: "session", id: "abc-123")], [done("It is Sunday.")]]
+        voice.reading = nil
+        await voice.start()
+        await voice.finish()
+        voice.handOver()
+        computer.says = Transcript(text: "And tomorrow", speech: true)
+        computer.script = [[done("Monday.")]]
+        await voice.press()
+        await voice.finish()
+        XCTAssertNil(computer.asked.last?.session)
+    }
+
+    func testAReplySaidAndRefusedGoesBackToItsPageWhenTheCardIsPutAway() async {
+        let (voice, _, computer) = assisted()
+        voice.reading = "r1"
+        // Said from the page's microphone, to a computer whose assistant has gone.
+        computer.able = false
+        computer.says = Transcript(text: "The earlier one please", speech: true)
+        await voice.sayOn(with: "r3", asked: "And in March?", in: "r1")
+        await voice.finish()
+        XCTAssertTrue(computer.asked.isEmpty)
+        XCTAssertTrue(computer.lines.isEmpty, "more of a conversation is no line for the journal")
+        // On the page, or on a card that is then put away: the words are in the box either way.
+        if voice.open { voice.cancel() }
+        XCTAssertEqual(voice.returned["r1"]?.words, "The earlier one please")
     }
 
     func testCallingItByNameIsNotPartOfTheRequest() async {

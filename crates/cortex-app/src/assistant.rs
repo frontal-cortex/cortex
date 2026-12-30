@@ -303,7 +303,7 @@ fn begin(ctx: &Arc<AppCtx>, principal: &str, a: Start, claude: impl FnOnce() -> 
         // Written down before the client is told it ended, so the entry is
         // there by the time anyone can ask for it.
         let entry = keep(&ctx, &root, asked, &text, &images, model, &ending, &job, earlier.thread.as_deref());
-        job.push(ending.event(entry.as_deref(), &job));
+        job.push(ending.event(entry.as_deref(), earlier.thread.as_deref(), &job));
         job.done.store(true, Ordering::SeqCst);
     });
     Ok(json!({"id": id}))
@@ -383,8 +383,9 @@ struct Ending {
 
 impl Ending {
     /// The last event a client reads: as it always was, and with it the id of
-    /// the request's entry in the history.
-    fn event(&self, entry: Option<&str>, job: &Job) -> Value {
+    /// the request's entry in the history and of the conversation that entry
+    /// is part of (its own, when it went on with nothing).
+    fn event(&self, entry: Option<&str>, thread: Option<&str>, job: &Job) -> Value {
         let mut event = match self.outcome {
             Outcome::Failed => json!({"kind": "done", "error": true, "say": self.say}),
             Outcome::Stopped => json!({"kind": "done", "error": false, "cancelled": true, "say": self.say, "changed": self.work.changed}),
@@ -400,6 +401,7 @@ impl Ending {
         };
         if let Some(entry) = entry {
             event["entry"] = json!(entry);
+            event["thread"] = json!(thread.unwrap_or(entry));
         }
         event
     }
@@ -999,6 +1001,9 @@ pub struct Page {
     /// The `next` of the page before, for the one after it.
     #[serde(default)]
     pub before: Option<String>,
+    /// Only the requests of this conversation, named by the request that began it.
+    #[serde(default)]
+    pub thread: Option<String>,
 }
 
 /// Past requests, newest first: what was asked, how each ended, what it
@@ -1015,7 +1020,20 @@ pub fn history(ctx: &AppCtx, principal: &str, a: Page) -> Result<Value> {
         let _held = ctx.assistant.history.lock().unwrap();
         history::load(&root)
     };
-    let (page, next) = history::page(&all, a.limit.unwrap_or(history::USUAL), a.before.as_deref());
+    // How long each conversation is and what began it, as far as the record goes back.
+    let mut talks: std::collections::HashMap<&str, (usize, &str)> = std::collections::HashMap::new();
+    for entry in &all {
+        talks.entry(entry.conversation()).or_insert((0, entry.text.as_str())).0 += 1;
+    }
+    let one: Vec<history::Entry>;
+    let listed = match a.thread.as_deref() {
+        Some(thread) => {
+            one = history::conversation(&all, thread).into_iter().cloned().collect();
+            &one
+        }
+        None => &all,
+    };
+    let (page, next) = history::page(listed, a.limit.unwrap_or(history::USUAL), a.before.as_deref());
     let entries: Vec<Value> = page
         .into_iter()
         .map(|entry| {
@@ -1023,6 +1041,11 @@ pub fn history(ctx: &AppCtx, principal: &str, a: Page) -> Result<Value> {
             shown["undo"] = json!(entry.can_undo());
             // Always there, so a client can tell a computer that goes on with requests from one that does not.
             shown["thread"] = json!(entry.conversation());
+            if let Some((turns, began)) = talks.get(entry.conversation()) {
+                shown["turns"] = json!(turns);
+                // Enough of it to name the conversation by: it is sent with every one of its requests.
+                shown["began"] = json!(began.chars().take(200).collect::<String>());
+            }
             shown
         })
         .collect();
@@ -1264,7 +1287,7 @@ printf '%s\n' '{"type":"result","is_error":false,"structured_output":{"say":"Her
         }
 
         fn history(&self) -> Vec<Value> {
-            history(&self.ctx, "owner", Page { limit: None, before: None }).unwrap()["entries"].as_array().unwrap().clone()
+            history(&self.ctx, "owner", Page { limit: None, before: None, thread: None }).unwrap()["entries"].as_array().unwrap().clone()
         }
 
         fn undo(&self, id: &str) -> Result<Value> {
@@ -1310,6 +1333,7 @@ printf '%s\n' '{"type":"result","is_error":false,"structured_output":{"say":"Her
         assert_eq!(all.len(), 1);
         let entry = &all[0];
         assert_eq!(done["entry"], entry["id"], "the last event names the entry");
+        assert_eq!(done["thread"], entry["id"], "and the conversation it began");
         assert!(entry["text"].as_str().unwrap().starts_with("Find me flights\n"));
         assert_eq!(entry["outcome"], "done");
         assert_eq!(entry["say"], "Here it is.");
@@ -1340,10 +1364,10 @@ printf '%s\n' '{"type":"result","is_error":false,"structured_output":{"say":"Her
         assert_ne!(all[0]["id"], all[1]["id"]);
 
         // A page at a time.
-        let first = history(&vault.ctx, "owner", Page { limit: Some(1), before: None }).unwrap();
+        let first = history(&vault.ctx, "owner", Page { limit: Some(1), before: None, thread: None }).unwrap();
         assert_eq!(first["entries"].as_array().unwrap().len(), 1);
         assert_eq!(first["next"], all[0]["id"]);
-        let second = history(&vault.ctx, "owner", Page { limit: Some(1), before: first["next"].as_str().map(str::to_string) }).unwrap();
+        let second = history(&vault.ctx, "owner", Page { limit: Some(1), before: first["next"].as_str().map(str::to_string), thread: None }).unwrap();
         assert_eq!(second["entries"][0]["id"], all[1]["id"]);
         assert_eq!(second["next"], Value::Null);
 
@@ -1351,7 +1375,7 @@ printf '%s\n' '{"type":"result","is_error":false,"structured_output":{"say":"Her
         assert!(vault.root().join(history::FILE).is_file());
         assert!(vault.clean());
         // A device that is only paired is not shown what was asked.
-        assert!(history(&vault.ctx, "paired", Page { limit: None, before: None }).is_err());
+        assert!(history(&vault.ctx, "paired", Page { limit: None, before: None, thread: None }).is_err());
     }
 
     #[cfg(unix)]
@@ -1531,6 +1555,7 @@ printf '%s\n' '{"type":"result","is_error":false,"structured_output":{"say":"Her
         let entries = vault.history();
         let named = |id: &str| entries.iter().find(|e| e["id"] == id).unwrap().clone();
         let follow = named(done["entry"].as_str().unwrap());
+        assert_eq!(done["thread"], first_id.as_str(), "the last event names the conversation gone on with");
         assert_eq!((follow["thread"].as_str(), follow["session"].as_str()), (Some(first_id.as_str()), Some("00000000-0000-4000-8000-000000000001")));
         // Every entry names its conversation: its own id when it went on with nothing.
         assert_eq!(named(&first_id)["thread"], first_id.as_str());
@@ -1542,6 +1567,17 @@ printf '%s\n' '{"type":"result","is_error":false,"structured_output":{"say":"Her
         // A follow-up a client makes with the conversation in hand is the same conversation too.
         vault.end(&vault.start("Thanks", Some("00000000-0000-4000-8000-000000000001"), None).unwrap());
         assert_eq!(vault.history()[0]["thread"], first_id.as_str());
+        // A conversation is listed by itself, newest first, and each entry says how long it is and what began it.
+        let one = history(&vault.ctx, "owner", Page { limit: None, before: None, thread: Some(first_id.clone()) }).unwrap();
+        let asked: Vec<&str> = one["entries"].as_array().unwrap().iter().map(|e| e["text"].as_str().unwrap()).collect();
+        assert_eq!(asked, ["Thanks", "And in March?", "And from Madrid?", "Find flights to Houston"]);
+        assert!(one["entries"].as_array().unwrap().iter().all(|e| e["turns"] == 4 && e["began"] == "Find flights to Houston"));
+        let apart = named(other["entry"].as_str().unwrap());
+        assert_eq!((apart["turns"].as_u64(), apart["began"].as_str()), (Some(1), Some("anew: something else")));
+        let page = history(&vault.ctx, "owner", Page { limit: Some(3), before: None, thread: Some(first_id.clone()) }).unwrap();
+        let rest = history(&vault.ctx, "owner", Page { limit: Some(3), before: page["next"].as_str().map(str::to_string), thread: Some(first_id.clone()) }).unwrap();
+        assert_eq!((rest["entries"].as_array().unwrap().len(), rest["entries"][0]["text"].as_str(), rest["next"].is_null()), (1, Some("Find flights to Houston"), true));
+        assert!(history(&vault.ctx, "owner", Page { limit: None, before: None, thread: Some("nope".into()) }).unwrap()["entries"].as_array().unwrap().is_empty());
         // A request that is not in the record is refused, and so is anything that is not a conversation's name.
         assert!(vault.start("Hello", None, Some("r1")).unwrap_err().to_string().contains("no longer in the record"));
         assert!(vault.start("Hello", Some("--model"), None).is_err());

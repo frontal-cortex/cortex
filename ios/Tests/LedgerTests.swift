@@ -33,6 +33,49 @@ final class LedgerTests: XCTestCase {
         XCTAssertNil(old.after)
     }
 
+    func testRequestsThatWentOnFromOneAnotherAreOneConversation() throws {
+        // Newest first, as the computer sends them: two conversations, one of them gone on with twice.
+        let entries = try [
+            #"{"id":"r5","at":"2026-12-29T09:00:00Z","text":"And in March?","thread":"r1","turns":3,"began":"Find flights to Houston","say":"In March, 350."}"#,
+            #"{"id":"r4","at":"2026-12-28T19:00:00Z","text":"What is on today?","thread":"r4","turns":1,"began":"What is on today?"}"#,
+            #"{"id":"r2","at":"2026-12-28T18:00:00Z","text":"And from Madrid?","thread":"r1","turns":3,"began":"Find flights to Houston"}"#,
+        ].map(decode)
+        let talks = Talk.gather(entries)
+        XCTAssertEqual(talks.map(\.id), ["r1", "r4"])
+        // Named for what began it, even when that request has not been read; shown as where it has got to.
+        XCTAssertEqual(talks[0].subject, "Find flights to Houston")
+        XCTAssertEqual(talks[0].turns.map(\.id), ["r2", "r5"])
+        XCTAssertEqual(talks[0].count, 3)
+        XCTAssertEqual([talks[0].length, talks[0].since], ["3 requests", "And in March?"])
+        XCTAssertEqual(talks[0].latest.say, "In March, 350.")
+        XCTAssertEqual(talks[1].count, 1)
+        XCTAssertEqual([talks[1].length, talks[1].since], [nil, nil])
+        // Listed under the day it was last spoken in.
+        let now = ISO8601DateFormatter().date(from: "2026-12-29T12:00:00Z")!
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        XCTAssertEqual(Talk.days(entries, now: now, calendar: utc).map { [$0.title] + $0.talks.map(\.id) }, [["Today", "r1"], ["Yesterday", "r4"]])
+        // A computer that says neither is counted by what has been read, and named for the oldest of it.
+        let old = try [#"{"id":"r9","at":"2026-12-29T09:00:00Z","text":"Later","thread":"r8"}"#, #"{"id":"r8","at":"2026-12-28T09:00:00Z","text":"First","thread":"r8"}"#,
+                       #"{"id":"r7","at":"2026-12-27T09:00:00Z","text":"Before conversations were kept"}"#].map(decode)
+        let plain = Talk.gather(old)
+        XCTAssertEqual(plain.map(\.id), ["r8", "r7"])
+        XCTAssertEqual(plain[0].subject, "First")
+        XCTAssertEqual(plain[0].count, 2)
+        XCTAssertTrue(plain[0].canGoOn)
+        XCTAssertFalse(plain[1].canGoOn)
+    }
+
+    func testAConversationReadTwiceHoldsEachRequestOnceOldestFirst() throws {
+        let list = try [#"{"id":"r2","at":"2026-12-28T18:00:00Z","text":"And from Madrid?","thread":"r1","outcome":"done"}"#].map(decode)
+        let whole = try [#"{"id":"r1","at":"2026-12-28T17:00:00Z","text":"Find flights","thread":"r1"}"#,
+                         #"{"id":"r2","at":"2026-12-28T18:00:00Z","text":"And from Madrid?","thread":"r1","outcome":"undone"}"#].map(decode)
+        // What was read of the conversation itself is newer than what the list held.
+        let merged = Talk.merge(whole, list)
+        XCTAssertEqual(merged.map(\.id), ["r1", "r2"])
+        XCTAssertEqual(merged[1].outcome, "undone")
+    }
+
     func testAnEntryWithOnlyWhatNamesItIsStillRead() throws {
         let entry = try decode(#"{"id":"r2","at":"2026-12-28T15:01:45Z","later":"a key this phone does not know"}"#)
         XCTAssertEqual(entry.outcome, "done")
@@ -190,5 +233,17 @@ final class LedgerTests: XCTestCase {
         await ledger.load(from: nil)
         XCTAssertTrue(ledger.read)
         XCTAssertNil(ledger.problem)
+    }
+
+    func testWordsThatWaitedOnThePhoneAreShownAsTheyWereSaid() throws {
+        // Sent late, Claude was told when they were said. That note is not the person's words.
+        let late = Outbox.belated(at: "14:02", on: "2026-12-27")
+        let json = """
+        [{"id":"r1","at":"2026-12-27T14:10:00Z","text":"\(late)Find flights to Houston","outcome":"done","say":"Done.","thread":"r1","turns":2,"began":"\(late)Find flights to Houston"},
+         {"id":"r2","at":"2026-12-27T15:00:00Z","text":"\(late)Yes, the second one","outcome":"done","say":"Booked.","thread":"r1","turns":2,"began":"\(late)Find flights to Houston"}]
+        """
+        let entries = try JSONDecoder().decode([Past].self, from: Data(json.utf8))
+        XCTAssertEqual(entries.map(\.asked), ["Find flights to Houston", "Yes, the second one"])
+        XCTAssertEqual(Talk.gather(entries.reversed()).first?.subject, "Find flights to Houston")
     }
 }

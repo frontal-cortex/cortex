@@ -67,7 +67,7 @@ struct Carrying: ViewModifier {
         // A line landed in the vault: the note on show is read again, unless one is being written.
         outbox.landed = { if book.panel == nil { try? await book.refresh() } }
         outbox.taken = { taken in
-            voice.adopt(taken.request, words: taken.words, line: taken.line, session: taken.item.session, on: taken.host) { done in
+            voice.adopt(taken.request, words: taken.words, line: taken.line, session: taken.item.session, follows: taken.item.follows, on: taken.host) { done in
                 outbox.settle(taken.item.id, done: done)
             }
         }
