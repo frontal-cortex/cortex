@@ -28,6 +28,7 @@
 //! that one's conversation, or, when this machine no longer has it, in a new
 //! one that is first told what the record holds of the old.
 
+mod habits;
 pub mod history;
 
 use std::collections::HashMap;
@@ -44,7 +45,7 @@ use serde_json::{json, Value};
 use cortex_core::error::{AppError, Result};
 
 use crate::ctx::AppCtx;
-use history::{Change, Entry, Outcome};
+use history::{Change, Entry, Outcome, Usage};
 
 /// The longest one request may run. Research takes minutes, not hours.
 const LONGEST: Duration = Duration::from_secs(15 * 60);
@@ -85,6 +86,10 @@ struct Job {
     entry: Mutex<Option<String>>,
     /// The Claude Code conversation it is being carried out in.
     session: Mutex<Option<String>>,
+    /// What Claude Code said carrying it out took.
+    usage: Mutex<Option<Usage>>,
+    /// The folders whose form it was handed before it began.
+    primed: Mutex<Vec<String>>,
 }
 
 impl Job {
@@ -188,8 +193,9 @@ find, and write the result as a new note under notes/research/ with a clear titl
 summary at the top, a table when there are options to compare, and links to your sources. Say plainly \
 what you could not verify, and that prices and availability change.\n\
 - Something to record (food, a measurement, a habit, an expense): look for a collection or tracker in \
-the vault that fits (collections/, .cortex/schemas/) and add a row in its existing format. If none fits, \
-create a dated note under notes/log/. For food from a picture: name what you see, estimate portion, \
+the vault that fits (collections/, .cortex/schemas/) and add a row in its existing format. When Cortex has put \
+in front of the request where such things were recorded lately and in what form, go by that and write the row \
+straight away. If none fits, create a dated note under notes/log/. For food from a picture: name what you see, estimate portion, \
 calories and protein, and say how sure you are. If a weight or a detail would change the numbers a lot, \
 ask for it before recording, or record your estimate marked as an estimate and say what would improve it.\n\
 - A thought to remember: add it to today's journal note (notes/journal/{today}.md), creating it if needed.\n\
@@ -451,6 +457,8 @@ fn keep(ctx: &AppCtx, root: &Path, asked: SystemTime, text: &str, images: &[Stri
         commit,
         session: job.session.lock().unwrap().clone(),
         thread: thread.map(str::to_string),
+        usage: *job.usage.lock().unwrap(),
+        primed: job.primed.lock().unwrap().clone(),
     };
     history::append(root, &entry).ok()?;
     *last = number;
@@ -552,10 +560,23 @@ fn unsettled(refused: &[String]) -> Option<String> {
 #[allow(clippy::too_many_arguments)]
 fn run(ctx: &Arc<AppCtx>, root: &Path, exe: &Path, model: &str, prompt: &str, asked: &str, earlier: &Earlier, today: &str, job: &Arc<Job>) -> Ending {
     let mut work = Work::default();
-    // In a conversation of its own, the request comes after what the record holds of the one it goes on with.
-    let told = || match &earlier.told {
-        Some(told) => format!("{told}{prompt}"),
-        None => prompt.to_string(),
+    // In a conversation of its own, the request comes after where requests
+    // have been writing lately (so it need not find that out again), and
+    // after what the record holds of the conversation it goes on with. One
+    // that Claude Code still has was handed both when it began.
+    let told = || {
+        let record = {
+            let _held = ctx.assistant.history.lock().unwrap();
+            history::load(root)
+        };
+        let lead = habits::brief(root, &record);
+        *job.primed.lock().unwrap() = lead.as_ref().map(|(_, folders)| folders.clone()).unwrap_or_default();
+        match (lead, &earlier.told) {
+            (Some((lead, _)), Some(told)) => format!("{lead}\n{told}{prompt}"),
+            (Some((lead, _)), None) => format!("{lead}\nThe request:\n{prompt}"),
+            (None, Some(told)) => format!("{told}{prompt}"),
+            (None, None) => prompt.to_string(),
+        }
     };
     let mut ran = match &earlier.session {
         Some(session) => carry_out(ctx, root, exe, model, prompt, asked, Some(session), today, job, &mut work),
@@ -748,7 +769,10 @@ fn carry_out(ctx: &Arc<AppCtx>, root: &Path, exe: &Path, model: &str, prompt: &s
                     }
                 }
             }
-            Some("result") => reply = Some(event),
+            Some("result") => {
+                *job.usage.lock().unwrap() = usage(&event);
+                reply = Some(event);
+            }
             _ => {}
         }
     }
@@ -786,6 +810,19 @@ fn carry_out(ctx: &Arc<AppCtx>, root: &Path, exe: &Path, model: &str, prompt: &s
         !n.is_empty() && !n.split('/').any(|part| part == "..") && !n.starts_with('/') && root.join(n).is_file()
     });
     Ok(Ran::Ended(Ending { outcome: Outcome::Done, say, question, note, work: Work::default() }))
+}
+
+/// What Claude Code's last event says the run took, when it says.
+fn usage(result: &Value) -> Option<Usage> {
+    let spent = result.get("usage").filter(|u| u.is_object())?;
+    let count = |key: &str| spent[key].as_u64().unwrap_or_default();
+    Some(Usage {
+        turns: result["num_turns"].as_u64().unwrap_or_default(),
+        input: count("input_tokens"),
+        cache_write: count("cache_creation_input_tokens"),
+        cache_read: count("cache_read_input_tokens"),
+        output: count("output_tokens"),
+    })
 }
 
 /// Commit what the request changed (when the vault commits by itself), so one
@@ -1217,7 +1254,7 @@ printf '%s\n' "$request" | while IFS= read -r line; do
   esac
 done
 case "$request" in *fail*) exit 3;; esac
-printf '%s\n' '{"type":"result","is_error":false,"structured_output":{"say":"Here it is.","note":"notes/research/flights.md"}}'
+printf '%s\n' '{"type":"result","is_error":false,"num_turns":3,"usage":{"input_tokens":7,"cache_creation_input_tokens":11,"cache_read_input_tokens":13,"output_tokens":17},"structured_output":{"say":"Here it is.","note":"notes/research/flights.md"}}'
 "#;
 
     #[cfg(unix)]
@@ -1380,6 +1417,48 @@ printf '%s\n' '{"type":"result","is_error":false,"structured_output":{"say":"Her
 
     #[cfg(unix)]
     #[test]
+    fn a_new_conversation_is_handed_where_requests_keep_writing() {
+        let vault = Vault::new(true);
+        let set = |n: u32| format!(r"write collections/gym/set-{n}.md ---\ntitle: Set {n}\nreps: {n}\n---");
+        vault.ask(&set(1));
+        assert_eq!(vault.heard().0, set(1), "nothing has been done twice yet");
+        vault.ask(&set(2));
+        assert_eq!(vault.heard().0, set(2), "once is not a habit");
+
+        // Done twice, it is in front of the next conversation: the folder and the newest rows, as they are on disk.
+        vault.ask(&set(3));
+        let heard = vault.heard().0;
+        assert!(heard.starts_with("From Cortex, not from the user"), "{heard}");
+        assert!(heard.contains("<place folder=\"collections/gym/\" written-by=\"2 of the last 2 requests\">"), "{heard}");
+        assert!(heard.contains("<note path=\"collections/gym/set-2.md\">\n---\ntitle: Set 2\nreps: 2\n---\n</note>"), "{heard}");
+        assert!(heard.ends_with(&format!("\nThe request:\n{}", set(3))), "{heard}");
+        // The record, and the commit, hold the person's words and not what was put in front of them.
+        let all = vault.history();
+        assert_eq!(all[0]["text"], json!(set(3)));
+        assert_eq!(all[0]["primed"], json!(["collections/gym"]));
+        assert_eq!(all[1].get("primed"), None, "a request handed nothing says nothing");
+        assert!(vault.log()[0].starts_with("Assistant · write collections/gym/set-3.md"), "{:?}", vault.log());
+        // What it took is written down as Claude Code counted it.
+        assert_eq!(all[0]["usage"], json!({"turns": 3, "input": 7, "cache_write": 11, "cache_read": 13, "output": 17}));
+
+        // A conversation that is gone on with was handed it when it began.
+        let session = all[0]["session"].as_str().unwrap().to_string();
+        let id = vault.start(&set(4), Some(&session), None).unwrap();
+        vault.end(&id);
+        assert_eq!(vault.heard().0, set(4));
+        assert_eq!(vault.history()[0].get("primed"), None);
+
+        // Taken back, a request no longer counts: with one of three left, there is no habit.
+        let all = vault.history();
+        for entry in all.iter().take(3) {
+            vault.undo(entry["id"].as_str().unwrap()).unwrap();
+        }
+        vault.ask("What is the capital of France?");
+        assert_eq!(vault.heard().0, "What is the capital of France?");
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn an_older_request_is_taken_back_and_what_was_done_since_stays() {
         let vault = Vault::new(true);
         let first = vault.ask(&format!("{FLIGHTS}\nappend notes/plan.md Book by Friday"));
@@ -1483,6 +1562,8 @@ printf '%s\n' '{"type":"result","is_error":false,"structured_output":{"say":"Her
             commit: Some(vault.head()),
             session: None,
             thread: None,
+            usage: None,
+            primed: Vec::new(),
         };
         history::append(&vault.root(), &earlier).unwrap();
         assert!(vault.undo("r1").unwrap_err().to_string().contains("working on a request"));

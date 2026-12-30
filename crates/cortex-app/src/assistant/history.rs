@@ -65,6 +65,24 @@ pub struct Touched {
     pub change: Change,
 }
 
+/// What carrying a request out took, as Claude Code counted it: how many
+/// times the model was called, and the tokens sent to it (new, written to its
+/// cache, read back from its cache) and written by it. How long it took is
+/// already there, in when it was asked and when it ended.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Usage {
+    #[serde(default)]
+    pub turns: u64,
+    #[serde(default)]
+    pub input: u64,
+    #[serde(default)]
+    pub cache_write: u64,
+    #[serde(default)]
+    pub cache_read: u64,
+    #[serde(default)]
+    pub output: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
     pub id: String,
@@ -105,6 +123,14 @@ pub struct Entry {
     /// id. None when it began a conversation of its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread: Option<String>,
+    /// What it took. None for one written before this was kept, or that
+    /// ended before Claude Code said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<Usage>,
+    /// The folders it was handed the form of before it began (see
+    /// `super::habits`). Empty when it was handed none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub primed: Vec<String>,
 }
 
 impl Entry {
@@ -322,6 +348,8 @@ mod tests {
             commit: None,
             session: None,
             thread: None,
+            usage: None,
+            primed: Vec::new(),
         }
     }
 

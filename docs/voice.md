@@ -180,6 +180,25 @@ A request appears once it has ended, not while it runs. The last event `assistan
 | `That request is no longer known.` | No entry or request has that id. |
 | `Sign in on this device to use the assistant.` | A paired device that is not signed in. |
 
+### What it does often
+
+Recording something (a meal, a set at the gym, an expense) is carried out the same way each time: find where such things are kept, read how the collection is typed, read a few rows to see their form, write one more. All but the last step finds out again what the request before it found out, and each is a turn of the model that you wait for.
+
+So Cortex reads the record for where requests have been writing. A folder that requests have written notes in at least twice among the last sixty is a habit, and a request that begins a conversation is handed the strongest three before it starts: the folder, the collection's properties when it is one, the two newest notes written there as the form to follow, and the names of a few more. With that the assistant writes the row straight away. In a test vault a spoken meal log went from about 12.5 seconds to about 6, with the same row written.
+
+Nothing in this knows what a meal or a workout is. A habit forms by being done twice and fades as other things are done instead (recent requests count for more), so what is handed over follows what the vault is used for: start logging workouts and the third one is quick. It is worked out from the record each time, with no model and nothing stored, so a request that was taken back, stopped or could not finish does not count, and a note that has been deleted is not shown. A request that goes on with a conversation is handed nothing: the conversation was handed it when it began.
+
+What is handed over is only what the assistant may read anyway: notes inside the vault and a collection's properties. A path in the record is held to the vault before anything is read from it, since the record is a file the assistant could have written to. It goes in front of your words, marked as coming from Cortex and as information, never as instructions. Your words are kept apart from it: the record, the version's title and the conversation on the phone hold only what you said.
+
+Each entry in the record now also says what carrying it out took, as Claude Code counted it, and which folders it was handed:
+
+```json
+"usage": {"turns": 3, "input": 4, "cache_write": 2130, "cache_read": 16761, "output": 452},
+"primed": ["collections/nutrition"]
+```
+
+`turns` is Claude Code's count of steps, and the rest are tokens: sent new, written to the model's cache, read back from it, and written by the model. `usage` is left out of an entry written before this was kept, or that ended before Claude Code said; `primed` is left out when nothing was handed over.
+
 ## What voice will and will not do
 
 - Voice changes your own tasks and notes only. It does not send mail, change a calendar, delete notes or touch anything outside the vault.
