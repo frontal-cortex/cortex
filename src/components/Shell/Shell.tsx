@@ -974,11 +974,18 @@ export function Shell({
       // not read (frontmatter with a typo, say) is reported, never replaced.
       if (notes.some((n) => n.path === path)) throw e;
       const title = notes.find((n) => n.path === `collections/${name}/_index.md`)?.title || name;
-      guide = await commands.createNote(path, `${title} agent guide`, new Date().toISOString().split("T")[0]);
+      await commands.createNote(path, `${title} agent guide`, new Date().toISOString().split("T")[0]);
+      guide = await commands.readNote(path);
     }
-    // Also a guide left empty, by a start that was cut short before its headings were written.
+    // Also a guide left empty, by a start that was cut short before its
+    // headings were written. The headings go in only if the guide is still as
+    // it was read: one an agent filled in meanwhile stands as it is.
     if (!guide.body.trim()) {
-      await commands.writeNote(path, { ...guide, body: GUIDE_STARTER });
+      try {
+        await commands.writeNoteFrom(path, { ...guide, body: GUIDE_STARTER }, guide.version);
+      } catch (e) {
+        if (!(await commands.readNote(path)).body.trim()) throw e;
+      }
       await refresh();
     }
     setSelectedPath(path);
