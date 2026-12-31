@@ -496,7 +496,7 @@ export function VaultCalendarView({ at, onAt, notes, onOpen }: Props) {
                     <button
                       type="button"
                       data-entry
-                      className={styles.more}
+                      className={styles.unfold}
                       aria-expanded={whole}
                       aria-label={whole ? `Show fewer in ${g.group}` : `Show ${g.items.length - showing} more in ${g.group}`}
                       onClick={() => fold(g.key)}

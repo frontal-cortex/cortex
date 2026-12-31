@@ -542,7 +542,7 @@
 }
 
 /* Under a long group: the rest of it, or back to its first few. */
-.more {
+.unfold {
   display: block;
   width: 100%;
   padding: 6px var(--space-2);
@@ -556,10 +556,10 @@
   text-align: left;
   cursor: pointer;
 }
-.more:hover {
+.unfold:hover {
   background: var(--bg-hover);
 }
-.more:focus-visible {
+.unfold:focus-visible {
   outline: var(--focus-ring);
   outline-offset: -2px;
 }
