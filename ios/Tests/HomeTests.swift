@@ -40,6 +40,31 @@ final class HomeTests: XCTestCase {
         XCTAssertFalse(agenda([item("late", "2026-12-14"), item("now", today)]).crowded)
     }
 
+    func testHomeListsWhatIsDueAsAnInboxWithNoTaskSetApart() {
+        let queue = [item("tomorrow", "2026-12-17"), item("email", today), item("bill", "2026-12-14", 1), item("old", "2026-12-10", 4),
+                     item("draft", nil), item("later", "2026-12-20"), item("far", "2026-12-28")]
+        // Late first, most pressing of it first, then today, then tomorrow. What has no day waits in All tasks.
+        XCTAssertEqual(agenda(queue).inbox.map(\.id), ["bill", "old", "email", "tomorrow"])
+        XCTAssertEqual(agenda(queue).left, 0)
+        // A chosen focus is the first line of the same list, once.
+        XCTAssertEqual(agenda(queue, focus: "draft").inbox.map(\.id), ["draft", "bill", "old", "email", "tomorrow"])
+        XCTAssertEqual(agenda(queue, focus: "email").inbox.map(\.id), ["email", "bill", "old", "tomorrow"])
+        // Put off, a task is out of the list until it is back.
+        XCTAssertEqual(agenda(queue, hidden: ["bill": "2026-12-17"]).inbox.map(\.id), ["old", "email", "tomorrow"])
+
+        // A short list is filled out with what comes after, and never past a few.
+        XCTAssertEqual(agenda([item("email", today), item("later", "2026-12-20"), item("far", "2026-12-28"), item("farther", "2026-12-29")]).inbox.map(\.id),
+                       ["email", "later", "far"])
+        XCTAssertEqual(agenda([item("far", "2026-12-28"), item("later", "2026-12-20")]).inbox.map(\.id), ["later", "far"])
+        XCTAssertTrue(agenda([item("draft", nil)]).inbox.isEmpty)
+        XCTAssertTrue(agenda([]).inbox.isEmpty)
+
+        // More due than there is room for: the list says how many it leaves out.
+        let busy = agenda((0..<10).map { item(String($0), today) } + [item("later", "2026-12-20")])
+        XCTAssertEqual(busy.inbox.map(\.id), (0..<Agenda.room).map(String.init))
+        XCTAssertEqual(busy.left, 3)
+    }
+
     func testTomorrowCannotDisplaceLateWork() {
         let home = agenda([item("later", "2026-12-17", 1), item("late", "2026-12-10")])
         XCTAssertEqual(home.first?.id, "late")

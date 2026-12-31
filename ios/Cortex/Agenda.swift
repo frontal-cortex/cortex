@@ -64,6 +64,15 @@ struct Agenda: Equatable {
     private(set) var rows: [Commitment] = []
     /// Due or late work Home has no room for.
     private(set) var crowded = false
+    /// Home's list, as an inbox: the focus when one is chosen, then what is
+    /// late, what is due today and what is due tomorrow. A short list is
+    /// filled out with what comes after. No one task is set above the rest.
+    private(set) var inbox: [Commitment] = []
+    /// How many tasks that are late or due by tomorrow the list has no room for.
+    private(set) var left = 0
+    /// The most the list holds, and how far a short one is filled out with later work.
+    static let room = 7
+    static let few = 3
     private(set) var dueToday: [Commitment] = []
     private(set) var overdue: [Commitment] = []
     private(set) var comingUp: [Commitment] = []
@@ -118,6 +127,12 @@ struct Agenda: Equatable {
         picked = Array(picked.prefix(3))
         rows = (late + dueToday + next).filter { picked.contains($0) }
         crowded = (dueToday + late).contains { $0 != first && !picked.contains($0) }
+
+        var pressing: [Commitment] = []
+        for item in [chosen].compactMap({ $0 }) + late + dueToday + next where !pressing.contains(item) { pressing.append(item) }
+        inbox = Array(pressing.prefix(Self.room))
+        left = pressing.count - inbox.count
+        for item in later where inbox.count < Self.few && !inbox.contains(item) { inbox.append(item) }
     }
 
     /// When a task is due, as Home says it beside the title.

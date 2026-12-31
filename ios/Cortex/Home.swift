@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// The page a vault opens on: the task to do next, a few after it, and the
-/// notes last opened. The tasks are the dated checkboxes and task notes the
-/// computer finds in the vault; nothing here is kept apart from the notes.
+/// The page a vault opens on: what there is to do, as one list, then the
+/// notes last opened and the last conversation with Claude. The tasks are the
+/// dated checkboxes and task notes the computer finds in the vault; nothing
+/// here is kept apart from the notes.
 struct Home: View {
     let wide: Bool
     var lift: CGFloat = 0
@@ -67,57 +68,19 @@ struct Home: View {
 
     @ViewBuilder private var today: some View {
         let agenda = book.agenda
-        let first = agenda?.first
-        let resume = book.recentNotes(omit: nil).first
-        let clear = agenda?.isEmpty == true
-        let fresh = first == nil && (resume == nil || clear)
         heading(Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day()),
                 Agenda.greeting(hour: Calendar.current.component(.hour, from: .now)))
-        CopyLine().padding(.bottom, 12)
-        hero(agenda, first: first, resume: resume, clear: clear, fresh: fresh)
-        // Nothing is added while only the copy is on show.
-        if !fresh, !book.offline {
-            HStack(spacing: 10) {
-                quiet("Add a task", "plus") { adding = true }
-                quiet("Write a note", "square.and.pencil") { book.edit(nil) }
-            }.padding(.top, 12)
-        }
-        if let done = book.undo, !book.offline { finished(done) }
-        // A conversation that was spoken in today, or that has waited on an answer for
-        // less than a week, comes before the rest of the list.
-        let talk = Talk.gather(book.ledger.entries).first
-        let age = talk?.latest.date.map { Date.now.timeIntervalSince($0) } ?? .infinity
-        let pressing = age < 86_400 || (talk?.latest.asks != nil && age < 7 * 86_400)
-        if let talk, pressing { withClaude(talk) }
-        if let problem = book.agendaProblem {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Your tasks couldn’t be read. " + problem).font(.subheadline).foregroundStyle(theme.muted)
-                link("Try again") { Task { await book.loadAgenda() } }
-            }.padding(.top, 18)
-        }
-        if let agenda, !agenda.rows.isEmpty || agenda.count > (first == nil ? 0 : 1) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(agenda.rows.isEmpty ? (first == nil ? "No deadlines today" : "Coming up") : "Also on your list")
-                    .font(.headline).accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
-                Button { book.allTasks = true } label: {
-                    HStack(spacing: 4) {
-                        Text("All tasks")
-                        Image(systemName: "chevron.right").font(.caption2)
-                    }.font(.subheadline).foregroundStyle(theme.muted).frame(minHeight: 44).contentShape(Rectangle())
-                }
-            }.padding(.top, 20)
-            ForEach(agenda.rows) { row($0, in: agenda) }
-            if agenda.crowded { link("See remaining deadlines") { book.allTasks = true } }
-        }
+        CopyLine().padding(.bottom, 6)
+        todo(agenda)
         if let agenda { postponed(agenda) }
-        if let talk, !pressing { withClaude(talk) }
-        let notes = book.recentNotes(omit: fresh ? nil : first?.path ?? resume?.path)
+        let notes = book.recentNotes(omit: nil)
         if !notes.isEmpty {
             Text("Recent notes").font(.headline).foregroundStyle(theme.muted)
                 .padding(.top, 26).padding(.bottom, 6).accessibilityAddTraits(.isHeader)
             ForEach(notes) { note($0) }
         }
+        // The last conversation with Claude is the last thing on the page.
+        if let talk = Talk.gather(book.ledger.entries).first { withClaude(talk) }
     }
 
     private func heading(_ above: String, _ title: String) -> some View {
@@ -127,55 +90,40 @@ struct Home: View {
         }.padding(.bottom, 14)
     }
 
-    @ViewBuilder
-    private func hero(_ agenda: Agenda?, first: Commitment?, resume: Entry?, clear: Bool, fresh: Bool) -> some View {
-        let title = first?.title ?? (clear
-            ? (agenda?.postponed.isEmpty == false ? "Nothing else for today" : "You’re all caught up")
-            : resume.map(name) ?? "What would you like to do?")
-        let simple = first.map { $0.simple && canFinish($0) } ?? false
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 6) {
-                Text(first != nil ? (agenda?.pinned == true ? "Your focus" : "Up next")
-                     : clear ? "Today" : resume != nil ? "Continue writing" : "Welcome")
-                    .fontWeight(.semibold).foregroundStyle(theme.accent)
-                if let first, let agenda, first.date != nil {
-                    Text("·").foregroundStyle(theme.muted)
-                    Text(agenda.label(first)).foregroundStyle(agenda.late(first) ? theme.late : theme.muted)
+    /// What there is to do, as one list: every task a line like the next, to
+    /// tick, open or put off. Adding one is the list's last line.
+    @ViewBuilder private func todo(_ agenda: Agenda?) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text("To do").font(.headline).accessibilityAddTraits(.isHeader)
+            if agenda == nil && book.agendaProblem == nil { ProgressView().controlSize(.small) }
+            Spacer(minLength: 8)
+            if let agenda, !agenda.isEmpty || !agenda.postponed.isEmpty {
+                Button { book.allTasks = true } label: {
+                    HStack(spacing: 4) {
+                        Text("All tasks")
+                        Image(systemName: "chevron.right").font(.caption2)
+                    }.font(.subheadline).foregroundStyle(theme.muted).frame(minHeight: 44).contentShape(Rectangle())
                 }
-                if agenda == nil && book.agendaProblem == nil { ProgressView().controlSize(.small).padding(.leading, 2) }
-            }.font(.subheadline)
-            if fresh {
-                Text(title).font(theme.font(25, .title2, bold: true)).accessibilityAddTraits(.isHeader)
-            } else {
-                Button { open(first, resume) } label: {
-                    Text(title).font(theme.font(25, .title2, bold: true)).lineLimit(4)
-                        .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                }.accessibilityHint("Opens the note")
             }
-            HStack(spacing: 8) {
-                if let first, let agenda {
-                    if !simple { solid("Open note", trailing: "chevron.right") { open(first, resume) } }
-                    if canFinish(first) {
-                        if simple { solid("Done", leading: "checkmark") { finish(first) } }
-                        else { outlined("Done", leading: "checkmark") { finish(first) } }
-                    }
-                    if simple { outlined("Not today") { book.postpone(first) } }
-                    // More is at the trailing edge, where it is in every row under this.
-                    Spacer(minLength: 0)
-                    options(first, in: agenda, hero: true).padding(.trailing, -10)
-                } else if !fresh || !book.offline {
-                    solid(fresh ? "Add a task" : "Continue", trailing: "chevron.right") {
-                        if fresh { adding = true } else { open(nil, resume) }
-                    }
-                    if fresh { outlined("Write a note") { book.edit(nil) } }
-                }
-            }.padding(.top, 2)
-            if let first, moving == first.id { mover(first) }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(theme.accent.opacity(0.11), in: RoundedRectangle(cornerRadius: 18))
+        .frame(minHeight: 44)
+        if let done = book.undo, !book.offline { finished(done).padding(.bottom, 4) }
+        if let problem = book.agendaProblem {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Your tasks couldn’t be read. " + problem).font(.subheadline).foregroundStyle(theme.muted)
+                link("Try again") { Task { await book.loadAgenda() } }
+            }
+        }
+        if let agenda {
+            if agenda.inbox.isEmpty {
+                Text(!agenda.postponed.isEmpty ? "Nothing else for today." : agenda.isEmpty ? "You’re all caught up." : "Nothing with a deadline.")
+                    .font(.subheadline).foregroundStyle(theme.muted).frame(minHeight: 44)
+            }
+            ForEach(agenda.inbox) { row($0, in: agenda) }
+            if agenda.left > 0 { link("\(agenda.left) more due") { book.allTasks = true } }
+        }
+        // Nothing is added while only the copy is on show.
+        if !book.offline { link("Add a task", leading: "plus") { adding = true } }
     }
 
     private func canFinish(_ item: Commitment) -> Bool { item.actionable == true && book.canFinish }
@@ -225,7 +173,7 @@ struct Home: View {
         }
     }
 
-    private func options(_ item: Commitment, in agenda: Agenda, hero: Bool = false) -> some View {
+    private func options(_ item: Commitment, in agenda: Agenda) -> some View {
         Menu {
             Button("Open note", systemImage: "doc.text") { open(item, nil) }
             Button(item.key == agenda.focus ? "Unpin" : "Make my focus", systemImage: item.key == agenda.focus ? "pin.slash" : "pin") {
@@ -407,37 +355,6 @@ struct Home: View {
     }
 
     // MARK: Buttons
-
-    private func face(_ title: String, _ leading: String?, _ trailing: String?) -> some View {
-        HStack(spacing: 7) {
-            if let leading { Image(systemName: leading).font(.footnote.weight(.semibold)) }
-            Text(title).fontWeight(.semibold).lineLimit(1)
-            if let trailing { Image(systemName: trailing).font(.caption.weight(.semibold)) }
-        }.font(.subheadline).padding(.horizontal, 14).frame(minHeight: 44)
-    }
-
-    private func solid(_ title: String, leading: String? = nil, trailing: String? = nil, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            face(title, leading, trailing).foregroundStyle(theme.panel)
-                .background(theme.ink, in: RoundedRectangle(cornerRadius: 11))
-        }
-    }
-
-    private func outlined(_ title: String, leading: String? = nil, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            face(title, leading, nil)
-                .background(theme.panel, in: RoundedRectangle(cornerRadius: 11))
-                .overlay { RoundedRectangle(cornerRadius: 11).stroke(theme.border) }
-        }
-    }
-
-    private func quiet(_ title: String, _ image: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            face(title, image, nil).frame(maxWidth: .infinity)
-                .overlay { RoundedRectangle(cornerRadius: 11).stroke(theme.border) }
-                .contentShape(Rectangle())
-        }
-    }
 
     private func link(_ title: String, leading: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {

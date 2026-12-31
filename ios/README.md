@@ -35,7 +35,7 @@ A day's journal note is not in the list. It is on the calendar, on its day.
 
 ## Home
 
-The app opens on **Home**, as the desktop does: the date and a greeting, the task to do next, up to three more under **Also on your list**, and the notes opened last. The house in the toolbar and the **Home** row at the top of the list return to it.
+The app opens on **Home**: the date and a greeting, then **To do**, one list of what is late, due today and due tomorrow (a chosen focus first, up to seven, a short list filled out with what comes after), with **Add a task** as its last line. No task is set apart above the rest, which is where the phone differs from the desktop's Home. Under the list are the notes opened last and, last of all, the latest conversation with Claude. The house in the toolbar and the **Home** row at the top of the list return to it.
 
 - Tasks are the ones the desktop’s [briefing](../docs/briefings.md) finds in the vault: dated checkboxes such as `- [ ] Renew the domain @due(2026-12-18)` and task notes. Home leads with the same one the desktop would. Late work and today’s come first, and tomorrow’s when there is room.
 - **Add a task** writes a dated checkbox into today’s note; the check mark adds it and the cross cancels, both in the toolbar on the right. Its day is **Today**, **Tomorrow** or **Pick a day**, which opens a calendar in the form itself.
