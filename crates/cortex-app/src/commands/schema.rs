@@ -47,6 +47,15 @@ pub fn upsert_property(ctx: &AppCtx, key: String, property: PropertyDef) -> Resu
     upsert_property_in(&ctx.vault_path()?, &key, property)
 }
 
+/// Set what one property means and nothing else about it. The view's column
+/// menu saves a description this way and not through `upsert_property`: it
+/// only has the property as it was last drawn, and sending that back whole
+/// would undo a change to its unit or options still on its way. "" clears it.
+pub fn describe_property(ctx: &AppCtx, key: String, property: String, text: String) -> Result<()> {
+    cortex_core::schema::describe(&ctx.vault_path()?, &key, Some(&property), &text)?;
+    Ok(())
+}
+
 fn upsert_property_in(root: &std::path::Path, key: &str, mut property: PropertyDef) -> Result<()> {
     let mut schema = cortex_core::schema::load(root, key)?.unwrap_or_default();
     let described = property.description.take().map(|d| d.split_whitespace().collect::<Vec<_>>().join(" "));

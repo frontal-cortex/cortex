@@ -966,12 +966,19 @@ export function Shell({
   // the three headings worth filling in when the collection has none.
   const handleOpenGuide = useCallback(async (name: string) => {
     const path = guidePath(name);
+    let guide;
     try {
-      await commands.readNote(path);
-    } catch {
+      guide = await commands.readNote(path);
+    } catch (e) {
+      // Only a guide that is not there is started. One that is there but does
+      // not read (frontmatter with a typo, say) is reported, never replaced.
+      if (notes.some((n) => n.path === path)) throw e;
       const title = notes.find((n) => n.path === `collections/${name}/_index.md`)?.title || name;
-      const created = await commands.createNote(path, `${title} agent guide`, new Date().toISOString().split("T")[0]);
-      await commands.writeNote(path, { ...created, body: GUIDE_STARTER });
+      guide = await commands.createNote(path, `${title} agent guide`, new Date().toISOString().split("T")[0]);
+    }
+    // Also a guide left empty, by a start that was cut short before its headings were written.
+    if (!guide.body.trim()) {
+      await commands.writeNote(path, { ...guide, body: GUIDE_STARTER });
       await refresh();
     }
     setSelectedPath(path);
@@ -1486,7 +1493,7 @@ export function Shell({
           isPublic={note?.frontmatter["publish"] === true}
           onToggleFullWidth={note ? () => editorRef.current?.toggleFullWidth() : undefined}
           isFullWidth={note?.frontmatter["width"] === "full"}
-          onOpenGuide={guideCollection ? () => { handleOpenGuide(guideCollection).catch(() => {}); } : undefined}
+          onOpenGuide={guideCollection ? () => { handleOpenGuide(guideCollection).catch((e) => window.alert(`The agent guide could not be opened: ${e}`)); } : undefined}
           hasRemote={vault.has_remote}
         />
       )}

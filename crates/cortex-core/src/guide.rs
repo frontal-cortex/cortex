@@ -91,7 +91,7 @@ pub struct CollectionGuide {
 fn valid(collection: &str) -> Result<&str> {
     let c = collection.trim_end_matches('/');
     let c = c.strip_prefix("collections/").unwrap_or(c);
-    if c.is_empty() || c.contains('/') || c.contains('\\') || c.contains("..") {
+    if c.is_empty() || c == "." || c.contains('/') || c.contains('\\') || c.contains("..") {
         return Err(AppError::Other(format!("'{collection}' is not a collection name")));
     }
     Ok(c)
@@ -138,15 +138,19 @@ pub fn read(root: &Path, collection: &str) -> Result<CollectionGuide> {
     }).collect();
     let path = guide_path(name);
     let (mut text, mut pack) = (None, None);
-    if let Ok(raw) = std::fs::read_to_string(root.join(&path)) {
-        match crate::note::parse_note(&path, &raw) {
+    match std::fs::read_to_string(root.join(&path)) {
+        Ok(raw) => match crate::note::parse_note(&path, &raw) {
             Ok(note) => {
                 pack = note.frontmatter.get("pack").and_then(|v| v.as_str()).map(str::to_string);
                 text = Some(note.body.trim().to_string());
             }
             // Frontmatter that does not parse is still a guide someone wrote.
             Err(_) => text = Some(raw.trim().to_string()),
-        }
+        },
+        // Only a file that is not there means "no guide". One that is there
+        // but cannot be read is an error: its rules must not go missing quietly.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(AppError::Other(format!("{path} could not be read: {e}"))),
     }
     Ok(CollectionGuide {
         collection: name.to_string(),
@@ -176,11 +180,19 @@ pub fn write(root: &Path, collection: &str, body: &str) -> Result<String> {
         if abs.exists() { std::fs::remove_file(&abs)?; }
         return Ok(path);
     }
-    let mut note = std::fs::read_to_string(&abs).ok()
-        .and_then(|raw| crate::note::parse_note(&path, &raw).ok())
-        .unwrap_or_else(|| crate::note::Note { path: path.clone(), frontmatter: Default::default(), body: String::new() });
+    // A guide that is there keeps its frontmatter, so one whose frontmatter
+    // does not parse is not written over: that would drop all of it.
+    let existing = match std::fs::read_to_string(&abs) {
+        Ok(raw) => Some(crate::note::parse_note(&path, &raw).map_err(|e| AppError::Other(format!(
+            "{path} has frontmatter that does not parse ({e}); fix it, or remove the guide by writing an empty one, before rewriting it"
+        )))?),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(AppError::Other(format!("{path} could not be read: {e}"))),
+    };
+    let new = existing.is_none();
+    let mut note = existing.unwrap_or_else(|| crate::note::Note { path: path.clone(), frontmatter: Default::default(), body: String::new() });
     note.frontmatter.remove("pack");
-    if !abs.exists() {
+    if new {
         note.frontmatter.insert("created".into(), serde_json::Value::String(crate::placeholders::today().format("%Y-%m-%d").to_string()));
     }
     if !note.frontmatter.contains_key("title") {
@@ -253,6 +265,12 @@ mod tests {
         assert!(render(&g).contains("No guide yet (collections/backlog/_agents.md)"));
         assert!(read(&root, "nope").is_err());
         assert!(read(&root, "../etc").is_err());
+        // `collections/` itself is not a collection.
+        for name in [".", "./", "collections/."] {
+            assert!(read(&root, name).is_err(), "{name}");
+            assert!(write(&root, name, "Rules.").is_err(), "{name}");
+        }
+        assert!(!root.join("collections/_agents.md").exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -324,6 +342,28 @@ mod tests {
         write(&root, "backlog", "  \n").unwrap();
         assert!(!abs.exists());
         assert!(read(&root, "backlog").unwrap().guide.is_none());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_guide_that_cannot_be_read_is_an_error_not_an_absence() {
+        let root = vault("unreadable");
+        let abs = root.join("collections/backlog/_agents.md");
+
+        // Frontmatter with a typo: still read as a guide, never written over.
+        let broken = "---\ntitle: [Backlog\nowner: me\n---\n\nKeep `owner`.\n";
+        std::fs::write(&abs, broken).unwrap();
+        assert!(read(&root, "backlog").unwrap().text.unwrap().contains("Keep `owner`."));
+        let e = write(&root, "backlog", "New rules.").unwrap_err().to_string();
+        assert!(e.contains("does not parse"), "{e}");
+        assert_eq!(std::fs::read_to_string(&abs).unwrap(), broken);
+
+        // Not text at all: the collection still lists a guide, so reading it says why it has none to give.
+        std::fs::write(&abs, [0xff, 0xfe, 0x00, 0xc3]).unwrap();
+        assert!(collections(&root)[0].guide.is_some());
+        let e = read(&root, "backlog").unwrap_err().to_string();
+        assert!(e.contains("could not be read"), "{e}");
+        assert!(write(&root, "backlog", "New rules.").is_err());
         let _ = std::fs::remove_dir_all(&root);
     }
 }

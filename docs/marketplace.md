@@ -106,7 +106,9 @@ What a pack tells an agent has its own places, as in any vault
 `agents/<c>.md`, named after one of the pack's collections. Neither goes on
 `index.md`, which is the dashboard the user looks at. A guide is installed
 with `pack: <id>` in its frontmatter even when it was written without any,
-and it is never installed over a guide the collection already has.
+whatever its own frontmatter says, and it is never installed over a guide
+the collection already has. One you have rewritten is yours: an update or a
+forced reinstall leaves it as it is.
 `cortex packs new --from collections/<name>` takes the collection's guide
 along.
 

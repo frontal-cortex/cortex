@@ -217,12 +217,29 @@ pub fn save(root: &Path, key: &str, schema: &TypeSchema) -> Result<()> {
     Ok(())
 }
 
+/// Load a schema that is about to be changed and saved back. A missing file
+/// is an empty schema, as for `load`; a file that is there but does not parse
+/// is an error here, because saving over it would replace everything it
+/// declares with the little that was just set.
+fn load_to_change(root: &Path, key: &str) -> Result<TypeSchema> {
+    let name = sanitize_key(key).ok_or_else(|| AppError::Other("Invalid schema key".into()))?;
+    let path = schemas_dir(root).join(format!("{name}.yaml"));
+    let content = match std::fs::read_to_string(&path) {
+        Ok(c) => c,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(TypeSchema::default()),
+        Err(e) => return Err(e.into()),
+    };
+    serde_yaml::from_str(&content).map_err(|e| AppError::Other(format!(
+        ".cortex/schemas/{name}.yaml does not parse ({e}); fix it before changing it, so nothing it declares is lost"
+    )))
+}
+
 /// Set what a collection / note type (`property: None`) or one of its
 /// properties means. An empty text clears it. Describing a collection that has
 /// no schema file yet creates one; describing a property that is not declared
 /// is an error, so a typo never invents one. Returns the saved schema.
 pub fn describe(root: &Path, key: &str, property: Option<&str>, text: &str) -> Result<TypeSchema> {
-    let mut schema = load(root, key)?.unwrap_or_default();
+    let mut schema = load_to_change(root, key)?;
     let text = Some(text.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|t| !t.is_empty());
     match property {
         None => schema.description = text,
@@ -688,6 +705,13 @@ mod tests {
         assert_eq!(describe(&root, "fresh", None, "New.").unwrap().description.as_deref(), Some("New."));
         assert!(load(&root, "fresh").unwrap().unwrap().properties.is_empty());
         assert!(describe(&root, "food-log", Some("mael"), "x").is_err());
+
+        // A schema with a typo in it is not replaced by the description alone.
+        let broken = "properties:\n  - name: status\n    type: select\n   options: [a, b\n";
+        std::fs::write(root.join(".cortex/schemas/broken.yaml"), broken).unwrap();
+        let e = describe(&root, "broken", None, "One row per thing.").unwrap_err().to_string();
+        assert!(e.contains("broken.yaml does not parse"), "{e}");
+        assert_eq!(std::fs::read_to_string(root.join(".cortex/schemas/broken.yaml")).unwrap(), broken);
         let _ = std::fs::remove_dir_all(&root);
     }
 

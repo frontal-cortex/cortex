@@ -1081,6 +1081,9 @@ export const commands = {
 
   upsertProperty: (key: string, property: PropertyDef) =>
     invoke<void>("upsert_property", { key, property }),
+  /** Set what one property means (`description:`), leaving the rest of it as stored; "" clears it. */
+  describeProperty: (key: string, property: string, text: string) =>
+    invoke<void>("describe_property", { key, property, text }),
 
   /** Rename a property in the schema, every row, the views and dependent rollups / formulas. */
   renameProperty: (key: string, old: string, next: string) =>

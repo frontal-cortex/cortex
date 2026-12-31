@@ -138,11 +138,17 @@ function ColumnHeader({ col, canType, onSetType, onSetFormat, onDescribe, onRena
   const [renaming, setRenaming] = useState(false);
   const [describing, setDescribing] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  // The description being typed. A click outside closes the menu and takes
+  // the textarea with it before it can blur, so the draft is saved from here
+  // first; `draftLive` keeps a blur that does arrive from saving it twice.
+  const draftRef = useRef<HTMLTextAreaElement>(null);
+  const draftLive = useRef(false);
+  const saveDraft = useRef<() => void>(() => {});
 
   useEffect(() => {
     if (!open) return;
     const onDoc = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      if (ref.current && !ref.current.contains(e.target as Node)) { saveDraft.current(); setOpen(false); }
     };
     document.addEventListener("mousedown", onDoc);
     return () => document.removeEventListener("mousedown", onDoc);
@@ -161,10 +167,13 @@ function ColumnHeader({ col, canType, onSetType, onSetFormat, onDescribe, onRena
   if (!canType) return <span title={columnTitle(col.key, description)}>{displayName(col.key)}</span>;
 
   const commitDescription = (raw: string) => {
+    if (!draftLive.current) return;
+    draftLive.current = false;
     const text = raw.replace(/\s+/g, " ").trim();
     setDescribing(false);
     if (text !== description) onDescribe(text);
   };
+  saveDraft.current = () => { if (draftRef.current) commitDescription(draftRef.current.value); };
 
   const current = col.schema?.type;
   const computed = isComputedColumn(col);
@@ -239,12 +248,13 @@ function ColumnHeader({ col, canType, onSetType, onSetFormat, onDescribe, onRena
           <div className={styles.colMenuSep} />
           {col.schema && (
             <>
-              <button className={styles.colMenuItem} onClick={() => setDescribing((d) => !d)}>
+              <button className={styles.colMenuItem} onClick={() => { draftLive.current = !describing; setDescribing(!describing); }}>
                 Description… {description && !describing && <span className={`${styles.colMenuHint} ${styles.colMenuClip}`}>{description}</span>}
               </button>
               {describing && (
                 <div className={styles.colSub}>
                   <textarea
+                    ref={draftRef}
                     className={`${styles.colSubInput} ${styles.colSubText}`}
                     autoFocus
                     rows={3}
@@ -253,7 +263,7 @@ function ColumnHeader({ col, canType, onSetType, onSetFormat, onDescribe, onRena
                     aria-label={`Description of ${col.key}`}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); commitDescription((e.target as HTMLTextAreaElement).value); }
-                      if (e.key === "Escape") setDescribing(false);
+                      if (e.key === "Escape") { draftLive.current = false; setDescribing(false); }
                     }}
                     onBlur={(e) => commitDescription(e.target.value)}
                   />
@@ -1901,10 +1911,12 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
   };
 
   // What a property means, for whoever fills it in next — an agent most of
-  // all. Only the description changes: the engine keeps the rest as it is.
+  // all. Only the description is sent (`describe_property`), so a unit or an
+  // option changed a moment ago is not put back from this column's snapshot.
   const describeColumn = (col: ViewTable["columns"][number], text: string) => {
     if (!schemaKey || !col.schema) return;
-    commands.upsertProperty(schemaKey, { ...col.schema, description: text }).then(onChanged).catch((e) => setErr(String(e)));
+    setErr(null);
+    commands.describeProperty(schemaKey, col.key, text).then(onChanged).catch((e) => setErr(String(e)));
   };
 
   // Rename / delete rewrite the schema, every row and the views in one go

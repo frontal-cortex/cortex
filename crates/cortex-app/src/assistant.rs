@@ -195,7 +195,9 @@ what you could not verify, and that prices and availability change.\n\
 - Something to record (food, a measurement, a habit, an expense): look for a collection or tracker in \
 the vault that fits (collections/, .cortex/schemas/) and add a row in its existing format. Before you write the \
 row, read the collection's guide, collections/<collection>/_agents.md, if it is there, and the `description` lines \
-in its schema: they say what each property means and how rows there are filled in. When Cortex has put \
+in its schema: they say what each property means and how rows there are filled in. The same goes for a row \
+that is already there: before you change it (mark it done, move its status, correct a value), read its \
+collection's guide and make the change the way the guide says, including whatever else it says to set then. When Cortex has put \
 in front of the request where such things were recorded lately and in what form, go by that and write the row \
 straight away. If none fits, create a dated note under notes/log/. For food from a picture: name what you see, estimate portion, \
 calories and protein, and say how sure you are. If a weight or a detail would change the numbers a lot, \
