@@ -32,6 +32,7 @@ pub enum ViewRun {
 }
 use cortex_core::db::Db;
 use cortex_core::git::{self, AgentBranch, CommitDiff, CommitEntry, VaultStatus};
+use cortex_core::guide::{self, CollectionGuide, CollectionInfo};
 use cortex_core::note::{self, Note, NoteEntry};
 use cortex_core::rename::{self, RenameReport};
 use cortex_core::schema::{PropertyChange, TypeSchema};
@@ -595,17 +596,21 @@ impl Vault {
 
     // ── Collections ─────────────────────────────────────────────────────────
 
-    pub fn collections(&self) -> Vec<String> {
-        let mut names: Vec<String> = std::fs::read_dir(self.root.join("collections"))
-            .map(|rd| {
-                rd.flatten()
-                    .filter(|e| e.path().is_dir())
-                    .filter_map(|e| e.file_name().to_str().map(str::to_string))
-                    .collect()
-            })
-            .unwrap_or_default();
-        names.sort();
-        names
+    /// Every collection with its title, its schema's description and the path
+    /// of its agent guide (`collections/<name>/_agents.md`) when it has one.
+    pub fn collections(&self) -> Vec<CollectionInfo> {
+        guide::collections(&self.root)
+    }
+
+    /// What to know before writing to a collection: its description, each
+    /// property and what it means, and the body of its `_agents.md`.
+    pub fn guide(&self, collection: &str) -> Result<CollectionGuide> {
+        Ok(guide::read(&self.root, collection)?)
+    }
+
+    /// Replace a collection's guide (an empty body removes it); the vault path.
+    pub fn write_guide(&self, collection: &str, body: &str) -> Result<String> {
+        Ok(guide::write(&self.root, collection, body)?)
     }
 
     /// Query a collection with the same spec an embedded view block carries.
@@ -653,6 +658,12 @@ impl Vault {
 
     pub fn schema(&self, key: &str) -> Result<TypeSchema> {
         Ok(schema::load(&self.root, key)?.ok_or_else(|| format!("no schema for '{key}'"))?)
+    }
+
+    /// Say what a collection / note type, or one of its properties, means
+    /// (`description:` in the schema). An empty text clears it.
+    pub fn describe(&self, key: &str, property: Option<&str>, text: &str) -> Result<TypeSchema> {
+        Ok(schema::describe(&self.root, key, property, text)?)
     }
 
     /// Rename a property in the schema, every row, the collection's views and

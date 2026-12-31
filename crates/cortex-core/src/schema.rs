@@ -101,6 +101,12 @@ pub struct PropertyDef {
     pub name: String,
     #[serde(rename = "type")]
     pub ty: PropType,
+    /// What the property means and how to fill it, in a sentence or two. Read
+    /// by agents (`cortex schema`, MCP `get_schema`) and shown to the owner as
+    /// the column's tooltip. A field, not a YAML comment: a comment is lost
+    /// the first time the schema is saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     /// Only meaningful for select/multi_select/status. Order is the display
     /// order, so it is preserved as authored (hence a Vec, not a map).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -148,6 +154,10 @@ pub struct PropertyDef {
 /// A database/type's full property schema. `properties` is ordered.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct TypeSchema {
+    /// What a row of this collection (or a note of this type) is, in a
+    /// sentence or two.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     #[serde(default)]
     pub properties: Vec<PropertyDef>,
 }
@@ -205,6 +215,41 @@ pub fn save(root: &Path, key: &str, schema: &TypeSchema) -> Result<()> {
     let yaml = serde_yaml::to_string(schema)?;
     std::fs::write(dir.join(format!("{key}.yaml")), yaml)?;
     Ok(())
+}
+
+/// Load a schema that is about to be changed and saved back. A missing file
+/// is an empty schema, as for `load`; a file that is there but does not parse
+/// is an error here, because saving over it would replace everything it
+/// declares with the little that was just set.
+fn load_to_change(root: &Path, key: &str) -> Result<TypeSchema> {
+    let name = sanitize_key(key).ok_or_else(|| AppError::Other("Invalid schema key".into()))?;
+    let path = schemas_dir(root).join(format!("{name}.yaml"));
+    let content = match std::fs::read_to_string(&path) {
+        Ok(c) => c,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(TypeSchema::default()),
+        Err(e) => return Err(e.into()),
+    };
+    serde_yaml::from_str(&content).map_err(|e| AppError::Other(format!(
+        ".cortex/schemas/{name}.yaml does not parse ({e}); fix it before changing it, so nothing it declares is lost"
+    )))
+}
+
+/// Set what a collection / note type (`property: None`) or one of its
+/// properties means. An empty text clears it. Describing a collection that has
+/// no schema file yet creates one; describing a property that is not declared
+/// is an error, so a typo never invents one. Returns the saved schema.
+pub fn describe(root: &Path, key: &str, property: Option<&str>, text: &str) -> Result<TypeSchema> {
+    let mut schema = load_to_change(root, key)?;
+    let text = Some(text.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|t| !t.is_empty());
+    match property {
+        None => schema.description = text,
+        Some(name) => match schema.properties.iter_mut().find(|p| p.name == name) {
+            Some(p) => p.description = text,
+            None => return Err(AppError::Other(format!("'{key}' has no property '{name}'"))),
+        },
+    }
+    save(root, key, &schema)?;
+    Ok(schema)
 }
 
 // ── Rename and delete a property everywhere it is referenced ─────────────────
@@ -640,10 +685,42 @@ mod tests {
     }
 
     #[test]
+    fn descriptions_survive_a_save_and_come_first() {
+        let root = std::env::temp_dir().join(format!("cortex-schema-describe-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".cortex/schemas")).unwrap();
+        // As authored by hand: a comment (lost on save) and a description (kept).
+        std::fs::write(root.join(".cortex/schemas/food-log.yaml"),
+            "# a comment\ndescription: One row per thing eaten.\nproperties:\n  - name: servings\n    type: number\n    description: 1 is one serving as the food defines it.\n  - name: meal\n    type: select\n").unwrap();
+        let s = describe(&root, "food-log", Some("meal"), "Which meal\n  of the day.").unwrap();
+        assert_eq!(s.property("meal").unwrap().description.as_deref(), Some("Which meal of the day."));
+        let text = std::fs::read_to_string(root.join(".cortex/schemas/food-log.yaml")).unwrap();
+        assert!(text.starts_with("description: One row per thing eaten.\n"), "{text}");
+        assert!(text.contains("description: 1 is one serving as the food defines it."));
+        assert!(!text.contains("# a comment"));
+
+        // Clearing, the collection itself, a schema that does not exist yet, a typo.
+        assert!(describe(&root, "food-log", Some("meal"), " ").unwrap().property("meal").unwrap().description.is_none());
+        assert!(describe(&root, "food-log", None, "").unwrap().description.is_none());
+        assert_eq!(describe(&root, "fresh", None, "New.").unwrap().description.as_deref(), Some("New."));
+        assert!(load(&root, "fresh").unwrap().unwrap().properties.is_empty());
+        assert!(describe(&root, "food-log", Some("mael"), "x").is_err());
+
+        // A schema with a typo in it is not replaced by the description alone.
+        let broken = "properties:\n  - name: status\n    type: select\n   options: [a, b\n";
+        std::fs::write(root.join(".cortex/schemas/broken.yaml"), broken).unwrap();
+        let e = describe(&root, "broken", None, "One row per thing.").unwrap_err().to_string();
+        assert!(e.contains("broken.yaml does not parse"), "{e}");
+        assert_eq!(std::fs::read_to_string(root.join(".cortex/schemas/broken.yaml")).unwrap(), broken);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn save_then_load_round_trips() {
         let root = std::env::temp_dir().join(format!("cortex-schema-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let schema = TypeSchema {
+            description: None,
             properties: vec![PropertyDef {
                 name: "status".into(),
                 ty: PropType::Status,
@@ -664,7 +741,7 @@ mod tests {
         assert_eq!(p.options[1].color, "green");
 
         // The newer types round-trip under their snake_case names.
-        let schema = TypeSchema { properties: vec![
+        let schema = TypeSchema { description: None, properties: vec![
             PropertyDef { name: "trip".into(), ty: PropType::DateRange, ..Default::default() },
             PropertyDef { name: "attachments".into(), ty: PropType::Files, ..Default::default() },
             PropertyDef { name: "added".into(), ty: PropType::CreatedTime, ..Default::default() },

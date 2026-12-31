@@ -202,8 +202,15 @@ enum Cmd {
         #[arg(long)]
         title: Option<String>,
     },
-    /// List collections (databases)
+    /// List collections (databases), each with its description and whether it has an agent guide
     Collections,
+    /// What to know before writing to a collection: its description, what each property means, and its `_agents.md`
+    Guide {
+        collection: String,
+        /// Replace the guide (`collections/<name>/_agents.md`) with the text on stdin; empty removes it
+        #[arg(long)]
+        write: bool,
+    },
     /// Query a collection the way the app's views do (a table, or a saved chart / stats view)
     View {
         collection: String,
@@ -472,6 +479,16 @@ enum SchemaCmd {
         key: String,
         name: String,
     },
+    /// Say what a collection (or, with --property, one of its properties) means — the schema's `description:`
+    Describe {
+        /// Collection name or note type
+        key: String,
+        /// A sentence or two; "" clears it
+        text: String,
+        /// Describe this property instead of the collection itself
+        #[arg(long, short)]
+        property: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -690,8 +707,25 @@ fn run() -> Result<()> {
             Ok(())
         }
         Cmd::Collections => {
-            let names = v.collections();
-            if out.json { out.emit(&names) } else { for n in names { println!("{n}"); } Ok(()) }
+            let list = v.collections();
+            if out.json { return out.emit(&list); }
+            let width = list.iter().map(|c| c.name.chars().count()).max().unwrap_or(0);
+            for c in list {
+                let mut note = c.description.clone().unwrap_or_default();
+                if c.guide.is_some() { note.push_str(if note.is_empty() { "[guide]" } else { " [guide]" }); }
+                if note.is_empty() { println!("{}", c.name); } else { println!("{:<width$}  {note}", c.name); }
+            }
+            Ok(())
+        }
+        Cmd::Guide { collection, write } => {
+            if write {
+                let path = v.write_guide(&collection, &read_stdin()?)?;
+                if out.json { return out.emit(&serde_json::json!({ "guide": path })); }
+                println!("{path}");
+                return Ok(());
+            }
+            let g = v.guide(&collection)?;
+            if out.json { out.emit(&g) } else { print!("{}", cortex_core::guide::render(&g)); Ok(()) }
         }
         Cmd::View { collection, view, filter, sort, columns, group, bucket, limit, summary } => {
             let summary: Vec<(String, String)> = summary.iter().map(|s| match s.split_once('=') {
@@ -768,6 +802,10 @@ fn run() -> Result<()> {
             (Some(SchemaCmd::Rm { key, name }), _) => {
                 let c = v.delete_property(&key, &name)?;
                 if out.json { out.emit(&c) } else { println!("removed {key}.{name}: {}", property_change(&c)); Ok(()) }
+            }
+            (Some(SchemaCmd::Describe { key, text, property }), _) => {
+                let s = v.describe(&key, property.as_deref(), &text)?;
+                if out.json { out.emit(&s) } else { print!("{}", serde_yaml::to_string(&s)?); Ok(()) }
             }
             (None, Some(k)) => {
                 let s = v.schema(&k)?;

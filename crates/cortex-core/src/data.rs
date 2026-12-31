@@ -3415,6 +3415,7 @@ mod tests {
             "---\ntitle: Launch\ntasks: [Task A, Task B]\n---\n");
 
         let schema = crate::schema::TypeSchema {
+            description: None,
             properties: vec![
                 crate::schema::PropertyDef {
                     name: "tasks".into(),
@@ -3461,6 +3462,7 @@ mod tests {
         write(&root.join("collections/sessions/leg.md"), "---\ntitle: Leg day\n---\n");
 
         let schema = crate::schema::TypeSchema {
+            description: None,
             properties: vec![
                 crate::schema::PropertyDef {
                     name: "volume".into(),

@@ -106,6 +106,10 @@ export interface SelectOption {
 export interface PropertyDef {
   name: string;
   type: PropType;
+  /** What the property means and how to fill it — read by agents, shown as
+   *  the column's tooltip. Saving a property without it keeps what is there;
+   *  an empty string clears it. */
+  description?: string;
   options?: SelectOption[];
   /** Relation: target collection. */
   collection?: string;
@@ -140,6 +144,8 @@ export interface PropertyChange {
 }
 
 export interface TypeSchema {
+  /** What one row of the collection (or one note of the type) is. */
+  description?: string;
   properties: PropertyDef[];
 }
 
@@ -1075,6 +1081,9 @@ export const commands = {
 
   upsertProperty: (key: string, property: PropertyDef) =>
     invoke<void>("upsert_property", { key, property }),
+  /** Set what one property means (`description:`), leaving the rest of it as stored; "" clears it. */
+  describeProperty: (key: string, property: string, text: string) =>
+    invoke<void>("describe_property", { key, property, text }),
 
   /** Rename a property in the schema, every row, the views and dependent rollups / formulas. */
   renameProperty: (key: string, old: string, next: string) =>

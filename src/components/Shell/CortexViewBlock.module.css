@@ -2370,6 +2370,23 @@ button.moreCols:hover {
   padding: 2px 6px;
 }
 .colSubInput:focus { outline: none; border-color: var(--border-focus); }
+/* A property's description: a few lines, as wide as the menu allows. */
+.colSubText {
+  width: 100%;
+  min-width: 220px;
+  resize: vertical;
+  line-height: 1.35;
+  padding: 4px 6px;
+}
+/* The description beside its menu item: one line, cut short. */
+.colMenuClip {
+  display: inline-block;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
 
 /* Second line of a stub (the missing-collection notice) */
 

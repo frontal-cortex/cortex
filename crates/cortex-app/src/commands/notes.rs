@@ -563,7 +563,8 @@ fn build_database(ctx: &AppCtx, root: &std::path::Path, title: &str, items: &[To
     // Give the database a Status property with categories, so status renders as
     // colored chips immediately and the board groups by it sensibly.
     let schema = cortex_core::schema::TypeSchema {
-        properties: vec![cortex_core::schema::PropertyDef {
+        description: None,
+            properties: vec![cortex_core::schema::PropertyDef {
             name: "status".into(),
             ty: cortex_core::schema::PropType::Status,
             options: vec![

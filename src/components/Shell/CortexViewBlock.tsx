@@ -114,32 +114,46 @@ const COLUMN_TYPES: { value: PropType; label: string }[] = [
   { value: "edited_by", label: "Last edited by" },
 ];
 
+/** A header's tooltip: what it already said, then what the property means. */
+function columnTitle(base: string, description: string): string {
+  return description ? `${base}\n${description}` : base;
+}
+
 /** Column header with a Notion-style "property type" menu. Setting a select-like
  *  type creates the schema property, which turns the cells into colored pills.
  *  Rename and delete go through the engine, which rewrites every row, the
  *  views and any rollup or formula that names the property. */
-function ColumnHeader({ col, canType, onSetType, onSetFormat, onRename, onDelete }: {
+function ColumnHeader({ col, canType, onSetType, onSetFormat, onDescribe, onRename, onDelete }: {
   col: ViewColumn;
   canType: boolean;
   onSetType: (type: PropType) => void;
   onSetFormat: (patch: Partial<PropertyDef>) => void;
+  /** Save what the property means (`description:` in the schema); "" clears it. */
+  onDescribe: (text: string) => void;
   onRename: (name: string) => void;
   onDelete: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [fmtOpen, setFmtOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const [describing, setDescribing] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  // The description being typed. A click outside closes the menu and takes
+  // the textarea with it before it can blur, so the draft is saved from here
+  // first; `draftLive` keeps a blur that does arrive from saving it twice.
+  const draftRef = useRef<HTMLTextAreaElement>(null);
+  const draftLive = useRef(false);
+  const saveDraft = useRef<() => void>(() => {});
 
   useEffect(() => {
     if (!open) return;
     const onDoc = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      if (ref.current && !ref.current.contains(e.target as Node)) { saveDraft.current(); setOpen(false); }
     };
     document.addEventListener("mousedown", onDoc);
     return () => document.removeEventListener("mousedown", onDoc);
   }, [open]);
-  useEffect(() => { if (!open) { setRenaming(false); setFmtOpen(false); } }, [open]);
+  useEffect(() => { if (!open) { setRenaming(false); setFmtOpen(false); setDescribing(false); } }, [open]);
 
   const commitRename = (raw: string) => {
     const name = raw.trim();
@@ -147,7 +161,19 @@ function ColumnHeader({ col, canType, onSetType, onSetFormat, onRename, onDelete
     if (name && name !== col.key) { onRename(name); setOpen(false); }
   };
 
-  if (!canType) return <span title={col.key}>{displayName(col.key)}</span>;
+  // What the property means, as its schema says: the tooltip for the owner,
+  // and the same words an agent reads from `cortex schema`.
+  const description = col.schema?.description?.trim() ?? "";
+  if (!canType) return <span title={columnTitle(col.key, description)}>{displayName(col.key)}</span>;
+
+  const commitDescription = (raw: string) => {
+    if (!draftLive.current) return;
+    draftLive.current = false;
+    const text = raw.replace(/\s+/g, " ").trim();
+    setDescribing(false);
+    if (text !== description) onDescribe(text);
+  };
+  saveDraft.current = () => { if (draftRef.current) commitDescription(draftRef.current.value); };
 
   const current = col.schema?.type;
   const computed = isComputedColumn(col);
@@ -163,7 +189,7 @@ function ColumnHeader({ col, canType, onSetType, onSetFormat, onRename, onDelete
   const blurOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); };
   return (
     <div className={styles.colHeader} ref={ref}>
-      <button className={styles.colHeaderBtn} onClick={() => setOpen((o) => !o)} title={computed ? computedLabel : `${col.key} · property type`}>
+      <button className={styles.colHeaderBtn} onClick={() => setOpen((o) => !o)} title={columnTitle(computed ? computedLabel : `${col.key} · property type`, description)}>
         {displayName(col.key)}
       </button>
       {open && (
@@ -220,6 +246,31 @@ function ColumnHeader({ col, canType, onSetType, onSetFormat, onRename, onDelete
             </>
           )}
           <div className={styles.colMenuSep} />
+          {col.schema && (
+            <>
+              <button className={styles.colMenuItem} onClick={() => { draftLive.current = !describing; setDescribing(!describing); }}>
+                Description… {description && !describing && <span className={`${styles.colMenuHint} ${styles.colMenuClip}`}>{description}</span>}
+              </button>
+              {describing && (
+                <div className={styles.colSub}>
+                  <textarea
+                    ref={draftRef}
+                    className={`${styles.colSubInput} ${styles.colSubText}`}
+                    autoFocus
+                    rows={3}
+                    defaultValue={description}
+                    placeholder="What it means and how to fill it — agents read this"
+                    aria-label={`Description of ${col.key}`}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); commitDescription((e.target as HTMLTextAreaElement).value); }
+                      if (e.key === "Escape") { draftLive.current = false; setDescribing(false); }
+                    }}
+                    onBlur={(e) => commitDescription(e.target.value)}
+                  />
+                </div>
+              )}
+            </>
+          )}
           <button className={styles.colMenuItem} onClick={() => setRenaming((r) => !r)}>Rename…</button>
           {renaming && (
             <div className={styles.colSub}>
@@ -1859,6 +1910,15 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
     commands.upsertProperty(schemaKey, next).then(onChanged).catch((e) => setErr(String(e)));
   };
 
+  // What a property means, for whoever fills it in next — an agent most of
+  // all. Only the description is sent (`describe_property`), so a unit or an
+  // option changed a moment ago is not put back from this column's snapshot.
+  const describeColumn = (col: ViewTable["columns"][number], text: string) => {
+    if (!schemaKey || !col.schema) return;
+    setErr(null);
+    commands.describeProperty(schemaKey, col.key, text).then(onChanged).catch((e) => setErr(String(e)));
+  };
+
   // Rename / delete rewrite the schema, every row and the views in one go
   // (`rename_property` / `delete_property`); the view re-runs, and the page's
   // own `_index.md` follows through the watcher.
@@ -2315,6 +2375,7 @@ export function DataTable({ table, spec, source, onChanged, onSpecChange, onFind
                   canType={!!schemaKey && c.key !== "id" && c.key !== "$body"}
                   onSetType={(ty) => setColumnType(c, ty)}
                   onSetFormat={(patch) => setColumnFormat(c, patch)}
+                  onDescribe={(text) => describeColumn(c, text)}
                   onRename={(name) => renameColumn(c, name)}
                   onDelete={() => deleteColumn(c)}
                 />

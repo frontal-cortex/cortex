@@ -30,6 +30,7 @@ import { capabilities } from "../../lib/host";
 import { LeftPanel, LeftPanelHandle } from "./LeftPanel";
 import { Editor, EditorHandle } from "./Editor";
 import { defaultViews, viewToFrontmatter, migrateLegacyIndex } from "../../lib/database";
+import { GUIDE_STARTER, collectionOf, guidePath } from "../../lib/guide";
 import { CollabConfig, loadCollabConfig, startVaultRoom, stopVaultRoom } from "../../lib/collab";
 import { QuickSwitcher } from "./QuickSwitcher";
 import { QuickCapture } from "./QuickCapture";
@@ -292,6 +293,9 @@ export function Shell({
 
   const { notes, dirs, tags, refresh, createNote, createNoteFromTemplate, openOrCreateDaily, deleteNote } = useNotes(!!vault);
   const { note, saving, save, applyNote } = useNote(selectedPath);
+  // The collection whose guide the palette offers: the open note's, unless the
+  // open note is that guide.
+  const guideCollection = selectedPath && selectedPath !== guidePath(collectionOf(selectedPath) ?? "") ? collectionOf(selectedPath) : null;
 
 
   // ── Row peek ────────────────────────────────────────────────────────────────
@@ -958,6 +962,35 @@ export function Shell({
     setSelectedPath(indexPath);
   }, [refresh, setSelectedPath]);
 
+  // Open a collection's guide for agents (`_agents.md`), starting one with
+  // the three headings worth filling in when the collection has none.
+  const handleOpenGuide = useCallback(async (name: string) => {
+    const path = guidePath(name);
+    let guide;
+    try {
+      guide = await commands.readNote(path);
+    } catch (e) {
+      // Only a guide that is not there is started. One that is there but does
+      // not read (frontmatter with a typo, say) is reported, never replaced.
+      if (notes.some((n) => n.path === path)) throw e;
+      const title = notes.find((n) => n.path === `collections/${name}/_index.md`)?.title || name;
+      await commands.createNote(path, `${title} agent guide`, new Date().toISOString().split("T")[0]);
+      guide = await commands.readNote(path);
+    }
+    // Also a guide left empty, by a start that was cut short before its
+    // headings were written. The headings go in only if the guide is still as
+    // it was read: one an agent filled in meanwhile stands as it is.
+    if (!guide.body.trim()) {
+      try {
+        await commands.writeNoteFrom(path, { ...guide, body: GUIDE_STARTER }, guide.version);
+      } catch (e) {
+        if (!(await commands.readNote(path)).body.trim()) throw e;
+      }
+      await refresh();
+    }
+    setSelectedPath(path);
+  }, [notes, refresh, setSelectedPath]);
+
   // Create a new database: a `collections/<slug>/` folder, then open its
   // freshly created index (starts empty — rows are added with "+ New").
   const handleNewCollection = useCallback(async () => {
@@ -1467,6 +1500,7 @@ export function Shell({
           isPublic={note?.frontmatter["publish"] === true}
           onToggleFullWidth={note ? () => editorRef.current?.toggleFullWidth() : undefined}
           isFullWidth={note?.frontmatter["width"] === "full"}
+          onOpenGuide={guideCollection ? () => { handleOpenGuide(guideCollection).catch((e) => window.alert(`The agent guide could not be opened: ${e}`)); } : undefined}
           hasRemote={vault.has_remote}
         />
       )}

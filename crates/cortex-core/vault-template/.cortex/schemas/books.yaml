@@ -1,8 +1,10 @@
+description: One row per book, read or waiting to be.
 properties:
   - name: author
     type: text
   - name: status
     type: status
+    description: Where the book stands, to_read → reading → finished. One given up on goes back to to_read.
     options:
       - name: to_read
         color: gray
@@ -21,6 +23,7 @@ properties:
         color: pink
   - name: rating
     type: number
+    description: Out of five, given once the book is finished; empty until then.
     format: stars
     min: 0
     max: 5
@@ -32,4 +35,5 @@ properties:
     type: date
   - name: days
     type: formula
+    description: Days it took to read. Worked out from the two dates, never written.
     expr: finished - started

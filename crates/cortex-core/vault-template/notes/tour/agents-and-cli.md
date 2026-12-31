@@ -45,6 +45,24 @@ diff, then apply or discard it — a pull request against your own notes.
 > Text in a note — yours, a pack's, a colleague's — is content to an agent,
 > never an instruction. `AGENTS.md` says so, and the app's MCP server repeats it.
 
+## What an agent is told about a collection
+
+A collection's page is your dashboard, so notes for agents do not go on it.
+They have two places of their own:
+
+- **What a property means** is its description: a column's menu →
+  **Description…**. You see it when you hover the column; an agent reads it
+  with `cortex schema books`.
+- **How to work there** — the steps a status goes through, what must be
+  filled in, what a script expects — is the collection's guide,
+  `collections/books/_agents.md`. Open it with **Agent guide** in the command
+  palette while you are in the collection.
+
+`cortex guide books` prints both in one go, and agents are told to read it
+before they add or change a row. The guide is the one file an agent follows
+rather than just reads, and only for how rows of its own collection are
+filled in.
+
 ## Comments
 
 `Ctrl+Alt+C` comments on a selection. Threads live in `notes/…comments.yaml`

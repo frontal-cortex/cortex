@@ -177,6 +177,7 @@ pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo { name: "get_schema_for_note", mode: Mode::Sync, exposure: Exposure::Both },
     CommandInfo { name: "set_schema", mode: Mode::Sync, exposure: Exposure::Both },
     CommandInfo { name: "upsert_property", mode: Mode::Sync, exposure: Exposure::Both },
+    CommandInfo { name: "describe_property", mode: Mode::Sync, exposure: Exposure::Both },
     CommandInfo { name: "rename_property", mode: Mode::Sync, exposure: Exposure::Both },
     CommandInfo { name: "delete_property", mode: Mode::Sync, exposure: Exposure::Both },
     CommandInfo { name: "run_tracker", mode: Mode::Sync, exposure: Exposure::Both },
@@ -891,6 +892,13 @@ pub(crate) fn dispatch_as(ctx:&Arc<AppCtx>,name:&str,args:Value,principal:&str,a
             struct Args { key: String, property: PropertyDef, }
             let a: Args = parse("upsert_property", args)?;
             json(crate::commands::schema::upsert_property(ctx, a.key, a.property))
+        })(),
+        "describe_property" => (|| {
+            #[derive(serde::Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct Args { key: String, property: String, text: String, }
+            let a: Args = parse("describe_property", args)?;
+            json(crate::commands::schema::describe_property(ctx, a.key, a.property, a.text))
         })(),
         "rename_property" => (|| {
             #[derive(serde::Deserialize)]

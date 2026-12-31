@@ -26,7 +26,9 @@ replace.
 
 `status` moves a book across the board. `days` is a formula, `finished -
 started`, worked out when the table is read. **+ New** adds a row shaped by
-`_template-books.md` in the same folder.
+`_template-books.md` in the same folder. Hover a column to read what it
+means; what an agent is told about filling in books is not on this page but
+in the collection's guide — **Agent guide** in the command palette.
 
 Delete the folder when you no longer need it, or install the Reading List
 pack from the marketplace for the full version.

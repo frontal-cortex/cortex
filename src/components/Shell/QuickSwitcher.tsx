@@ -77,6 +77,10 @@ interface Props {
   /** Absent when no note is open. */
   onToggleFullWidth?: () => void;
   isFullWidth: boolean;
+  /** Open the guide for agents of the collection the open note is in
+   *  (`collections/<name>/_agents.md`), starting one if it has none. Absent
+   *  outside a collection. */
+  onOpenGuide?: () => void;
   hasRemote: boolean;
 }
 
@@ -87,7 +91,7 @@ export function QuickSwitcher({
   onNewNote, onToday, onOpenGraph, onOpenCalendar, onOpenLocalGraph, onNewFromTemplate,
   onNewCollection, onSync, onToggleTheme, onOpenSettings, onOpenMarketplace, onShortcutHelp, onLogToday, onQuickCapture,
   onToggleSidebar, onToggleTerminal, onToggleMonk, onFocusSidebar, onToggleProperties, onFindInNote, onToggleOutline,
-  onToggleComments, onComment, onPublish, onImport, onCheckForUpdates, onTogglePublic, isPublic, onToggleFullWidth, isFullWidth, hasRemote,
+  onToggleComments, onComment, onPublish, onImport, onCheckForUpdates, onTogglePublic, isPublic, onToggleFullWidth, isFullWidth, onOpenGuide, hasRemote,
 }: Props) {
   const [query, setQuery] = useState(initialQuery);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -281,6 +285,13 @@ export function QuickSwitcher({
         icon: <WidthIcon size={14} />,
         run: () => { onToggleFullWidth(); onClose(); },
       }] : []),
+      ...(onOpenGuide ? [{
+        id: "agent-guide",
+        label: "Agent guide",
+        description: "what agents are told about this collection — how its rows are filled in; kept off its page",
+        icon: <TerminalIcon size={14} />,
+        run: () => { onOpenGuide(); onClose(); },
+      }] : []),
       {
         id: "toggle-properties",
         label: "Toggle properties",
@@ -387,7 +398,7 @@ export function QuickSwitcher({
   }, [templates, notes, hasRemote, onNewNote, onToday, onOpenGraph, onOpenCalendar, onOpenLocalGraph, onNewFromTemplate,
       onNewCollection, onSync, onToggleTheme, onOpenSettings, onOpenMarketplace, onShortcutHelp, onLogToday, onQuickCapture,
       onToggleSidebar, onToggleTerminal, onToggleMonk, onFocusSidebar, onToggleProperties, onFindInNote, onToggleOutline,
-      onToggleComments, onComment, onPublish, onCheckForUpdates, onTogglePublic, isPublic, onToggleFullWidth, isFullWidth, noteButtons, onClose]);
+      onToggleComments, onComment, onPublish, onCheckForUpdates, onTogglePublic, isPublic, onToggleFullWidth, isFullWidth, onOpenGuide, noteButtons, onClose]);
 
   // With nothing typed, commands list by section (Create, Go to, View…);
   // a query ranks them across sections, unlabelled.
