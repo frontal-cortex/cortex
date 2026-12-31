@@ -39,14 +39,31 @@ pub fn set_schema(ctx: &AppCtx, key: String, schema: TypeSchema) -> Result<()> {
 /// Insert or replace a single property in a schema (creating the schema file if
 /// needed). Lets a view or the properties panel patch one property — e.g. add a
 /// select option or recolor one — without round-tripping the whole schema.
+///
+/// A property's `description` is not something a retype or a recolor knows
+/// about, so one that arrives without it keeps the description already there;
+/// an empty one clears it.
 pub fn upsert_property(ctx: &AppCtx, key: String, property: PropertyDef) -> Result<()> {
-    let root = ctx.vault_path()?;
-    let mut schema = cortex_core::schema::load(&root, &key)?.unwrap_or_default();
+    upsert_property_in(&ctx.vault_path()?, &key, property)
+}
+
+fn upsert_property_in(root: &std::path::Path, key: &str, mut property: PropertyDef) -> Result<()> {
+    let mut schema = cortex_core::schema::load(root, key)?.unwrap_or_default();
+    let described = property.description.take().map(|d| d.split_whitespace().collect::<Vec<_>>().join(" "));
     match schema.properties.iter_mut().find(|p| p.name == property.name) {
-        Some(existing) => *existing = property,
-        None => schema.properties.push(property),
+        Some(existing) => {
+            property.description = match described {
+                None => existing.description.take(),
+                Some(d) => Some(d).filter(|d| !d.is_empty()),
+            };
+            *existing = property;
+        }
+        None => {
+            property.description = described.filter(|d| !d.is_empty());
+            schema.properties.push(property);
+        }
     }
-    cortex_core::schema::save(&root, &key, &schema)
+    cortex_core::schema::save(root, key, &schema)
 }
 
 /// Re-index the notes a schema edit rewrote (rows, the collection's `_index.md`).
@@ -74,4 +91,27 @@ pub fn delete_property(ctx: &AppCtx, key: String, name: String) -> Result<Proper
     let change = cortex_core::schema::delete_property(&root, &key, &name)?;
     reindex(ctx, &root, &change);
     Ok(change)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cortex_core::schema::PropType;
+
+    #[test]
+    fn a_retype_keeps_the_description_and_an_empty_one_clears_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let prop = |ty, description: Option<&str>| PropertyDef { name: "status".into(), ty, description: description.map(str::to_string), ..Default::default() };
+        let saved = || cortex_core::schema::load(root, "tasks").unwrap().unwrap().properties[0].clone();
+
+        upsert_property_in(root, "tasks", prop(PropType::Select, Some("Where the task\n  stands."))).unwrap();
+        assert_eq!(saved().description.as_deref(), Some("Where the task stands."));
+        // The column menu retypes without knowing there is a description.
+        upsert_property_in(root, "tasks", prop(PropType::Status, None)).unwrap();
+        assert_eq!(saved().ty, PropType::Status);
+        assert_eq!(saved().description.as_deref(), Some("Where the task stands."));
+        upsert_property_in(root, "tasks", prop(PropType::Status, Some(" "))).unwrap();
+        assert!(saved().description.is_none());
+    }
 }

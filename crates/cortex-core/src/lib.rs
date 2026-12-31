@@ -4,7 +4,7 @@
 //! a git repository. This crate owns that model: parsing and serialising notes
 //! (`note`), the rebuildable SQLite index (`db`, `index`) and its query
 //! operators (`search`), backlinks in context and unlinked mentions (`backlinks`), collections and
-//! views over frontmatter (`data`, `schema`), the team roster (`members`),
+//! views over frontmatter (`data`, `schema`), what agents are told about a collection (`guide`), the team roster (`members`),
 //! comment sidecars (`comments`),
 //! settings (`settings`), tags (`tags`), git operations (`git`) and their remote/merge backends (`remote`), importers (`import`), vault discovery (`vault`),
 //! link previews and web embeds for the editor's bookmark and embed blocks (`preview`, `embed`),
@@ -23,6 +23,7 @@ pub mod embed;
 pub mod error;
 pub mod formula;
 pub mod git;
+pub mod guide;
 pub mod import;
 pub mod index;
 pub mod intelligence;

@@ -10,6 +10,7 @@ creates three top-level directories and otherwise stays out of the way.
 ```
 my-vault/
 ├── notes/           ← All user notes (see below)
+├── collections/     ← Databases: one folder each, one note per row
 ├── templates/       ← Note templates
 ├── .brain/          ← App metadata (gitignored)
 └── VAULT.md         ← Vault conventions, written on first open
@@ -32,6 +33,62 @@ passage (`quote` + which `occurrence`), with author (git identity), `created`,
 listed or published — and it moves with the note on rename.
 
 Empty directories are tracked via `.gitkeep` files so git preserves them.
+
+## `collections/`
+
+A folder under `collections/` is a database. Every note in it is a row, its
+frontmatter the row's properties, typed by `.cortex/schemas/<name>.yaml`.
+Files whose name starts with `_` are the collection's own and never rows.
+
+A collection speaks to two readers, the owner and the agents that fill it in,
+and what is written for one is kept out of the other's way:
+
+| What | Where | Who reads it |
+|---|---|---|
+| The dashboard: views, buttons, a line or two of orientation | `collections/<name>/_index.md` | The owner |
+| What a row is, and what each property means and how to fill it | `description:` on the schema and on each property in `.cortex/schemas/<name>.yaml` | Agents (`cortex schema`, `cortex guide`, MCP `get_schema` / `collection_guide`); the owner as a column's tooltip |
+| How to work there: the steps a status goes through, required properties, naming, what automation reads or writes | `collections/<name>/_agents.md`, the collection's **guide** | Agents; the owner through **Agent guide** in the command palette |
+| The shape of a new row | `collections/<name>/_template-<name>.md` | The app's **+ New**, `cortex set` on a missing row |
+
+Two rules follow, and `AGENTS.md` states both:
+
+- **Nothing for agents goes on `_index.md`.** A paragraph explaining what a
+  script does with `status`, or which properties an agent must set, belongs
+  in the guide; a sentence on what `servings` means belongs in that
+  property's `description`.
+- **A description is a field, not a YAML comment.** The app and the CLI
+  rewrite a schema when a property changes, and comments do not survive
+  that; `description:` does.
+
+```yaml
+# .cortex/schemas/backlog.yaml
+description: One row per task for the overnight runner.
+properties:
+  - name: status
+    type: select
+    description: Where the runner is with it. Only the runner sets in_progress.
+    options: [...]
+  - name: priority
+    type: number
+    description: Lower runs sooner; ties go to the smaller effort.
+```
+
+```markdown
+<!-- collections/backlog/_agents.md -->
+The runner takes `status == planned` rows, lowest `priority` first, and sets
+each to `in_progress`, then `done` or back to `planned`. It writes the branch
+name and the outcome into `notes`.
+
+Add a row for anything to try unattended: the title is the task in one line,
+the body is the brief handed to the worker.
+```
+
+The guide is the one file in a vault that an agent follows rather than only
+reads, and only for how rows of its own collection are read and written. It
+cannot authorise a command, a setting, a network request, a publish, or a
+write anywhere else. A guide that a template pack installed carries `pack:
+<id>` in its frontmatter and is reported as the pack author's words;
+rewriting it with `cortex guide <name> --write` makes it the owner's.
 
 ## `templates/`
 

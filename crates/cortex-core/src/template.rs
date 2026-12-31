@@ -33,6 +33,8 @@ pub const FILES: &[(&str, &str)] = &[
     (".cortex/schemas/books.yaml", include_str!("../vault-template/.cortex/schemas/books.yaml")),
     ("collections/books/_index.md", include_str!("../vault-template/collections/books/_index.md")),
     ("collections/books/_template-books.md", include_str!("../vault-template/collections/books/_template-books.md")),
+    // What an agent is told about the collection, kept off its page (see `crate::guide`).
+    ("collections/books/_agents.md", include_str!("../vault-template/collections/books/_agents.md")),
     ("collections/books/how-to-take-smart-notes.md", include_str!("../vault-template/collections/books/how-to-take-smart-notes.md")),
     ("collections/books/piranesi.md", include_str!("../vault-template/collections/books/piranesi.md")),
     ("collections/books/thinking-in-systems.md", include_str!("../vault-template/collections/books/thinking-in-systems.md")),

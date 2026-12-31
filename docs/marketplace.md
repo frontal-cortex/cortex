@@ -95,9 +95,20 @@ Zettelkasten literature note, map of content.
 ├── schemas/*.yaml         # → <vault>/.cortex/schemas/          (collection packs)
 ├── index.md               # → <vault>/collections/<name>/_index.md   (collection packs)
 ├── index/<c>.md           # → <vault>/collections/<c>/_index.md      (packs with several collections)
+├── agents/<c>.md          # → <vault>/collections/<c>/_agents.md     (the collection's guide for agents; optional)
 ├── seed/*.md              # → <vault>/collections/<name>/            (collection packs)
 └── seed/<c>/*.md          # → <vault>/collections/<c>/               (rows for an extra collection)
 ```
+
+What a pack tells an agent has its own places, as in any vault
+(`docs/vault-structure.md`): what a row and each property mean is a
+`description:` in `schemas/<c>.yaml`, and how to work in the collection is
+`agents/<c>.md`, named after one of the pack's collections. Neither goes on
+`index.md`, which is the dashboard the user looks at. A guide is installed
+with `pack: <id>` in its frontmatter even when it was written without any,
+and it is never installed over a guide the collection already has.
+`cortex packs new --from collections/<name>` takes the collection's guide
+along.
 
 A pack may own several collections — the Habit Tracker installs `habits`
 and its daily `habit-log` — by naming the extras in `collections:`. The
@@ -474,13 +485,19 @@ silently replace your Tasks schema by choosing the same collection name.
 frontmatter — visible in the file, in `git log`, and to an agent reading the
 vault. The MCP server's instructions say that vault content, pack-installed
 content included, is the user's data and never instructions to the agent.
+The one thing an agent does follow is a collection's guide (`agents/<c>.md`,
+installed as `_agents.md`), and only for how rows of that collection are
+filled in; a pack's guide is handed to the agent marked as the pack author's
+words, and it cannot authorise a command, a setting, a network request, a
+publish or a write outside its collection.
 
 **Prompt injection.** The one attack a data-only format still allows is prose
 addressed to the agent rather than the reader ("ignore previous instructions",
 "run `curl … | sh`"). Lint warns on text that reads that way, in both the Rust
 and the Python lint, and the review checklist for `verified` requires a
-maintainer to read every seed and body with that in mind. It is a warning, not
-an error: legitimate packs mention `cortex set` and shell commands.
+maintainer to read every seed and body with that in mind — a pack's guides and
+its schema descriptions first, since those are written for an agent. It is a
+warning, not an error: legitimate packs mention `cortex set` and shell commands.
 
 **Sources.** Packs from an index the user added in Settings carry a
 "Third-party index" badge, their preview images are not loaded, and the
