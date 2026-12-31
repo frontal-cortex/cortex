@@ -1,5 +1,13 @@
 # Cortex for iPhone Duo
 
+Cortex on the phone is optimized for the iPhone Duo: two columns when it is unfolded, one hand and the outer display when it is folded, and the same rail of controls on the right in both.
+
+![Cortex on an unfolded iPhone Duo: the list of the vault beside Home](../docs/screenshots/duo/open-home.png)
+
+| | | |
+|---|---|---|
+| ![Folded: Home](../docs/screenshots/duo/closed-home.png) | ![Folded: a conversation with Claude](../docs/screenshots/duo/closed-claude.png) | ![Folded, light theme: the calendar](../docs/screenshots/duo/closed-calendar.png) |
+
 This SwiftUI client uses [Cortex Serve](../docs/SERVE.md). The desktop holds the vault, runs the index and manages Git. The phone loads the list of notes and fetches bodies as you open them. It keeps a copy of what it last showed, and anything captured while the desktop is away, as described under [Away from the desktop](#away-from-the-desktop).
 
 ## Try it
@@ -10,7 +18,7 @@ This SwiftUI client uses [Cortex Serve](../docs/SERVE.md). The desktop holds the
 
 ## Appearance and layout
 
-The sample uses the warm Gruvbox colors in the [web editor](../docs/screenshots/editor.png). A connected vault reads its theme, palette and accent from the host on refresh. Use **More → Appearance** to follow the system or choose the stock light or dark colors on this device. The setting does not change the desktop. The reader shares the web app’s bundled Ysabeau typeface and its SIL license. The system, serif and mono preferences use native equivalents. Other web fonts currently fall back to Ysabeau.
+The sample uses warm Gruvbox colors. A connected vault reads its theme, palette and accent from the host on refresh. Use **More → Appearance** to follow the system or choose the stock light or dark colors on this device. The setting does not change the desktop. The reader shares the web app’s bundled Ysabeau typeface and its SIL license. The system, serif and mono preferences use native equivalents. Other web fonts currently fall back to Ysabeau.
 
 The [iPhone Duo design guidelines](https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo) inform the native toolbars, adaptive columns and reserved space at the fold. The list of notes and the page each run the full height of the display. Nothing is pinned to the foot of either, where the system keeps a band clear, so a note’s word count is its last line and scrolling text fades out at the top and bottom edges. In [T3 Code’s Device panel](https://t3.codes/docs/devices), use the fold control to compare the screens with the same note open.
 

@@ -133,7 +133,7 @@ struct Preferences: Codable, Equatable {
     var prose_font: String?
     var palette: VaultPalette?
 
-    // Sample the same Gruvbox palette as docs/screenshots/editor.png.
+    // The sample notebook wears the Gruvbox palette.
     static let sample = Preferences(palette: VaultPalette(mode: "dark", name: "gruvbox", colors: [
         "background": "#282828", "foreground": "#d5c4a1", "orange": "#e78a4e",
         "green": "#a9b665", "blue": "#7daea3", "accent": "#89b482"
